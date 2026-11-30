@@ -58,10 +58,12 @@ describe("M1 foundation", () => {
 
   it("contains all required configuration dictionaries and default theme", () => {
     expect(siteConfig.themes.map((theme) => theme.id)).toContain(siteConfig.defaultTheme);
-    expect(Object.keys(siteConfig.categories).sort()).toEqual(["watch", "game", "book", "chat", "highlight", "other"].sort());
+    expect(Object.keys(siteConfig.streamCategories).sort()).toEqual(["game", "movie", "anime", "tokusatsu", "chat", "singing", "watch_together", "dream_flower", "radio", "collab", "special"].sort());
+    expect(Object.keys(siteConfig.workCategories).sort()).toEqual(["game", "anime", "movie", "tokusatsu", "drama", "book", "other"].sort());
     expect(Object.keys(siteConfig.sourceTypes).sort()).toEqual(["official", "archive_group", "wild_backup", "clip"].sort());
     expect(Object.keys(siteConfig.workStatuses).sort()).toEqual(["planned", "in_progress", "completed", "paused", "dropped"].sort());
-    for (const dictionary of [siteConfig.categories, siteConfig.sourceTypes, siteConfig.workStatuses]) {
+    expect(Object.keys(siteConfig.segmentTypes).sort()).toEqual(["opening", "chat", "main", "interaction", "break", "collab", "ending"].sort());
+    for (const dictionary of [siteConfig.streamCategories, siteConfig.segmentTypes, siteConfig.workCategories, siteConfig.sourceTypes, siteConfig.workStatuses]) {
       for (const entry of Object.values(dictionary)) expect(entry.label).toBeTruthy();
     }
   });

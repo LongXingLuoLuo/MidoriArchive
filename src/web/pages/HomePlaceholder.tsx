@@ -130,7 +130,8 @@ export function HomePlaceholder() {
   const activeThemeMeta =
     themes.find((item) => item.id === theme) ?? themes[0];
 
-  const categoryEntries = Object.entries(siteConfig.categories);
+  const streamCategoryEntries = Object.entries(siteConfig.streamCategories);
+  const workCategoryEntries = Object.entries(siteConfig.workCategories);
   const sourceTypeEntries = Object.entries(siteConfig.sourceTypes);
   const workStatusEntries = Object.entries(siteConfig.workStatuses);
 
@@ -325,14 +326,31 @@ export function HomePlaceholder() {
           <div className="space-y-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-ink-muted">
-                <span>内容分类（categories）</span>
-                <span className="font-mono">{categoryEntries.length} 项</span>
+                <span>直播分类（streamCategories）</span>
+                <span className="font-mono">{streamCategoryEntries.length} 项</span>
               </div>
               <div className="flex flex-wrap gap-2">
-                {categoryEntries.map(([key, item]) => (
+                {streamCategoryEntries.map(([key, item]) => (
                   <span key={key} className="ui-badge ui-badge-accent">
                     <span>{item.label}</span>
                     <span className="font-mono opacity-75">{key}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="h-px bg-line" />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-ink-muted">
+                <span>作品分类（workCategories）</span>
+                <span className="font-mono">{workCategoryEntries.length} 项</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {workCategoryEntries.map(([key, item]) => (
+                  <span key={key} className="ui-badge">
+                    <span>{item.label}</span>
+                    <span className="font-mono text-ink-muted">{key}</span>
                   </span>
                 ))}
               </div>

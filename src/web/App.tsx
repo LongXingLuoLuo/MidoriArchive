@@ -1,8 +1,13 @@
-import { Link, Route, Routes } from "react-router";
+import { Link, Navigate, Route, Routes } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
-import { AdminPlaceholder } from "@/web/pages/AdminPlaceholder";
 import { HomePlaceholder } from "@/web/pages/HomePlaceholder";
 import { WorksPlaceholder } from "@/web/pages/WorksPlaceholder";
+import { AdminStudio } from "@/web/pages/admin/AdminStudio";
+import { StreamEditor } from "@/web/pages/admin/StreamEditor";
+import { StreamsManager } from "@/web/pages/admin/StreamsManager";
+import { TagsManager } from "@/web/pages/admin/TagsManager";
+import { UploadersManager } from "@/web/pages/admin/UploadersManager";
+import { WorksManager } from "@/web/pages/admin/WorksManager";
 
 function NotFoundView() {
   return (
@@ -31,7 +36,14 @@ export function App() {
       <Route element={<LayoutShell />}>
         <Route index element={<HomePlaceholder />} />
         <Route path="works" element={<WorksPlaceholder />} />
-        <Route path="admin" element={<AdminPlaceholder />} />
+        <Route path="admin" element={<AdminStudio />}>
+          <Route index element={<StreamsManager />} />
+          <Route path="streams/:id" element={<StreamEditor />} />
+          <Route path="uploaders" element={<UploadersManager />} />
+          <Route path="works" element={<WorksManager />} />
+          <Route path="tags" element={<TagsManager />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Route>
         <Route path="*" element={<NotFoundView />} />
       </Route>
     </Routes>

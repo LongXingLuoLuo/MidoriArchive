@@ -23,6 +23,7 @@ const WORKS_MILESTONES = [
 ] as const;
 
 export function WorksPlaceholder() {
+  const workCategories = Object.entries(siteConfig.workCategories);
   const workStatuses = Object.entries(siteConfig.workStatuses);
 
   return (
@@ -39,17 +40,27 @@ export function WorksPlaceholder() {
 
         <p className="text-sm sm:text-base leading-relaxed text-ink-secondary max-w-2xl">
           用于集中追踪 {siteConfig.streamerName}{" "}
-          在历次直播中的看剧、打游戏与读书进度，串联跨场次的完整观看与游玩轨迹。
+          在历次直播中的游戏、番剧、电影、特摄、剧集与书籍进度，串联跨场次的完整观看与游玩轨迹。
           当前页面用于验收 SPA 前端路由切换与直刷回退。
         </p>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {workStatuses.map(([key, item]) => (
-            <span key={key} className="ui-badge">
-              <span>{item.label}</span>
-              <span className="font-mono text-ink-muted">{key}</span>
-            </span>
-          ))}
+        <div className="space-y-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {workCategories.map(([key, item]) => (
+              <span key={key} className="ui-badge ui-badge-accent">
+                <span>{item.label}</span>
+                <span className="font-mono opacity-75">{key}</span>
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {workStatuses.map(([key, item]) => (
+              <span key={key} className="ui-badge">
+                <span>{item.label}</span>
+                <span className="font-mono text-ink-muted">{key}</span>
+              </span>
+            ))}
+          </div>
         </div>
       </section>
 
