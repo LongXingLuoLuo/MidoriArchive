@@ -1,9 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
-import { siteConfig } from "@/config/site.config";
+import {
+  AlertCircle,
+  Film,
+  HeartHandshake,
+  Inbox,
+  Radio,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+  ShieldBan,
+  type LucideIcon,
+} from "lucide-react";
 import type { AdminUser } from "@/shared/types";
 import { AdminApiError, getAdminMe } from "@/web/api/admin";
-import { extractErrorMessage } from "@/web/pages/admin/adminUtils";
+import { Badge, Button, Skeleton } from "@/web/components/ui";
+import { cn } from "@/web/lib/utils";
+import { extractErrorMessage, isAbortError } from "@/web/pages/admin/adminUtils";
 
 type AuthState =
   | { status: "loading" }
@@ -11,26 +24,21 @@ type AuthState =
   | { status: "unauthorized"; message: string }
   | { status: "error"; message: string };
 
-const PRIMARY_NAV = [
-  { to: "/admin", label: "审核收件箱", end: true },
-  { to: "/admin/works", label: "作品微调", end: false },
-] as const;
-
-const AUX_NAV = [
-  { to: "/admin/tracked-ups", label: "跟踪 UP" },
-  { to: "/admin/contributors", label: "贡献者" },
-  { to: "/admin/blocklist", label: "黑名单" },
-  { to: "/admin/settings", label: "设置" },
-] as const;
-
-function navItemClass(isActive: boolean): string {
-  return [
-    "px-3 py-1.5 text-sm rounded-control border whitespace-nowrap transition-colors duration-150 ui-focus-ring",
-    isActive
-      ? "bg-accent-soft border-line-accent text-accent font-medium"
-      : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
-  ].join(" ");
+interface AdminNavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end?: boolean;
 }
+
+const ADMIN_NAV: readonly AdminNavItem[] = [
+  { to: "/admin", label: "审核收件箱", icon: Inbox, end: true },
+  { to: "/admin/works", label: "作品微调", icon: Film },
+  { to: "/admin/tracked-ups", label: "跟踪 UP", icon: Radio },
+  { to: "/admin/contributors", label: "贡献者", icon: HeartHandshake },
+  { to: "/admin/blocklist", label: "黑名单", icon: ShieldBan },
+  { to: "/admin/settings", label: "设置", icon: Settings },
+];
 
 export function AdminStudio() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
@@ -46,9 +54,7 @@ export function AdminStudio() {
       const user = await getAdminMe(controller.signal);
       setAuth({ status: "authenticated", user });
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
-      }
+      if (isAbortError(err)) return;
       if (err instanceof AdminApiError && err.status === 401) {
         setAuth({
           status: "unauthorized",
@@ -69,82 +75,66 @@ export function AdminStudio() {
 
   if (auth.status === "loading") {
     return (
-      <section
-        aria-busy="true"
-        className="ui-card p-8 sm:p-10 max-w-2xl mx-auto space-y-4"
-      >
-        <div className="flex items-center gap-2">
-          <span className="ui-badge ui-badge-accent">Admin Studio</span>
-          <span className="ui-badge">正在验证管理员身份...</span>
+      <div aria-busy="true" className="space-y-5">
+        <div className="rounded-card border border-line bg-surface p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <Skeleton className="h-6 w-36" />
+            <Skeleton className="h-6 w-48" />
+          </div>
+          <div className="flex gap-2 border-t border-line pt-3">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-8 w-20" />
+            ))}
+          </div>
         </div>
-        <h1 className="text-xl font-semibold ui-display-heading">
-          正在连接边缘鉴权服务
-        </h1>
-        <p className="text-sm text-ink-secondary">
-          正在通过 <code className="font-mono text-ink">GET /api/admin/me</code>{" "}
-          校验当前访问会话，请稍候。
-        </p>
-      </section>
+        <div className="rounded-card border border-line bg-surface p-5 space-y-3">
+          <Skeleton className="h-9 w-full max-w-md" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      </div>
     );
   }
 
   if (auth.status === "unauthorized") {
     return (
-      <section
-        role="alert"
-        className="ui-card p-6 sm:p-8 max-w-2xl mx-auto space-y-5"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="ui-badge ui-badge-danger font-mono">
+      <section className="mx-auto max-w-xl rounded-card border border-line bg-surface p-6 sm:p-8 space-y-5">
+        <div className="flex items-center gap-2">
+          <ShieldAlert
+            className="size-5 text-status-danger shrink-0"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <Badge variant="destructive" className="font-mono">
             401 · 访问受限
-          </span>
-          <span className="ui-badge">Cloudflare Access 保护</span>
+          </Badge>
         </div>
 
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight ui-display-heading">
-            未通过 Cloudflare Access 认证
+        <div className="space-y-1.5">
+          <h1 className="text-lg font-semibold tracking-tight text-ink">
+            未检测到有效的管理员身份凭证
           </h1>
           <p className="text-sm text-ink-secondary leading-relaxed">
-            管理后台（<code className="font-mono text-ink">/admin/*</code> 与{" "}
-            <code className="font-mono text-ink">/api/admin/*</code>
-            ）仅向站点维护者开放，当前请求未检测到有效的管理员身份凭证。
+            后台工作台仅向站点维护者开放。请确认已通过 Cloudflare Access 登录，或在本地开发环境配置{" "}
+            <code className="font-mono text-xs text-ink">
+              DEV_BYPASS_ACCESS=true
+            </code>
+            。
           </p>
-        </div>
-
-        <div className="ui-panel p-4 space-y-3 text-xs sm:text-sm text-ink-secondary">
-          <p className="font-medium text-ink">排查与登录指引：</p>
-          <ul className="space-y-2 list-disc pl-5 leading-relaxed">
-            <li>
-              <span className="text-ink font-medium">线上 / 预览环境：</span>
-              请确认已通过 Cloudflare Access 网关完成管理员邮箱验证，然后重新检测。
-            </li>
-            <li>
-              <span className="text-ink font-medium">本地开发联调：</span>
-              检查项目根目录{" "}
-              <code className="font-mono text-ink">.dev.vars</code> 中是否已配置{" "}
-              <code className="font-mono text-ink">DEV_BYPASS_ACCESS=true</code>
-              ，保存后重启本地开发服务。
-            </li>
-          </ul>
-          {auth.message && (
-            <p className="pt-1 border-t border-line text-xs text-ink-muted font-mono">
-              服务端返回：{auth.message}
+          {auth.message ? (
+            <p className="text-xs font-mono text-ink-muted pt-1">
+              {auth.message}
             </p>
-          )}
+          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => void checkIdentity()}
-            className="ui-btn-primary"
-          >
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button onClick={() => void checkIdentity()}>
+            <RefreshCw className="size-4" strokeWidth={1.75} aria-hidden="true" />
             重新检测身份
-          </button>
-          <Link to="/" className="ui-btn-secondary">
-            返回作品库
-          </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/">返回作品库</Link>
+          </Button>
         </div>
       </section>
     );
@@ -152,29 +142,24 @@ export function AdminStudio() {
 
   if (auth.status === "error") {
     return (
-      <section
-        role="alert"
-        className="ui-card p-6 sm:p-8 max-w-2xl mx-auto space-y-4"
-      >
-        <div className="flex items-center gap-2">
-          <span className="ui-badge ui-badge-danger">连接异常</span>
-          <span className="ui-badge">Admin Studio</span>
+      <section className="mx-auto max-w-lg rounded-card border border-line bg-surface p-6 sm:p-8 text-center space-y-4">
+        <div className="mx-auto flex size-10 items-center justify-center rounded-pill bg-status-danger-soft text-status-danger">
+          <AlertCircle className="size-5" strokeWidth={1.75} aria-hidden="true" />
         </div>
-        <h1 className="text-xl font-semibold ui-display-heading">
-          无法加载管理后台身份信息
-        </h1>
-        <div className="ui-alert-danger">{auth.message}</div>
-        <div className="flex flex-wrap items-center gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => void checkIdentity()}
-            className="ui-btn-primary"
-          >
-            重新尝试
-          </button>
-          <Link to="/" className="ui-btn-secondary">
-            返回作品库
-          </Link>
+        <div className="space-y-1">
+          <h1 className="text-base font-semibold text-ink">
+            无法加载管理员身份信息
+          </h1>
+          <p className="text-sm text-ink-secondary">{auth.message}</p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <Button onClick={() => void checkIdentity()}>
+            <RefreshCw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            重试
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/">返回作品库</Link>
+          </Button>
         </div>
       </section>
     );
@@ -183,37 +168,28 @@ export function AdminStudio() {
   const { user } = auth;
 
   return (
-    <div className="space-y-6">
-      {/* 顶部后台工作台导航栏 */}
-      <header className="ui-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight ui-display-heading">
-                Admin Studio · 审核收件箱
-              </h1>
-              <span className="ui-badge font-mono">{siteConfig.phase}</span>
-            </div>
-            <p className="text-xs text-ink-muted">
-              一屏直改草稿场次、快速微调作品进度、维护跟踪 UP、贡献者、Opt-out 黑名单与动态配置。
-            </p>
+    <div className="space-y-5 min-w-0">
+      <header className="rounded-card border border-line bg-surface px-4 py-3.5 sm:px-5 space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-base font-semibold tracking-tight text-ink truncate">
+              后台管理
+            </h1>
+            <span className="text-xs text-ink-muted hidden sm:inline">
+              · 审核收件箱与档案维护
+            </span>
           </div>
 
-          {/* 管理员身份徽章 */}
-          <div className="ui-panel px-3 py-2 flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <span
-              className={
-                user.authMode === "cloudflare-access"
-                  ? "ui-badge ui-badge-ok"
-                  : "ui-badge ui-badge-warn"
+          <div className="flex items-center gap-2 min-w-0">
+            <Badge
+              variant={
+                user.authMode === "cloudflare-access" ? "success" : "warn"
               }
             >
-              {user.authMode === "cloudflare-access"
-                ? "Cloudflare Access"
-                : "本地开发放行"}
-            </span>
+              {user.authMode === "cloudflare-access" ? "Access" : "本地放行"}
+            </Badge>
             <span
-              className="text-xs font-mono text-ink truncate max-w-[220px]"
+              className="text-xs font-mono text-ink-secondary truncate max-w-[200px] sm:max-w-[260px]"
               title={user.email}
             >
               {user.email}
@@ -221,36 +197,37 @@ export function AdminStudio() {
           </div>
         </div>
 
-        {/* 简洁 6 项后台导航：审核收件箱 / 作品微调 | 跟踪 UP / 贡献者 / 黑名单 / 设置 */}
         <nav
           aria-label="管理后台模块导航"
-          className="flex flex-wrap items-center gap-1.5 border-t border-line pt-3"
+          className="flex items-center gap-1 overflow-x-auto border-t border-line pt-2.5 -mx-1 px-1"
         >
-          {PRIMARY_NAV.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) => navItemClass(isActive)}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-
-          <span
-            aria-hidden="true"
-            className="mx-1.5 h-5 w-px bg-line shrink-0"
-          />
-
-          {AUX_NAV.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) => navItemClass(isActive)}
-            >
-              {item.label}
-            </NavLink>
-          ))}
+          {ADMIN_NAV.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  cn(
+                    "inline-flex items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-sm whitespace-nowrap shrink-0",
+                    "transition-[background-color,border-color,color] duration-150 ease-out",
+                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                    isActive
+                      ? "border-line-accent bg-accent-soft text-accent font-medium"
+                      : "border-transparent text-ink-secondary hover:bg-surface-muted hover:text-ink",
+                  )
+                }
+              >
+                <Icon
+                  className="size-4 shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
         </nav>
       </header>
 

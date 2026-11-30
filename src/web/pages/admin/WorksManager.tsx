@@ -1,4 +1,26 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  AlertCircle,
+  Check,
+  Edit3,
+  Image as ImageIcon,
+  Link2,
+  Loader2,
+  Minus,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
+  Search,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
 import { siteConfig } from "@/config/site.config";
 import type { WorkCategory, WorkDto, WorkStatus } from "@/shared/types";
 import {
@@ -9,6 +31,34 @@ import {
   updateWork,
   type CreateWorkInput,
 } from "@/web/api/admin";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  Switch,
+  toast,
+} from "@/web/components/ui";
+import { CoverMedia } from "@/web/components/CoverMedia";
+import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { WorkArtworkModal } from "@/web/pages/admin/WorkArtworkModal";
 import {
@@ -20,10 +70,11 @@ import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
   WORK_CATEGORIES,
   WORK_STATUSES,
-  WORK_STATUS_BADGE,
+  WORK_STATUS_VARIANT,
   computeEpisodePercent,
   extractErrorMessage,
   getWorkCategoryLabel,
+  isAbortError,
   parseAliasesInput,
 } from "@/web/pages/admin/adminUtils";
 
@@ -36,6 +87,14 @@ interface ManualEditFormState {
   totalEpisodes: string;
   coverUrl: string;
   posterUrl: string;
+}
+
+interface ManualEditErrors {
+  title?: string;
+  currentEpisode?: string;
+  totalEpisodes?: string;
+  coverUrl?: string;
+  posterUrl?: string;
 }
 
 function workToManualEditForm(work: WorkDto): ManualEditFormState {
@@ -58,25 +117,25 @@ export function WorksManager() {
   const [statusFilter, setStatusFilter] = useState<WorkStatus | "">("");
   const [onlyActiveVideo, setOnlyActiveVideo] = useState(false);
   const [searchInput, setSearchInput] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
 
   const [works, setWorks] = useState<WorkDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // 卡片内联集数草稿值
   const [episodeDrafts, setEpisodeDrafts] = useState<Record<string, string>>(
     {},
   );
   const [episodeBusyId, setEpisodeBusyId] = useState<string | null>(null);
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
 
-  // 「+ 新建作品」逛目录批量勾选弹窗
+  // 「新建作品」批量建档弹窗
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creatingWorks, setCreatingWorks] = useState(false);
-  const [createModalError, setCreateModalError] = useState<string | null>(null);
 
-  // 外部托管作品：「改分类」轻量弹窗
+  // 外部托管作品：「改分类」弹窗
   const [reclassifyingWork, setReclassifyingWork] = useState<WorkDto | null>(
     null,
   );
@@ -85,7 +144,6 @@ export function WorksManager() {
   const [reclassifyStatus, setReclassifyStatus] =
     useState<WorkStatus>("in_progress");
   const [savingReclassify, setSavingReclassify] = useState(false);
-  const [reclassifyError, setReclassifyError] = useState<string | null>(null);
 
   // 手动录入冷门作品：完整「编辑」弹窗
   const [editingManualWork, setEditingManualWork] = useState<WorkDto | null>(
@@ -93,28 +151,44 @@ export function WorksManager() {
   );
   const [manualEditForm, setManualEditForm] =
     useState<ManualEditFormState | null>(null);
+  const [manualEditErrors, setManualEditErrors] = useState<ManualEditErrors>(
+    {},
+  );
   const [savingManualEdit, setSavingManualEdit] = useState(false);
-  const [manualEditError, setManualEditError] = useState<string | null>(null);
 
-  // 独立「换图」与「换源」弹窗状态
+  // 独立「换图」与「换源」弹窗
   const [artworkWork, setArtworkWork] = useState<WorkDto | null>(null);
   const [rebindWork, setRebindWork] = useState<WorkDto | null>(null);
 
-  // 卡片内直接切状态 & 删除状态
-  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // 删除确认 AlertDialog
+  const [deleteTarget, setDeleteTarget] = useState<WorkDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // 搜索框 300ms 防抖
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   const loadWorks = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
-      const items = await listWorks({
-        category: categoryFilter,
-        status: statusFilter,
-        q: appliedQuery,
-        hasActiveVideo: onlyActiveVideo,
-      });
+      const items = await listWorks(
+        {
+          category: categoryFilter,
+          status: statusFilter,
+          q: debouncedQuery,
+          hasActiveVideo: onlyActiveVideo,
+        },
+        controller.signal,
+      );
       setWorks(items);
       setEpisodeDrafts(
         Object.fromEntries(
@@ -125,27 +199,26 @@ export function WorksManager() {
         ),
       );
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (isAbortError(err)) return;
+      setLoadError(extractErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [categoryFilter, statusFilter, appliedQuery, onlyActiveVideo]);
+  }, [categoryFilter, statusFilter, debouncedQuery, onlyActiveVideo]);
 
   useEffect(() => {
     void loadWorks();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadWorks]);
-
-  const handleSearchSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setAppliedQuery(searchInput.trim());
-  };
 
   const handleResetFilters = () => {
     setCategoryFilter("");
     setStatusFilter("");
     setOnlyActiveVideo(false);
     setSearchInput("");
-    setAppliedQuery("");
+    setDebouncedQuery("");
   };
 
   // ==================== 卡片内直接切换进度状态 ====================
@@ -156,8 +229,6 @@ export function WorksManager() {
     if (work.status === nextStatus) return;
     const prevStatus = work.status;
     setStatusBusyId(work.id);
-    setError(null);
-    setNotice(null);
     setWorks((prev) =>
       prev.map((item) =>
         item.id === work.id ? { ...item, status: nextStatus } : item,
@@ -168,8 +239,8 @@ export function WorksManager() {
       setWorks((prev) =>
         prev.map((item) => (item.id === work.id ? updated : item)),
       );
-      setNotice(
-        `已将《${work.title}》状态更新为「${siteConfig.workStatuses[nextStatus].label}」。`,
+      toast.success(
+        `《${work.title}》状态已更新为「${siteConfig.workStatuses[nextStatus].label}」`,
       );
       if (statusFilter && statusFilter !== nextStatus) {
         await loadWorks();
@@ -180,7 +251,7 @@ export function WorksManager() {
           item.id === work.id ? { ...item, status: prevStatus } : item,
         ),
       );
-      setError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setStatusBusyId(null);
     }
@@ -193,8 +264,6 @@ export function WorksManager() {
   ) => {
     if (work.currentEpisode === nextValue) return;
     setEpisodeBusyId(work.id);
-    setError(null);
-    setNotice(null);
     try {
       const updated = await updateWork(work.id, { currentEpisode: nextValue });
       setWorks((prev) =>
@@ -205,10 +274,10 @@ export function WorksManager() {
         [work.id]:
           updated.currentEpisode !== null ? String(updated.currentEpisode) : "",
       }));
-      setNotice(
+      toast.success(
         nextValue === null
-          ? `已清空《${work.title}》的当前已看集数。`
-          : `已将《${work.title}》当前进度更新为已看 ${nextValue} 集。`,
+          ? `已清空《${work.title}》已看集数`
+          : `《${work.title}》已更新至第 ${nextValue} 集`,
       );
     } catch (err) {
       setEpisodeDrafts((prev) => ({
@@ -216,7 +285,7 @@ export function WorksManager() {
         [work.id]:
           work.currentEpisode !== null ? String(work.currentEpisode) : "",
       }));
-      setError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setEpisodeBusyId(null);
     }
@@ -230,7 +299,7 @@ export function WorksManager() {
     }
     const parsed = Number(raw);
     if (!Number.isSafeInteger(parsed) || parsed < 0) {
-      setError("当前已看集数需为大于等于 0 的整数，或留空");
+      toast.error("当前已看集数需为非负整数，或留空");
       setEpisodeDrafts((prev) => ({
         ...prev,
         [work.id]:
@@ -248,44 +317,29 @@ export function WorksManager() {
     await commitCurrentEpisode(work, next);
   };
 
-  // ==================== 逛目录批量入库 / 手动兜底创建 ====================
-  const openCreateModal = () => {
-    setCreateModalError(null);
-    setCreateModalOpen(true);
-  };
-
-  const closeCreateModal = () => {
-    if (creatingWorks) return;
-    setCreateModalOpen(false);
-    setCreateModalError(null);
-  };
-
+  // ==================== 批量建档 / 手动建档 ====================
   const handleBatchCreateSelection = async (
     selection: WorkLookupPickerSelection,
   ) => {
     if (selection.newItems.length === 0) {
-      setCreateModalError("当前勾选项均已在作品库中");
+      toast.error("当前勾选项均已在作品库中");
       return;
     }
     setCreatingWorks(true);
-    setCreateModalError(null);
-    setNotice(null);
     try {
       const res = await batchCreateWorks(selection.newItems);
       const parts: string[] = [];
-      if (res.created.length > 0) {
-        parts.push(`新增 ${res.created.length} 部作品`);
-      }
+      if (res.created.length > 0) parts.push(`新增 ${res.created.length} 部`);
       if (res.existing.length > 0) {
-        parts.push(`跳过 ${res.existing.length} 部已在库作品`);
+        parts.push(`跳过 ${res.existing.length} 部已存在`);
       }
-      setNotice(
-        parts.length > 0 ? `批量入库完成：${parts.join("，")}。` : "已同步作品库。",
+      toast.success(
+        parts.length > 0 ? `批量入库完成：${parts.join("，")}` : "已同步作品库",
       );
       setCreateModalOpen(false);
       await loadWorks();
     } catch (err) {
-      setCreateModalError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setCreatingWorks(false);
     }
@@ -293,15 +347,13 @@ export function WorksManager() {
 
   const handleManualCreate = async (input: CreateWorkInput) => {
     setCreatingWorks(true);
-    setCreateModalError(null);
-    setNotice(null);
     try {
       const created = await createWork(input);
-      setNotice(`已手动创建作品档案「${created.title}」。`);
+      toast.success(`已手动创建作品《${created.title}》`);
       setCreateModalOpen(false);
       await loadWorks();
     } catch (err) {
-      setCreateModalError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setCreatingWorks(false);
     }
@@ -312,70 +364,53 @@ export function WorksManager() {
     setReclassifyingWork(work);
     setReclassifyCategory(work.category);
     setReclassifyStatus(work.status);
-    setReclassifyError(null);
-  };
-
-  const closeReclassifyModal = () => {
-    if (savingReclassify) return;
-    setReclassifyingWork(null);
-    setReclassifyError(null);
   };
 
   const handleReclassifySubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!reclassifyingWork) return;
     setSavingReclassify(true);
-    setReclassifyError(null);
-    setNotice(null);
     try {
       const updated = await updateWork(reclassifyingWork.id, {
         category: reclassifyCategory,
         status: reclassifyStatus,
       });
-      setNotice(
-        `已更新《${updated.title}》分类为「${getWorkCategoryLabel(updated.category)}」。`,
+      toast.success(
+        `已将《${updated.title}》调整为「${getWorkCategoryLabel(updated.category)}」`,
       );
       setReclassifyingWork(null);
       await loadWorks();
     } catch (err) {
-      setReclassifyError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setSavingReclassify(false);
     }
   };
 
-  // ==================== 手动录入冷门作品：完整「编辑」 ====================
+  // ==================== 手动作品：完整「编辑」 ====================
   const openManualEditModal = (work: WorkDto) => {
     setEditingManualWork(work);
     setManualEditForm(workToManualEditForm(work));
-    setManualEditError(null);
-  };
-
-  const closeManualEditModal = () => {
-    if (savingManualEdit) return;
-    setEditingManualWork(null);
-    setManualEditForm(null);
-    setManualEditError(null);
+    setManualEditErrors({});
   };
 
   const handleManualEditSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!editingManualWork || !manualEditForm) return;
+    const errors: ManualEditErrors = {};
+
     const trimmedTitle = manualEditForm.title.trim();
-    if (!trimmedTitle) {
-      setManualEditError("请填写作品名称");
-      return;
-    }
+    if (!trimmedTitle) errors.title = "请填写作品名称";
 
     let currentEpisodeNum: number | null = null;
     const trimmedCur = manualEditForm.currentEpisode.trim();
     if (trimmedCur) {
       const parsed = Number(trimmedCur);
       if (!Number.isSafeInteger(parsed) || parsed < 0) {
-        setManualEditError("已看集数需为大于等于 0 的整数，或留空");
-        return;
+        errors.currentEpisode = "已看集数需为非负整数";
+      } else {
+        currentEpisodeNum = parsed;
       }
-      currentEpisodeNum = parsed;
     }
 
     let totalEpisodesNum: number | null = null;
@@ -383,10 +418,10 @@ export function WorksManager() {
     if (trimmedEp) {
       const parsed = Number(trimmedEp);
       if (!Number.isSafeInteger(parsed) || parsed < 1) {
-        setManualEditError("总集数需为正整数，或留空");
-        return;
+        errors.totalEpisodes = "总集数需为正整数";
+      } else {
+        totalEpisodesNum = parsed;
       }
-      totalEpisodesNum = parsed;
     }
 
     const trimmedCover = manualEditForm.coverUrl.trim();
@@ -395,8 +430,7 @@ export function WorksManager() {
       !/^https?:\/\//i.test(trimmedCover) &&
       !trimmedCover.startsWith("/")
     ) {
-      setManualEditError("横图封面 URL 需为 http(s) 链接或站内相对路径");
-      return;
+      errors.coverUrl = "横图 URL 需为 http(s) 链接或站内相对路径";
     }
 
     const trimmedPoster = manualEditForm.posterUrl.trim();
@@ -405,13 +439,16 @@ export function WorksManager() {
       !/^https?:\/\//i.test(trimmedPoster) &&
       !trimmedPoster.startsWith("/")
     ) {
-      setManualEditError("竖版海报 URL 需为 http(s) 链接或站内相对路径");
+      errors.posterUrl = "竖图 URL 需为 http(s) 链接或站内相对路径";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setManualEditErrors(errors);
       return;
     }
 
+    setManualEditErrors({});
     setSavingManualEdit(true);
-    setManualEditError(null);
-    setNotice(null);
     try {
       const updated = await updateWork(editingManualWork.id, {
         title: trimmedTitle,
@@ -423,242 +460,216 @@ export function WorksManager() {
         coverUrl: trimmedCover || null,
         posterUrl: trimmedPoster || null,
       });
-      setNotice(`已更新作品档案「${updated.title}」。`);
+      toast.success(`已保存《${updated.title}》的修改`);
       setEditingManualWork(null);
       setManualEditForm(null);
       await loadWorks();
     } catch (err) {
-      setManualEditError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setSavingManualEdit(false);
     }
   };
 
-  const handleDelete = async (work: WorkDto) => {
-    setDeletingId(work.id);
-    setError(null);
-    setNotice(null);
+  // ==================== 删除作品（AlertDialog 确认） ====================
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleting(true);
     try {
-      await deleteWork(work.id);
-      setConfirmDeleteId(null);
-      if (editingManualWork?.id === work.id) closeManualEditModal();
-      if (reclassifyingWork?.id === work.id) closeReclassifyModal();
-      if (artworkWork?.id === work.id) setArtworkWork(null);
-      if (rebindWork?.id === work.id) setRebindWork(null);
-      setNotice(`已删除作品档案「${work.title}」。`);
-      setWorks((prev) => prev.filter((item) => item.id !== work.id));
+      await deleteWork(target.id);
+      setDeleteTarget(null);
+      setWorks((prev) => prev.filter((item) => item.id !== target.id));
+      toast.success(`已删除作品《${target.title}》`);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   };
 
   const hasFilters = Boolean(
-    categoryFilter ||
-      statusFilter ||
-      onlyActiveVideo ||
-      appliedQuery ||
-      searchInput,
+    categoryFilter || statusFilter || onlyActiveVideo || searchInput.trim(),
   );
 
   return (
-    <div className="space-y-6">
-      {/* 筛选与新建顶栏 */}
-      <section className="ui-card p-4 sm:p-5 space-y-4">
+    <div className="space-y-5 min-w-0">
+      {/* 顶部筛选与主操作条 */}
+      <section className="rounded-card border border-line bg-surface p-4 space-y-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="按作品分类筛选"
-              className="inline-flex flex-wrap items-center gap-1 rounded-control border border-line bg-surface-muted p-1"
+          <div className="flex items-center gap-1 overflow-x-auto rounded-control border border-line bg-surface-muted p-1">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("")}
+              className={cn(
+                "px-2.5 py-1 text-xs rounded-control whitespace-nowrap shrink-0 cursor-pointer transition-colors",
+                categoryFilter === ""
+                  ? "bg-surface text-ink font-medium shadow-card"
+                  : "text-ink-secondary hover:text-ink",
+              )}
             >
+              全部
+            </button>
+            {WORK_CATEGORIES.map((cat) => (
               <button
+                key={cat}
                 type="button"
-                onClick={() => setCategoryFilter("")}
-                className={[
-                  "px-2.5 py-1 text-xs rounded-control cursor-pointer transition-colors ui-focus-ring",
-                  categoryFilter === ""
+                onClick={() => setCategoryFilter(cat)}
+                className={cn(
+                  "px-2.5 py-1 text-xs rounded-control whitespace-nowrap shrink-0 cursor-pointer transition-colors",
+                  categoryFilter === cat
                     ? "bg-surface text-ink font-medium shadow-card"
                     : "text-ink-secondary hover:text-ink",
-                ].join(" ")}
+                )}
               >
-                全部分类
+                {getWorkCategoryLabel(cat)}
               </button>
-              {WORK_CATEGORIES.map((cat) => {
-                const active = categoryFilter === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoryFilter(cat)}
-                    className={[
-                      "px-2.5 py-1 text-xs rounded-control cursor-pointer transition-colors ui-focus-ring",
-                      active
-                        ? "bg-surface text-ink font-medium shadow-card"
-                        : "text-ink-secondary hover:text-ink",
-                    ].join(" ")}
-                  >
-                    {getWorkCategoryLabel(cat)}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="w-36">
-              <label htmlFor="work-status-filter" className="sr-only">
-                按进度状态筛选
-              </label>
-              <select
-                id="work-status-filter"
-                value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(e.target.value as WorkStatus | "")
-                }
-                className="ui-select py-1.5 text-xs"
-              >
-                <option value="">全部状态</option>
-                {WORK_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {siteConfig.workStatuses[st].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary cursor-pointer select-none px-1">
-              <input
-                type="checkbox"
-                checked={onlyActiveVideo}
-                onChange={(e) => setOnlyActiveVideo(e.target.checked)}
-                className="ui-checkbox"
-              />
-              <span>仅看有可用录播</span>
-            </label>
+            ))}
           </div>
 
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="ui-btn-primary shrink-0"
+          <Button
+            onClick={() => setCreateModalOpen(true)}
+            className="shrink-0 self-start md:self-auto"
           >
-            + 新建作品
-          </button>
+            <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            新建作品
+          </Button>
         </div>
 
-        <form
-          onSubmit={handleSearchSubmit}
-          className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
-        >
-          <div className="flex-1">
-            <label htmlFor="work-search" className="sr-only">
-              搜索作品关键词
-            </label>
-            <input
-              id="work-search"
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <Input
               type="search"
+              aria-label="搜索作品名称、别称或 Slug"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setDebouncedQuery(searchInput.trim());
+                }
+              }}
               placeholder="搜索作品名称、别称或 Slug..."
-              className="ui-input"
+              className="pl-9 pr-8"
             />
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button type="submit" className="ui-btn-secondary">
-              搜索
-            </button>
-            {hasFilters && (
+            {searchInput ? (
               <button
                 type="button"
-                onClick={handleResetFilters}
-                className="ui-btn-ghost"
+                aria-label="清空搜索词"
+                onClick={() => {
+                  setSearchInput("");
+                  setDebouncedQuery("");
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex size-6 items-center justify-center rounded-control text-ink-muted hover:text-ink cursor-pointer"
               >
-                重置
+                <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               </button>
-            )}
+            ) : null}
           </div>
-        </form>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="w-32">
+              <Select
+                value={statusFilter || "all"}
+                onValueChange={(val) =>
+                  setStatusFilter(val === "all" ? "" : (val as WorkStatus))
+                }
+              >
+                <SelectTrigger aria-label="按进度状态筛选">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部状态</SelectItem>
+                  {WORK_STATUSES.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {siteConfig.workStatuses[st].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer select-none">
+              <Switch
+                checked={onlyActiveVideo}
+                onCheckedChange={setOnlyActiveVideo}
+              />
+              <span>仅有可用录播</span>
+            </label>
+
+            {hasFilters ? (
+              <Button variant="ghost" size="sm" onClick={handleResetFilters}>
+                清空筛选
+              </Button>
+            ) : null}
+          </div>
+        </div>
       </section>
 
-      {notice && (
-        <div
-          role="status"
-          className="ui-alert-ok flex items-center justify-between gap-2"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs underline cursor-pointer shrink-0"
-          >
-            关闭
-          </button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="ui-alert-danger flex items-center justify-between gap-2"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => void loadWorks()}
-            className="ui-btn-secondary ui-btn-sm shrink-0"
-          >
-            重试
-          </button>
-        </div>
-      )}
-
-      {/* 作品列表 */}
+      {/* 作品列表区 */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted px-1">
-          <span>
-            {loading ? "正在加载作品档案..." : `共 ${works.length} 部作品档案`}
-          </span>
-          <span>卡片内可直接切换追更状态与微调已看集数，支持多源换图与换源</span>
+        <div className="flex items-center justify-between gap-2 text-xs text-ink-muted px-0.5 tabular-nums">
+          <span>{loading ? "加载中..." : `共 ${works.length} 部作品`}</span>
+          <span>支持内联切状态、微调集数、多源换图与换源</span>
         </div>
 
         {loading ? (
-          <div className="ui-card p-8 text-center text-sm text-ink-muted">
-            正在读取作品数据...
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="rounded-card border border-line bg-surface overflow-hidden"
+              >
+                <Skeleton className="w-full aspect-video rounded-none" />
+                <div className="p-4 space-y-2.5">
+                  <Skeleton className="h-5 w-3/4" />
+                  <Skeleton className="h-3.5 w-1/2" />
+                  <Skeleton className="h-8 w-full mt-2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : loadError ? (
+          <div className="rounded-card border border-line bg-surface p-8 text-center space-y-3">
+            <AlertCircle
+              className="mx-auto size-6 text-status-danger"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <p className="text-sm text-ink-secondary">{loadError}</p>
+            <Button variant="outline" size="sm" onClick={() => void loadWorks()}>
+              <RefreshCw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              重试
+            </Button>
           </div>
         ) : works.length === 0 ? (
-          <div className="ui-card p-8 sm:p-10 text-center space-y-3">
-            <p className="text-base font-medium text-ink">
-              暂无符合条件的作品档案
-            </p>
-            <p className="text-xs sm:text-sm text-ink-muted">
+          <div className="rounded-card border border-line bg-surface p-10 text-center space-y-3">
+            <p className="text-sm text-ink-secondary">
               {hasFilters
-                ? "你可以清空当前筛选条件，或新建作品。"
-                : "点击上方「+ 新建作品」，直接检索 Bangumi / TMDB / Steam 目录批量勾选入库。"}
+                ? "没有匹配当前筛选条件的作品。"
+                : "作品库暂无条目，可从外部目录批量建档。"}
             </p>
-            <div className="pt-1 flex justify-center gap-2.5">
-              {hasFilters && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="ui-btn-secondary"
-                >
+            <div>
+              {hasFilters ? (
+                <Button variant="outline" size="sm" onClick={handleResetFilters}>
                   清空筛选
-                </button>
+                </Button>
+              ) : (
+                <Button size="sm" onClick={() => setCreateModalOpen(true)}>
+                  <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                  新建作品
+                </Button>
               )}
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="ui-btn-primary"
-              >
-                + 新建作品
-              </button>
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {works.map((work) => {
-              const isDeleting = deletingId === work.id;
-              const isConfirming = confirmDeleteId === work.id;
               const isStatusBusy = statusBusyId === work.id;
               const isEpisodeBusy = episodeBusyId === work.id;
               const isManaged = work.externalRef !== null;
@@ -680,77 +691,42 @@ export function WorksManager() {
               return (
                 <article
                   key={work.id}
-                  className="ui-card overflow-hidden flex flex-col justify-between"
+                  className="rounded-card border border-line bg-surface overflow-hidden flex flex-col justify-between min-w-0"
                 >
-                  {/* 上半部：全宽 16:9 横版封面 + 分类/状态浮标 */}
-                  <div className="relative border-b border-line">
-                    <WorkPosterThumb
+                  {/* 纯净 16:9 封面，零角标堆砌 */}
+                  <div className="border-b border-line">
+                    <CoverMedia
                       coverUrl={work.coverUrl}
                       posterUrl={work.posterUrl}
                       title={work.title}
-                      categoryLabel={getWorkCategoryLabel(work.category)}
-                      size="fluid"
+                      fallbackLabel={getWorkCategoryLabel(work.category)}
                       framed={false}
                     />
-                    <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 z-20">
-                      <span className="ui-badge ui-badge-accent ui-poster-overlay">
-                        {getWorkCategoryLabel(work.category)}
-                      </span>
-                    </div>
-                    <div className="absolute top-2.5 right-2.5 flex flex-wrap items-center gap-1.5 z-20">
-                      <span
-                        className={`${WORK_STATUS_BADGE[work.status]} ui-poster-overlay`}
-                      >
-                        {siteConfig.workStatuses[work.status].label}
-                      </span>
-                    </div>
                   </div>
 
-                  {/* 中间区：标题、场次统计、进度条与内联集数微调 */}
+                  {/* 主体信息与内联集数微调 */}
                   <div className="p-4 flex-1 flex flex-col gap-3 min-w-0">
                     <div className="space-y-1.5 min-w-0">
-                      <h3 className="text-base font-semibold text-ink break-words line-clamp-2 leading-snug">
+                      <h3 className="text-sm font-semibold text-ink line-clamp-2 leading-snug">
                         {work.title}
                       </h3>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="ui-badge font-mono">
-                          关联 {work.streamCount} 场
-                        </span>
-                        <span
-                          className={
-                            work.activeVideoStreamCount > 0
-                              ? "ui-badge ui-badge-ok font-mono"
-                              : "ui-badge font-mono"
-                          }
-                        >
-                          可用录播 {work.activeVideoStreamCount} 场
-                        </span>
+                        <Badge>{getWorkCategoryLabel(work.category)}</Badge>
+                        <Badge variant={WORK_STATUS_VARIANT[work.status]}>
+                          {siteConfig.workStatuses[work.status].label}
+                        </Badge>
                       </div>
+
+                      <p className="text-xs text-ink-muted truncate tabular-nums">
+                        关联 {work.streamCount} 场 · 可用录播{" "}
+                        {work.activeVideoStreamCount} 场
+                      </p>
                     </div>
 
-                    {work.aliases.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {work.aliases.slice(0, 3).map((alias) => (
-                          <span
-                            key={alias}
-                            className="text-[11px] px-2 py-0.5 rounded-pill border border-line bg-surface-muted text-ink-secondary max-w-full truncate"
-                          >
-                            {alias}
-                          </span>
-                        ))}
-                        {work.aliases.length > 3 && (
-                          <span className="text-[11px] text-ink-muted px-1">
-                            +{work.aliases.length - 3}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* 集数进度条 + 内联当前集数微调 */}
-                    <div className="mt-auto pt-2 border-t border-line space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono font-medium text-ink">
+                    <div className="mt-auto pt-2.5 border-t border-line space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                        <span className="font-mono text-ink-secondary">
                           {work.currentEpisode !== null &&
                           work.totalEpisodes !== null
                             ? `已看 ${work.currentEpisode} / ${work.totalEpisodes} 集`
@@ -760,14 +736,14 @@ export function WorksManager() {
                                 ? `已看 0 / ${work.totalEpisodes} 集`
                                 : "未记录集数"}
                         </span>
-                        {percent !== null && (
+                        {percent !== null ? (
                           <span className="font-mono text-ink-muted">
                             {percent}%
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
-                      {percent !== null && (
+                      {percent !== null ? (
                         <div
                           className="ui-progress-track"
                           role="progressbar"
@@ -780,9 +756,9 @@ export function WorksManager() {
                             style={{ width: `${percent}%` }}
                           />
                         </div>
-                      )}
+                      ) : null}
 
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
                         <label
                           htmlFor={`work-ep-inline-${work.id}`}
                           className="text-xs text-ink-muted shrink-0"
@@ -790,27 +766,26 @@ export function WorksManager() {
                           已看集数
                         </label>
                         <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
+                          <Button
+                            variant="outline"
+                            size="icon"
                             disabled={
-                              isEpisodeBusy ||
-                              isDeleting ||
-                              (work.currentEpisode ?? 0) <= 0
+                              isEpisodeBusy || (work.currentEpisode ?? 0) <= 0
                             }
                             onClick={() => void handleStepEpisode(work, -1)}
                             aria-label={`减少《${work.title}》已看集数`}
-                            className="ui-btn-secondary ui-btn-sm px-2"
+                            className="size-8"
                           >
-                            -
-                          </button>
-                          <input
+                            <Minus className="size-3.5" strokeWidth={1.75} />
+                          </Button>
+                          <Input
                             id={`work-ep-inline-${work.id}`}
                             type="number"
                             min={0}
                             step={1}
                             placeholder="—"
                             value={draftEp}
-                            disabled={isEpisodeBusy || isDeleting}
+                            disabled={isEpisodeBusy}
                             onChange={(e) =>
                               setEpisodeDrafts((prev) => ({
                                 ...prev,
@@ -823,130 +798,132 @@ export function WorksManager() {
                                 void handleSaveInlineEpisode(work);
                               }
                             }}
-                            className="ui-input py-1 px-2 w-16 text-center text-xs font-mono"
+                            className="h-8 w-16 px-2 text-center font-mono tabular-nums text-xs"
                           />
-                          <button
-                            type="button"
-                            disabled={isEpisodeBusy || isDeleting}
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            disabled={isEpisodeBusy}
                             onClick={() => void handleStepEpisode(work, 1)}
                             aria-label={`增加《${work.title}》已看集数`}
-                            className="ui-btn-secondary ui-btn-sm px-2"
+                            className="size-8"
                           >
-                            +
-                          </button>
-                          {epChanged && (
-                            <button
-                              type="button"
-                              disabled={isEpisodeBusy || isDeleting}
+                            <Plus className="size-3.5" strokeWidth={1.75} />
+                          </Button>
+                          {epChanged ? (
+                            <Button
+                              size="icon"
+                              disabled={isEpisodeBusy}
                               onClick={() => void handleSaveInlineEpisode(work)}
-                              className="ui-btn-primary ui-btn-sm"
+                              aria-label={`保存《${work.title}》已看集数`}
+                              className="size-8"
                             >
-                              {isEpisodeBusy ? "..." : "存"}
-                            </button>
-                          )}
+                              {isEpisodeBusy ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <Check className="size-3.5" strokeWidth={2} />
+                              )}
+                            </Button>
+                          ) : null}
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* 底部栏：卡片内直接切状态 + 换源/换图/改分类/删除 */}
-                  <div className="px-4 py-3 border-t border-line flex flex-wrap items-center justify-between gap-2 bg-surface-muted/40">
-                    <div className="inline-flex items-center gap-1.5">
-                      <label
-                        htmlFor={`work-status-inline-${work.id}`}
-                        className="text-xs text-ink-muted"
-                      >
-                        状态：
-                      </label>
-                      <select
-                        id={`work-status-inline-${work.id}`}
-                        aria-label={`切换《${work.title}》追更状态`}
+                  {/* 底部操作条：内联状态切换 + 换图/换源 + 更多菜单 */}
+                  <div className="px-4 py-2.5 border-t border-line bg-surface-muted/40 flex items-center justify-between gap-2">
+                    <div className="w-28 min-w-0">
+                      <Select
                         value={work.status}
-                        disabled={isStatusBusy || isDeleting}
-                        onChange={(e) =>
-                          void handleInlineStatusChange(
-                            work,
-                            e.target.value as WorkStatus,
-                          )
+                        disabled={isStatusBusy}
+                        onValueChange={(val) =>
+                          void handleInlineStatusChange(work, val as WorkStatus)
                         }
-                        className="ui-select-compact"
                       >
-                        {WORK_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {siteConfig.workStatuses[st].label}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger
+                          aria-label={`切换《${work.title}》追更状态`}
+                          className="h-8 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {WORK_STATUSES.map((st) => (
+                            <SelectItem key={st} value={st}>
+                              {siteConfig.workStatuses[st].label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isDeleting}
-                        onClick={() => setRebindWork(work)}
-                        className="ui-btn-secondary ui-btn-sm"
-                      >
-                        换源
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isDeleting}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => setArtworkWork(work)}
-                        className="ui-btn-secondary ui-btn-sm"
                       >
+                        <ImageIcon
+                          className="size-3.5"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
                         换图
-                      </button>
+                      </Button>
 
-                      {isManaged ? (
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => openReclassifyModal(work)}
-                          className="ui-btn-secondary ui-btn-sm"
-                        >
-                          改分类
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => openManualEditModal(work)}
-                          className="ui-btn-secondary ui-btn-sm"
-                        >
-                          编辑
-                        </button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRebindWork(work)}
+                      >
+                        <Link2
+                          className="size-3.5"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        换源
+                      </Button>
 
-                      {isConfirming ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isDeleting}
-                            onClick={() => void handleDelete(work)}
-                            className="ui-btn-danger ui-btn-sm"
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`更多操作：${work.title}`}
+                            className="size-8"
                           >
-                            {isDeleting ? "删除中..." : "确认删除"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isDeleting}
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="ui-btn-ghost ui-btn-sm"
+                            <MoreHorizontal
+                              className="size-4"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {isManaged ? (
+                            <DropdownMenuItem
+                              onSelect={() => openReclassifyModal(work)}
+                            >
+                              <Tag className="size-4" strokeWidth={1.75} />
+                              调整分类与状态
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              onSelect={() => openManualEditModal(work)}
+                            >
+                              <Edit3 className="size-4" strokeWidth={1.75} />
+                              编辑元数据
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => setDeleteTarget(work)}
                           >
-                            取消
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => setConfirmDeleteId(work.id)}
-                          className="ui-btn-ghost ui-btn-sm text-status-danger"
-                        >
-                          删除
-                        </button>
-                      )}
+                            <Trash2 className="size-4" strokeWidth={1.75} />
+                            删除作品
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
                 </article>
@@ -956,314 +933,346 @@ export function WorksManager() {
         )}
       </section>
 
-      {/* ==================== 弹窗 1：逛目录批量新建作品 ==================== */}
+      {/* 弹窗 1：批量建档 */}
       <AdminModal
         open={createModalOpen}
-        onClose={closeCreateModal}
-        title="从作品目录批量建档"
-        subtitle="搜索 Bangumi / TMDB / Steam 目录直接勾选多部作品，一键批量加入作品库。"
+        onClose={() => {
+          if (!creatingWorks) setCreateModalOpen(false);
+        }}
+        title="从外部目录批量建档"
+        subtitle="检索 Bangumi / TMDB / Steam 目录批量勾选入库，冷门作品支持手动录入。"
         size="lg"
       >
         <WorkLookupPicker
           mode="works"
           submitting={creatingWorks}
-          submitError={createModalError}
           onConfirmSelection={handleBatchCreateSelection}
           onManualCreate={handleManualCreate}
-          onCancel={closeCreateModal}
+          onCancel={() => setCreateModalOpen(false)}
         />
       </AdminModal>
 
-      {/* ==================== 弹窗 2：托管作品轻量「改分类」 ==================== */}
+      {/* 弹窗 2：托管作品「改分类」 */}
       <AdminModal
         open={Boolean(reclassifyingWork)}
-        onClose={closeReclassifyModal}
-        title="微调作品分类与状态"
-        subtitle="该作品元数据由外部作品库托管，可快速调整 5 类分类与追更状态。"
+        onClose={() => {
+          if (!savingReclassify) setReclassifyingWork(null);
+        }}
+        title="调整作品分类与状态"
+        subtitle="外部托管作品可按需调整分类与追更状态。"
         size="sm"
         footer={
           <>
-            <button
-              type="button"
-              onClick={closeReclassifyModal}
+            <Button
+              variant="ghost"
               disabled={savingReclassify}
-              className="ui-btn-ghost"
+              onClick={() => setReclassifyingWork(null)}
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="reclassify-work-form"
               disabled={savingReclassify}
-              className="ui-btn-primary"
             >
-              {savingReclassify ? "保存中..." : "保存调整"}
-            </button>
+              {savingReclassify ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              保存调整
+            </Button>
           </>
         }
       >
-        {reclassifyingWork && (
+        {reclassifyingWork ? (
           <form
             id="reclassify-work-form"
             onSubmit={handleReclassifySubmit}
             className="space-y-4"
           >
-            {reclassifyError && (
-              <div role="alert" className="ui-alert-danger">
-                {reclassifyError}
-              </div>
-            )}
-
-            <div className="ui-panel p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <WorkPosterThumb
-                  orientation="landscape"
-                  coverUrl={reclassifyingWork.coverUrl}
-                  posterUrl={null}
-                  title={reclassifyingWork.title}
-                  categoryLabel="未设横图"
-                  size="md"
-                />
-                <WorkPosterThumb
-                  orientation="portrait"
-                  posterUrl={reclassifyingWork.posterUrl}
-                  coverUrl={null}
-                  title={reclassifyingWork.title}
-                  categoryLabel="未设竖图"
-                  size="sm"
-                />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <p className="text-sm font-semibold text-ink break-words leading-snug">
+            <div className="flex items-center gap-3 pb-3 border-b border-line min-w-0">
+              <WorkPosterThumb
+                coverUrl={reclassifyingWork.coverUrl}
+                posterUrl={reclassifyingWork.posterUrl}
+                title={reclassifyingWork.title}
+                categoryLabel={getWorkCategoryLabel(reclassifyingWork.category)}
+                size="sm"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="text-sm font-medium text-ink truncate">
                   {reclassifyingWork.title}
                 </p>
-                {reclassifyingWork.aliases.length > 0 && (
-                  <p className="text-[11px] text-ink-muted line-clamp-2">
-                    别称：{reclassifyingWork.aliases.join(" / ")}
+                {reclassifyingWork.externalRef ? (
+                  <p className="text-xs font-mono text-ink-muted truncate">
+                    {reclassifyingWork.externalRef}
                   </p>
-                )}
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-ink-muted">
-                  {reclassifyingWork.totalEpisodes !== null && (
-                    <span>共 {reclassifyingWork.totalEpisodes} 集</span>
-                  )}
-                  {reclassifyingWork.externalRef && (
-                    <span>{reclassifyingWork.externalRef}</span>
-                  )}
-                </div>
+                ) : null}
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label htmlFor="reclassify-cat" className="ui-label">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-ink-secondary">
                   作品分类
                 </label>
-                <select
-                  id="reclassify-cat"
+                <Select
                   value={reclassifyCategory}
-                  onChange={(e) =>
-                    setReclassifyCategory(e.target.value as WorkCategory)
+                  onValueChange={(val) =>
+                    setReclassifyCategory(val as WorkCategory)
                   }
-                  className="ui-select"
                 >
-                  {WORK_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {getWorkCategoryLabel(cat)}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="选择作品分类">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WORK_CATEGORIES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {getWorkCategoryLabel(cat)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
-              <div>
-                <label htmlFor="reclassify-status" className="ui-label">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-ink-secondary">
                   追更状态
                 </label>
-                <select
-                  id="reclassify-status"
+                <Select
                   value={reclassifyStatus}
-                  onChange={(e) =>
-                    setReclassifyStatus(e.target.value as WorkStatus)
+                  onValueChange={(val) =>
+                    setReclassifyStatus(val as WorkStatus)
                   }
-                  className="ui-select"
                 >
-                  {WORK_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {siteConfig.workStatuses[st].label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="选择追更状态">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WORK_STATUSES.map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {siteConfig.workStatuses[st].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </form>
-        )}
+        ) : null}
       </AdminModal>
 
-      {/* ==================== 弹窗 3：手动录入冷门作品完整「编辑」 ==================== */}
+      {/* 弹窗 3：手动作品完整编辑 */}
       <AdminModal
         open={Boolean(editingManualWork && manualEditForm)}
-        onClose={closeManualEditModal}
+        onClose={() => {
+          if (!savingManualEdit) {
+            setEditingManualWork(null);
+            setManualEditForm(null);
+          }
+        }}
         title="编辑手动录入作品"
-        subtitle="该条目为手动录入的冷门作品，可自由修改基础元数据与集数进度。"
+        subtitle="可修改冷门手动作品的基础元数据、集数进度与双图链接。"
         size="md"
         footer={
           <>
-            <button
-              type="button"
-              onClick={closeManualEditModal}
+            <Button
+              variant="ghost"
               disabled={savingManualEdit}
-              className="ui-btn-ghost"
+              onClick={() => {
+                setEditingManualWork(null);
+                setManualEditForm(null);
+              }}
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="manual-edit-work-form"
               disabled={savingManualEdit}
-              className="ui-btn-primary"
             >
-              {savingManualEdit ? "保存中..." : "保存修改"}
-            </button>
+              {savingManualEdit ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              保存修改
+            </Button>
           </>
         }
       >
-        {manualEditForm && (
+        {manualEditForm ? (
           <form
             id="manual-edit-work-form"
             onSubmit={handleManualEditSubmit}
             className="space-y-4"
+            noValidate
           >
-            {manualEditError && (
-              <div role="alert" className="ui-alert-danger">
-                {manualEditError}
-              </div>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-              <div className="sm:col-span-6">
-                <label htmlFor="edit-manual-title" className="ui-label">
+              <div className="sm:col-span-6 space-y-1">
+                <label
+                  htmlFor="edit-manual-title"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
                   作品名称 *
                 </label>
-                <input
+                <Input
                   id="edit-manual-title"
-                  type="text"
-                  required
+                  aria-invalid={Boolean(manualEditErrors.title)}
                   value={manualEditForm.title}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setManualEditForm((prev) =>
                       prev ? { ...prev, title: e.target.value } : prev,
-                    )
-                  }
-                  className="ui-input"
+                    );
+                    if (manualEditErrors.title) {
+                      setManualEditErrors((prev) => ({
+                        ...prev,
+                        title: undefined,
+                      }));
+                    }
+                  }}
                 />
+                {manualEditErrors.title ? (
+                  <p className="text-xs text-status-danger">
+                    {manualEditErrors.title}
+                  </p>
+                ) : null}
               </div>
 
-              <div className="sm:col-span-3">
-                <label htmlFor="edit-manual-cat" className="ui-label">
+              <div className="sm:col-span-3 space-y-1">
+                <label className="block text-xs font-medium text-ink-secondary">
                   作品分类 *
                 </label>
-                <select
-                  id="edit-manual-cat"
+                <Select
                   value={manualEditForm.category}
-                  onChange={(e) =>
+                  onValueChange={(val) =>
                     setManualEditForm((prev) =>
-                      prev
-                        ? { ...prev, category: e.target.value as WorkCategory }
-                        : prev,
+                      prev ? { ...prev, category: val as WorkCategory } : prev,
                     )
                   }
-                  className="ui-select"
                 >
-                  {WORK_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {getWorkCategoryLabel(cat)}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="选择作品分类">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WORK_CATEGORIES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {getWorkCategoryLabel(cat)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
-              <div className="sm:col-span-3">
-                <label htmlFor="edit-manual-status" className="ui-label">
+              <div className="sm:col-span-3 space-y-1">
+                <label className="block text-xs font-medium text-ink-secondary">
                   追更状态
                 </label>
-                <select
-                  id="edit-manual-status"
+                <Select
                   value={manualEditForm.status}
-                  onChange={(e) =>
+                  onValueChange={(val) =>
                     setManualEditForm((prev) =>
-                      prev
-                        ? { ...prev, status: e.target.value as WorkStatus }
-                        : prev,
+                      prev ? { ...prev, status: val as WorkStatus } : prev,
                     )
                   }
-                  className="ui-select"
                 >
-                  {WORK_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {siteConfig.workStatuses[st].label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="选择追更状态">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WORK_STATUSES.map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {siteConfig.workStatuses[st].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
-              <div className="sm:col-span-3">
-                <label htmlFor="edit-manual-cur" className="ui-label">
+              <div className="sm:col-span-3 space-y-1">
+                <label
+                  htmlFor="edit-manual-cur"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
                   已看集数
                 </label>
-                <input
+                <Input
                   id="edit-manual-cur"
                   type="number"
                   min={0}
                   step={1}
+                  aria-invalid={Boolean(manualEditErrors.currentEpisode)}
                   value={manualEditForm.currentEpisode}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setManualEditForm((prev) =>
-                      prev
-                        ? { ...prev, currentEpisode: e.target.value }
-                        : prev,
-                    )
-                  }
-                  className="ui-input font-mono"
+                      prev ? { ...prev, currentEpisode: e.target.value } : prev,
+                    );
+                    if (manualEditErrors.currentEpisode) {
+                      setManualEditErrors((prev) => ({
+                        ...prev,
+                        currentEpisode: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
                 />
+                {manualEditErrors.currentEpisode ? (
+                  <p className="text-xs text-status-danger">
+                    {manualEditErrors.currentEpisode}
+                  </p>
+                ) : null}
               </div>
 
-              <div className="sm:col-span-3">
-                <label htmlFor="edit-manual-ep" className="ui-label">
+              <div className="sm:col-span-3 space-y-1">
+                <label
+                  htmlFor="edit-manual-ep"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
                   总集数（选填）
                 </label>
-                <input
+                <Input
                   id="edit-manual-ep"
                   type="number"
                   min={1}
                   step={1}
+                  aria-invalid={Boolean(manualEditErrors.totalEpisodes)}
                   value={manualEditForm.totalEpisodes}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setManualEditForm((prev) =>
                       prev ? { ...prev, totalEpisodes: e.target.value } : prev,
-                    )
-                  }
-                  className="ui-input font-mono"
+                    );
+                    if (manualEditErrors.totalEpisodes) {
+                      setManualEditErrors((prev) => ({
+                        ...prev,
+                        totalEpisodes: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
                 />
+                {manualEditErrors.totalEpisodes ? (
+                  <p className="text-xs text-status-danger">
+                    {manualEditErrors.totalEpisodes}
+                  </p>
+                ) : null}
               </div>
 
-              <div className="sm:col-span-6">
-                <label htmlFor="edit-manual-aliases" className="ui-label">
+              <div className="sm:col-span-6 space-y-1">
+                <label
+                  htmlFor="edit-manual-aliases"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
                   别称 / 原名（逗号分隔）
                 </label>
-                <input
+                <Input
                   id="edit-manual-aliases"
-                  type="text"
                   value={manualEditForm.aliasesText}
                   onChange={(e) =>
                     setManualEditForm((prev) =>
                       prev ? { ...prev, aliasesText: e.target.value } : prev,
                     )
                   }
-                  className="ui-input"
                 />
               </div>
             </div>
 
-            <div className="ui-panel p-3.5 space-y-3">
+            <div className="border-t border-line pt-4 space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <WorkPosterThumb
                   orientation="landscape"
@@ -1273,22 +1282,37 @@ export function WorksManager() {
                   categoryLabel="16:9 横图"
                   size="md"
                 />
-                <div className="flex-1 min-w-0">
-                  <label htmlFor="edit-manual-cover" className="ui-label">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <label
+                    htmlFor="edit-manual-cover"
+                    className="block text-xs font-medium text-ink-secondary"
+                  >
                     横版封面 URL（16:9，选填）
                   </label>
-                  <input
+                  <Input
                     id="edit-manual-cover"
                     type="url"
                     placeholder="https://..."
+                    aria-invalid={Boolean(manualEditErrors.coverUrl)}
                     value={manualEditForm.coverUrl}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setManualEditForm((prev) =>
                         prev ? { ...prev, coverUrl: e.target.value } : prev,
-                      )
-                    }
-                    className="ui-input font-mono text-xs"
+                      );
+                      if (manualEditErrors.coverUrl) {
+                        setManualEditErrors((prev) => ({
+                          ...prev,
+                          coverUrl: undefined,
+                        }));
+                      }
+                    }}
+                    className="font-mono text-xs"
                   />
+                  {manualEditErrors.coverUrl ? (
+                    <p className="text-xs text-status-danger">
+                      {manualEditErrors.coverUrl}
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -1301,30 +1325,45 @@ export function WorksManager() {
                   categoryLabel="2:3 竖图"
                   size="sm"
                 />
-                <div className="flex-1 min-w-0">
-                  <label htmlFor="edit-manual-poster" className="ui-label">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <label
+                    htmlFor="edit-manual-poster"
+                    className="block text-xs font-medium text-ink-secondary"
+                  >
                     竖版海报 URL（2:3，选填）
                   </label>
-                  <input
+                  <Input
                     id="edit-manual-poster"
                     type="url"
                     placeholder="https://..."
+                    aria-invalid={Boolean(manualEditErrors.posterUrl)}
                     value={manualEditForm.posterUrl}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setManualEditForm((prev) =>
                         prev ? { ...prev, posterUrl: e.target.value } : prev,
-                      )
-                    }
-                    className="ui-input font-mono text-xs"
+                      );
+                      if (manualEditErrors.posterUrl) {
+                        setManualEditErrors((prev) => ({
+                          ...prev,
+                          posterUrl: undefined,
+                        }));
+                      }
+                    }}
+                    className="font-mono text-xs"
                   />
+                  {manualEditErrors.posterUrl ? (
+                    <p className="text-xs text-status-danger">
+                      {manualEditErrors.posterUrl}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>
           </form>
-        )}
+        ) : null}
       </AdminModal>
 
-      {/* ==================== 弹窗 4：独立「换图」双图选择器 ==================== */}
+      {/* 弹窗 4：换图 */}
       <WorkArtworkModal
         work={artworkWork}
         onClose={() => setArtworkWork(null)}
@@ -1336,7 +1375,7 @@ export function WorksManager() {
         }}
       />
 
-      {/* ==================== 弹窗 5：独立「换源」数据源重绑 ==================== */}
+      {/* 弹窗 5：换源 */}
       <WorkRebindSourceModal
         work={rebindWork}
         onClose={() => setRebindWork(null)}
@@ -1345,13 +1384,47 @@ export function WorksManager() {
             prev.map((item) => (item.id === updated.id ? updated : item)),
           );
           setRebindWork(null);
-          setNotice(
+          toast.success(
             previousTitle !== updated.title
-              ? `已将《${previousTitle}》换源并更新为《${updated.title}》。`
-              : `已为《${updated.title}》完成数据源换源。`,
+              ? `已将《${previousTitle}》换源为《${updated.title}》`
+              : `已完成《${updated.title}》数据源换源`,
           );
         }}
       />
+
+      {/* 删除作品确认 AlertDialog */}
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认删除作品档案？</AlertDialogTitle>
+            <AlertDialogDescription>
+              即将永久删除作品《{deleteTarget?.title}
+              》，同时移除该作品与所有直播场次的关联记录（直播场次与录播本身不受影响）。此操作不可撤销。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+            >
+              {deleting ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

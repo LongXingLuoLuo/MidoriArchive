@@ -5,29 +5,30 @@
  * 切换 <html data-theme="..."> 即可全局切换色板、材质质感、字体气质、圆角与阴影。
  * ========================================================================== */
 
-/* 主题 1（默认）：neutral-mint — 清爽现代中性奶绿 */
+/* 主题 1（默认）：neutral-mint — 干净克制的工程档案馆浅底 */
 :root,
 [data-theme="neutral-mint"] {
   color-scheme: light;
 
   /* 画布与表面 */
   --bg-canvas: var(--raw-neutral-50);
-  --bg-canvas-glow: var(--raw-glow-mint);
+  --bg-canvas-glow: none;
   --bg-surface: var(--raw-neutral-0);
   --bg-surface-elevated: var(--raw-neutral-25);
   --bg-surface-muted: var(--raw-neutral-100);
+  --bg-overlay: var(--raw-overlay-light);
 
   /* 文本层级 */
   --text-primary: var(--raw-neutral-900);
   --text-secondary: var(--raw-neutral-600);
   --text-muted: var(--raw-neutral-500);
 
-  /* 边框与分割 */
+  /* 边框与分割（1px 极细清晰边界） */
   --border-subtle: var(--raw-neutral-150);
   --border-strong: var(--raw-neutral-300);
   --border-accent: var(--raw-mint-200);
 
-  /* 品牌强调色 */
+  /* 唯一主强调色（低饱和稳重绿系） */
   --accent-primary: var(--raw-mint-600);
   --accent-primary-hover: var(--raw-mint-700);
   --accent-soft: var(--raw-mint-50);
@@ -41,6 +42,8 @@
   --status-warn-soft: var(--raw-warn-light-bg);
   --status-warn-border: var(--raw-warn-light-border);
   --status-danger: var(--raw-danger-light-fg);
+  --status-danger-hover: var(--raw-danger-light-hover);
+  --status-danger-on: var(--raw-neutral-0);
   --status-danger-soft: var(--raw-danger-light-bg);
   --status-danger-border: var(--raw-danger-light-border);
 
@@ -51,22 +54,24 @@
 
   /* 形状与投影 */
   --radius-card: var(--raw-radius-xl);
-  --radius-control: var(--raw-radius-lg);
+  --radius-control: var(--raw-radius-md);
   --radius-pill: var(--raw-radius-full);
   --shadow-card: var(--raw-shadow-mint-card);
+  --shadow-popover: var(--raw-shadow-mint-popover);
   --shadow-drawer: var(--raw-shadow-mint-drawer);
 }
 
-/* 主题 2：warm-paper — 温润纸质书卷感 */
+/* 主题 2：warm-paper — 克制微暖纸质书卷感 */
 [data-theme="warm-paper"] {
   color-scheme: light;
 
   /* 画布与表面 */
   --bg-canvas: var(--raw-paper-100);
-  --bg-canvas-glow: var(--raw-glow-paper);
+  --bg-canvas-glow: none;
   --bg-surface: var(--raw-paper-50);
   --bg-surface-elevated: var(--raw-paper-0);
   --bg-surface-muted: var(--raw-paper-150);
+  --bg-overlay: var(--raw-overlay-warm);
 
   /* 文本层级 */
   --text-primary: var(--raw-paper-900);
@@ -76,12 +81,12 @@
   /* 边框与分割 */
   --border-subtle: var(--raw-paper-200);
   --border-strong: var(--raw-paper-300);
-  --border-accent: var(--raw-ochre-200);
+  --border-accent: var(--raw-paper-green-200);
 
-  /* 品牌强调色 */
-  --accent-primary: var(--raw-ochre-600);
-  --accent-primary-hover: var(--raw-ochre-700);
-  --accent-soft: var(--raw-ochre-50);
+  /* 唯一主强调色（统一稳重绿系，与暖纸质感协调） */
+  --accent-primary: var(--raw-paper-green-600);
+  --accent-primary-hover: var(--raw-paper-green-700);
+  --accent-soft: var(--raw-paper-green-50);
   --accent-on-primary: var(--raw-paper-0);
 
   /* 状态语义色 */
@@ -92,6 +97,8 @@
   --status-warn-soft: var(--raw-warn-warm-bg);
   --status-warn-border: var(--raw-warn-warm-border);
   --status-danger: var(--raw-danger-warm-fg);
+  --status-danger-hover: var(--raw-danger-warm-hover);
+  --status-danger-on: var(--raw-paper-0);
   --status-danger-soft: var(--raw-danger-warm-bg);
   --status-danger-border: var(--raw-danger-warm-border);
 
@@ -100,24 +107,26 @@
   --font-display: var(--raw-font-serif);
   --font-mono: var(--raw-font-mono);
 
-  /* 形状与投影（偏利落的卡片折角与暖色阴影） */
+  /* 形状与投影（利落的卡片折角与微克制阴影） */
   --radius-card: var(--raw-radius-md);
   --radius-control: var(--raw-radius-sm);
   --radius-pill: var(--raw-radius-xs);
   --shadow-card: var(--raw-shadow-paper-card);
+  --shadow-popover: var(--raw-shadow-paper-popover);
   --shadow-drawer: var(--raw-shadow-paper-drawer);
 }
 
-/* 主题 3：midnight-tea — 低眩光深夜焙茶护眼 */
+/* 主题 3：midnight-tea — 深邃低对比暗底护眼 */
 [data-theme="midnight-tea"] {
   color-scheme: dark;
 
-  /* 画布与表面 */
+  /* 画布与表面（靠微弱表面明度差与 1px 细线分层） */
   --bg-canvas: var(--raw-tea-900);
-  --bg-canvas-glow: var(--raw-glow-tea);
+  --bg-canvas-glow: none;
   --bg-surface: var(--raw-tea-800);
   --bg-surface-elevated: var(--raw-tea-700);
   --bg-surface-muted: var(--raw-tea-850);
+  --bg-overlay: var(--raw-overlay-dark);
 
   /* 文本层级 */
   --text-primary: var(--raw-tea-50);
@@ -129,7 +138,7 @@
   --border-strong: var(--raw-tea-500);
   --border-accent: var(--raw-night-mint-800);
 
-  /* 品牌强调色 */
+  /* 唯一主强调色（低眩光夜绿） */
   --accent-primary: var(--raw-night-mint-300);
   --accent-primary-hover: var(--raw-night-mint-200);
   --accent-soft: var(--raw-night-mint-900);
@@ -143,6 +152,8 @@
   --status-warn-soft: var(--raw-warn-dark-bg);
   --status-warn-border: var(--raw-warn-dark-border);
   --status-danger: var(--raw-danger-dark-fg);
+  --status-danger-hover: var(--raw-danger-dark-hover);
+  --status-danger-on: var(--raw-tea-950);
   --status-danger-soft: var(--raw-danger-dark-bg);
   --status-danger-border: var(--raw-danger-dark-border);
 
@@ -151,10 +162,11 @@
   --font-display: var(--raw-font-sans);
   --font-mono: var(--raw-font-mono);
 
-  /* 形状与投影（温润柔和的夜间大圆角与沉稳投影） */
-  --radius-card: var(--raw-radius-2xl);
-  --radius-control: var(--raw-radius-lg);
+  /* 形状与投影 */
+  --radius-card: var(--raw-radius-xl);
+  --radius-control: var(--raw-radius-md);
   --radius-pill: var(--raw-radius-full);
   --shadow-card: var(--raw-shadow-tea-card);
+  --shadow-popover: var(--raw-shadow-tea-popover);
   --shadow-drawer: var(--raw-shadow-tea-drawer);
 }

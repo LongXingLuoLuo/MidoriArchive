@@ -1,4 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  AlertCircle,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  ShieldBan,
+  Undo2,
+} from "lucide-react";
 import {
   buildBilibiliSpaceUrl,
   buildBilibiliUrl,
@@ -10,57 +24,84 @@ import {
   addBlocklistEntry,
   listBlocklist,
   removeBlocklistEntry,
-  type BlocklistCleanupStats,
 } from "@/web/api/admin";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  toast,
+} from "@/web/components/ui";
+import { cn } from "@/web/lib/utils";
 import {
   extractErrorMessage,
   formatBeijingDateTime,
+  isAbortError,
 } from "@/web/pages/admin/adminUtils";
-
-interface LastCleanupBanner {
-  targetType: BlocklistTargetType;
-  targetValue: string;
-  cleaned: BlocklistCleanupStats;
-}
 
 export function BlocklistManager() {
   const [typeFilter, setTypeFilter] = useState<BlocklistTargetType | "">("");
   const [entries, setEntries] = useState<BlocklistEntryDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // 拉黑表单
   const [targetType, setTargetType] = useState<BlocklistTargetType>("uid");
   const [targetInput, setTargetInput] = useState("");
   const [reasonInput, setReasonInput] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [targetError, setTargetError] = useState<string | null>(null);
 
-  // 最近一次联动清理统计卡片
-  const [lastCleanup, setLastCleanup] = useState<LastCleanupBanner | null>(
+  // 拉黑并清理二次确认 AlertDialog
+  const [pendingBlock, setPendingBlock] = useState<{
+    targetType: BlocklistTargetType;
+    targetValue: string;
+    reason: string | null;
+  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // 解除拉黑 AlertDialog
+  const [removeTarget, setRemoveTarget] = useState<BlocklistEntryDto | null>(
     null,
   );
-
-  // 解除拉黑状态
-  const [removingKey, setRemovingKey] = useState<string | null>(null);
-  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const loadEntries = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
-      const items = await listBlocklist(typeFilter);
+      const items = await listBlocklist(typeFilter, controller.signal);
       setEntries(items);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (isAbortError(err)) return;
+      setLoadError(extractErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [typeFilter]);
 
   useEffect(() => {
     void loadEntries();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadEntries]);
 
   const normalizedValue = targetInput.trim()
@@ -69,49 +110,51 @@ export function BlocklistManager() {
       : normalizeBvid(targetInput)
     : null;
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleRequestBlock = (e: FormEvent) => {
     e.preventDefault();
     if (!normalizedValue) {
-      setFormError(
+      setTargetError(
         targetType === "uid"
           ? "请输入有效的 B 站 UID（纯数字）或空间链接"
           : "请输入有效的 BV 号（如 BV1xx411c7mD）或 B 站视频链接",
       );
       return;
     }
+    setTargetError(null);
+    setPendingBlock({
+      targetType,
+      targetValue: normalizedValue,
+      reason: reasonInput.trim() || null,
+    });
+  };
 
+  const handleConfirmBlock = async () => {
+    if (!pendingBlock) return;
     setSubmitting(true);
-    setFormError(null);
-    setNotice(null);
     try {
-      const res = await addBlocklistEntry({
-        targetType,
-        targetValue: normalizedValue,
-        reason: reasonInput.trim() || null,
-      });
-      setLastCleanup({
-        targetType: res.item.targetType,
-        targetValue: res.item.targetValue,
-        cleaned: res.cleaned,
-      });
+      const res = await addBlocklistEntry(pendingBlock);
+      const { cleaned } = res;
+      toast.success(
+        `已拉黑 ${res.item.targetType.toUpperCase()} ${res.item.targetValue}：停用跟踪 ${cleaned.trackedUpsDisabled}、移除贡献者 ${cleaned.contributorsRemoved}、清理录播 ${cleaned.videosRemoved}、清理切片 ${cleaned.clipsRemoved}、清空课代表目录 ${cleaned.chapterNotesCleared}（作品与场次档案已保留）`,
+      );
+      setPendingBlock(null);
       setTargetInput("");
       setReasonInput("");
       await loadEntries();
     } catch (err) {
-      setFormError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleRemove = async (entry: BlocklistEntryDto) => {
-    const key = `${entry.targetType}:${entry.targetValue}`;
-    setRemovingKey(key);
-    setError(null);
-    setNotice(null);
+  const handleConfirmRemove = async () => {
+    if (!removeTarget) return;
+    const entry = removeTarget;
+    setRemoving(true);
     try {
       await removeBlocklistEntry(entry.targetType, entry.targetValue);
-      setConfirmKey(null);
+      setRemoveTarget(null);
       setEntries((prev) =>
         prev.filter(
           (row) =>
@@ -121,228 +164,128 @@ export function BlocklistManager() {
             ),
         ),
       );
-      setNotice(
-        `已解除 ${entry.targetType.toUpperCase()} ${entry.targetValue} 的黑名单限制。`,
+      toast.success(
+        `已解除 ${entry.targetType.toUpperCase()} ${entry.targetValue} 的黑名单限制`,
       );
     } catch (err) {
-      setError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
-      setRemovingKey(null);
+      setRemoving(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* 顶部一键拉黑与联动清理表单 */}
-      <section className="ui-card p-4 sm:p-5 space-y-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold ui-display-heading">
-              黑名单与 Opt-out 防线
-            </h2>
-            <span className="ui-badge ui-badge-warn">原子级联动清理</span>
-          </div>
+    <div className="space-y-5 min-w-0">
+      {/* 顶部拉黑并清理表单 */}
+      <section className="rounded-card border border-line bg-surface p-4 sm:p-5 space-y-3.5">
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-semibold text-ink">黑名单与一键清理</h2>
           <p className="text-xs text-ink-muted leading-relaxed">
-            用于响应 UP 主拒绝收录（Opt-out）请求或屏蔽噪音稿件。提交后将在同一事务中停用跟踪与致谢、移除对应贡献者、清理关联录播/切片/课代表目录，并永久防复抓；
-            <strong className="text-ink font-medium">
-              作品与直播场次档案本身会完整保留。
-            </strong>
+            支持贴入空间链接或视频链接自动提取规范值。拉黑后将连带清理关联录播、切片与课代表目录，并永久拦截后续采集；作品与场次档案完整保留。
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-3">
-              <label htmlFor="block-type" className="ui-label">
+        <form onSubmit={handleRequestBlock} className="space-y-3" noValidate>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
+            <div className="sm:col-span-3 space-y-1">
+              <label className="block text-xs font-medium text-ink-secondary">
                 目标类型
               </label>
-              <select
-                id="block-type"
+              <Select
                 value={targetType}
-                onChange={(e) => {
-                  setTargetType(e.target.value as BlocklistTargetType);
-                  setFormError(null);
+                onValueChange={(val) => {
+                  setTargetType(val as BlocklistTargetType);
+                  setTargetError(null);
                 }}
-                className="ui-select"
               >
-                <option value="uid">UID（屏蔽整位 UP 主）</option>
-                <option value="bvid">BVID（屏蔽单个稿件）</option>
-              </select>
+                <SelectTrigger aria-label="选择拉黑目标类型">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="uid">UID（屏蔽 UP 主）</SelectItem>
+                  <SelectItem value="bvid">BVID（屏蔽稿件）</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
-            <div className="sm:col-span-4">
-              <label htmlFor="block-value" className="ui-label">
+            <div className="sm:col-span-4 space-y-1">
+              <label
+                htmlFor="block-value"
+                className="block text-xs font-medium text-ink-secondary"
+              >
                 {targetType === "uid"
                   ? "B 站 UID 或空间链接 *"
                   : "BV 号或 B 站视频链接 *"}
               </label>
-              <input
+              <Input
                 id="block-value"
-                type="text"
+                aria-invalid={Boolean(targetError)}
                 value={targetInput}
                 onChange={(e) => {
                   setTargetInput(e.target.value);
-                  setFormError(null);
+                  if (targetError) setTargetError(null);
                 }}
                 placeholder={
                   targetType === "uid"
                     ? "123456 或 space.bilibili.com/123456"
                     : "BV1xx411c7mD 或 bilibili.com/video/BV..."
                 }
-                className="ui-input font-mono"
+                className="font-mono"
               />
+              {targetError ? (
+                <p className="text-xs text-status-danger">{targetError}</p>
+              ) : targetInput.trim() ? (
+                normalizedValue ? (
+                  <p className="text-xs font-mono text-status-warn">
+                    规范值：{targetType.toUpperCase()} {normalizedValue}
+                  </p>
+                ) : (
+                  <p className="text-xs text-status-danger">
+                    {targetType === "uid"
+                      ? "无法识别 UID，请输入纯数字或空间链接"
+                      : "无法识别 BV 号，请输入 BV 编号或视频链接"}
+                  </p>
+                )
+              ) : null}
             </div>
 
-            <div className="sm:col-span-3">
-              <label htmlFor="block-reason" className="ui-label">
+            <div className="sm:col-span-3 space-y-1">
+              <label
+                htmlFor="block-reason"
+                className="block text-xs font-medium text-ink-secondary"
+              >
                 原因说明（选填）
               </label>
-              <input
+              <Input
                 id="block-reason"
-                type="text"
                 value={reasonInput}
                 onChange={(e) => setReasonInput(e.target.value)}
-                placeholder="例如：UP 主 Opt-out / 噪音切片"
-                className="ui-input"
+                placeholder="例如：UP 主 Opt-out"
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <button
+            <div className="sm:col-span-2 sm:pt-5">
+              <Button
                 type="submit"
+                variant="destructive"
                 disabled={submitting || !targetInput.trim()}
-                className="ui-btn-danger w-full"
+                className="w-full"
               >
-                {submitting ? "清理中..." : "一键拉黑"}
-              </button>
+                <ShieldBan
+                  className="size-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                拉黑并清理
+              </Button>
             </div>
           </div>
-
-          {targetInput.trim() && (
-            <div className="text-xs">
-              {normalizedValue ? (
-                <span className="ui-badge ui-badge-warn font-mono">
-                  将拉黑 {targetType.toUpperCase()}：{normalizedValue}
-                </span>
-              ) : (
-                <span className="text-status-danger">
-                  {targetType === "uid"
-                    ? "无法识别 UID，请输入纯数字或 B 站空间链接"
-                    : "无法识别 BV 号，请输入 BV 开头的 12 位编号或 B 站视频链接"}
-                </span>
-              )}
-            </div>
-          )}
-
-          {formError && (
-            <div role="alert" className="ui-alert-danger text-xs">
-              {formError}
-            </div>
-          )}
         </form>
       </section>
 
-      {/* 本次联动清理统计卡片 */}
-      {lastCleanup && (
-        <section
-          role="status"
-          className="ui-card p-4 sm:p-5 border-line-accent space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="ui-badge ui-badge-ok">拉黑与联动清理已完成</span>
-              <span className="ui-timestamp">
-                {lastCleanup.targetType.toUpperCase()} ·{" "}
-                {lastCleanup.targetValue}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLastCleanup(null)}
-              className="text-xs text-ink-muted hover:text-ink underline cursor-pointer"
-            >
-              收起统计
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-            <div className="ui-panel p-3 text-center space-y-0.5">
-              <p className="text-lg font-semibold font-mono text-ink">
-                {lastCleanup.cleaned.trackedUpsDisabled}
-              </p>
-              <p className="text-[11px] text-ink-muted">停用跟踪 UP</p>
-            </div>
-            <div className="ui-panel p-3 text-center space-y-0.5">
-              <p className="text-lg font-semibold font-mono text-ink">
-                {lastCleanup.cleaned.contributorsRemoved}
-              </p>
-              <p className="text-[11px] text-ink-muted">移除贡献者</p>
-            </div>
-            <div className="ui-panel p-3 text-center space-y-0.5">
-              <p className="text-lg font-semibold font-mono text-ink">
-                {lastCleanup.cleaned.videosRemoved}
-              </p>
-              <p className="text-[11px] text-ink-muted">清理录播源</p>
-            </div>
-            <div className="ui-panel p-3 text-center space-y-0.5">
-              <p className="text-lg font-semibold font-mono text-ink">
-                {lastCleanup.cleaned.clipsRemoved}
-              </p>
-              <p className="text-[11px] text-ink-muted">清理切片</p>
-            </div>
-            <div className="ui-panel p-3 text-center space-y-0.5 col-span-2 sm:col-span-1">
-              <p className="text-lg font-semibold font-mono text-ink">
-                {lastCleanup.cleaned.chapterNotesCleared}
-              </p>
-              <p className="text-[11px] text-ink-muted">清空课代表目录</p>
-            </div>
-          </div>
-
-          <p className="text-xs text-ink-secondary">
-            已永久写入黑名单拦截后续采集；所有已收录的
-            <strong className="text-ink font-medium">
-              作品与直播场次档案均已完整保留
-            </strong>
-            ，不会因缺源而被误删。
-          </p>
-        </section>
-      )}
-
-      {notice && (
-        <div
-          role="status"
-          className="ui-alert-ok flex items-center justify-between gap-2"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs underline cursor-pointer shrink-0"
-          >
-            关闭
-          </button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="ui-alert-danger flex items-center justify-between gap-2"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => void loadEntries()}
-            className="ui-btn-secondary ui-btn-sm shrink-0"
-          >
-            重试
-          </button>
-        </div>
-      )}
-
-      {/* 黑名单记录列表 */}
+      {/* 黑名单列表 */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             role="group"
             aria-label="按目标类型筛选黑名单"
@@ -350,7 +293,7 @@ export function BlocklistManager() {
           >
             {(
               [
-                { value: "", label: "全部类型" },
+                { value: "", label: "全部" },
                 { value: "uid", label: "UID" },
                 { value: "bvid", label: "BVID" },
               ] as const
@@ -359,124 +302,206 @@ export function BlocklistManager() {
                 key={opt.value || "all"}
                 type="button"
                 onClick={() => setTypeFilter(opt.value)}
-                className={[
-                  "px-2.5 py-1 text-xs rounded-control cursor-pointer transition-colors ui-focus-ring",
+                className={cn(
+                  "px-2.5 py-1 text-xs rounded-control cursor-pointer transition-colors",
                   typeFilter === opt.value
                     ? "bg-surface text-ink font-medium shadow-card"
                     : "text-ink-secondary hover:text-ink",
-                ].join(" ")}
+                )}
               >
                 {opt.label}
               </button>
             ))}
           </div>
 
-          <span className="text-xs text-ink-muted">
-            {loading ? "加载中..." : `共 ${entries.length} 条黑名单记录`}
+          <span className="text-xs text-ink-muted tabular-nums">
+            {loading ? "加载中..." : `共 ${entries.length} 条记录`}
           </span>
         </div>
 
         {loading ? (
-          <div className="ui-card p-8 text-center text-sm text-ink-muted">
-            正在读取黑名单记录...
+          <div className="rounded-card border border-line bg-surface divide-y divide-line">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="p-4 flex items-center justify-between gap-3">
+                <div className="space-y-2 flex-1">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3.5 w-60" />
+                </div>
+                <Skeleton className="h-8 w-20" />
+              </div>
+            ))}
+          </div>
+        ) : loadError ? (
+          <div className="rounded-card border border-line bg-surface p-8 text-center space-y-3">
+            <AlertCircle
+              className="mx-auto size-6 text-status-danger"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <p className="text-sm text-ink-secondary">{loadError}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadEntries()}
+            >
+              <RefreshCw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              重试
+            </Button>
           </div>
         ) : entries.length === 0 ? (
-          <div className="ui-card p-8 sm:p-10 text-center space-y-2">
-            <p className="text-base font-medium text-ink">当前黑名单为空</p>
-            <p className="text-xs sm:text-sm text-ink-muted">
-              收到 UP 主拒绝收录反馈或需屏蔽无关稿件时，可在上方按 UID 或 BV 号一键加入。
+          <div className="rounded-card border border-line bg-surface p-10 text-center space-y-2">
+            <p className="text-sm text-ink-secondary">
+              {typeFilter
+                ? "当前类型下暂无黑名单记录。"
+                : "当前黑名单为空。"}
             </p>
+            {typeFilter ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setTypeFilter("")}
+              >
+                查看全部
+              </Button>
+            ) : null}
           </div>
         ) : (
-          <div className="ui-table-wrap">
-            <table className="ui-table">
-              <thead>
-                <tr>
-                  <th>类型</th>
-                  <th>目标值</th>
-                  <th>拉黑原因</th>
-                  <th>记录时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry) => {
-                  const key = `${entry.targetType}:${entry.targetValue}`;
-                  const isRemoving = removingKey === key;
-                  const isConfirming = confirmKey === key;
-                  const externalHref =
-                    entry.targetType === "uid"
-                      ? buildBilibiliSpaceUrl(entry.targetValue)
-                      : buildBilibiliUrl(entry.targetValue);
+          <div className="rounded-card border border-line bg-surface divide-y divide-line">
+            {entries.map((entry) => {
+              const key = `${entry.targetType}:${entry.targetValue}`;
+              const externalHref =
+                entry.targetType === "uid"
+                  ? buildBilibiliSpaceUrl(entry.targetValue)
+                  : buildBilibiliUrl(entry.targetValue);
 
-                  return (
-                    <tr key={key}>
-                      <td>
-                        <span
-                          className={
-                            entry.targetType === "uid"
-                              ? "ui-badge ui-badge-danger font-mono"
-                              : "ui-badge ui-badge-warn font-mono"
-                          }
-                        >
-                          {entry.targetType.toUpperCase()}
-                        </span>
-                      </td>
-                      <td>
-                        <a
-                          href={externalHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-xs text-accent hover:underline"
-                        >
-                          {entry.targetValue} ↗
-                        </a>
-                      </td>
-                      <td className="text-xs text-ink-secondary max-w-xs break-words">
-                        {entry.reason || "—"}
-                      </td>
-                      <td className="text-xs font-mono text-ink-muted whitespace-nowrap">
+              return (
+                <div
+                  key={key}
+                  className="p-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between min-w-0"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <Badge
+                        variant={
+                          entry.targetType === "uid" ? "destructive" : "warn"
+                        }
+                        className="font-mono"
+                      >
+                        {entry.targetType.toUpperCase()}
+                      </Badge>
+                      <a
+                        href={externalHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-xs text-accent hover:underline truncate"
+                      >
+                        <span>{entry.targetValue}</span>
+                        <ExternalLink
+                          className="size-3 shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </a>
+                      <span className="text-xs font-mono tabular-nums text-ink-muted">
                         {formatBeijingDateTime(entry.createdAt)}
-                      </td>
-                      <td className="text-right whitespace-nowrap">
-                        {isConfirming ? (
-                          <div className="inline-flex items-center gap-1.5 justify-end">
-                            <button
-                              type="button"
-                              disabled={isRemoving}
-                              onClick={() => void handleRemove(entry)}
-                              className="ui-btn-primary ui-btn-sm"
-                            >
-                              {isRemoving ? "解除中..." : "确认解除"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isRemoving}
-                              onClick={() => setConfirmKey(null)}
-                              className="ui-btn-ghost ui-btn-sm"
-                            >
-                              取消
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isRemoving}
-                            onClick={() => setConfirmKey(key)}
-                            className="ui-btn-secondary ui-btn-sm"
-                          >
-                            解除拉黑
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </span>
+                    </div>
+                    {entry.reason ? (
+                      <p className="text-xs text-ink-secondary break-words">
+                        {entry.reason}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRemoveTarget(entry)}
+                    className="shrink-0 self-start sm:self-auto"
+                  >
+                    <Undo2
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    解除拉黑
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
+
+      {/* 拉黑并清理二次确认 AlertDialog */}
+      <AlertDialog
+        open={Boolean(pendingBlock)}
+        onOpenChange={(open) => {
+          if (!open && !submitting) setPendingBlock(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              确认拉黑 {pendingBlock?.targetType.toUpperCase()}{" "}
+              {pendingBlock?.targetValue}？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              此操作不可撤销，将在同一事务中执行以下连带清理：停用对应跟踪 UP 及关于页致谢、移除对应贡献者记录、删除关联录播源与切片、清空其课代表目录，并永久拦截后续采集。已收录的作品与直播场次档案本身会完整保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={submitting}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={submitting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmBlock();
+              }}
+            >
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              确认拉黑并清理
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 解除拉黑确认 AlertDialog */}
+      <AlertDialog
+        open={Boolean(removeTarget)}
+        onOpenChange={(open) => {
+          if (!open && !removing) setRemoveTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认解除黑名单限制？</AlertDialogTitle>
+            <AlertDialogDescription>
+              解除 {removeTarget?.targetType.toUpperCase()}{" "}
+              {removeTarget?.targetValue}{" "}
+              后，该目标将不再被采集与录入拦截（此前已清理的历史录播或切片不会自动恢复）。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removing}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmRemove();
+              }}
+            >
+              {removing ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              确认解除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

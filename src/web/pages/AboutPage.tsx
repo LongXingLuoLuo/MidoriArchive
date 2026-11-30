@@ -1,8 +1,20 @@
 import { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Check,
+  HeartHandshake,
+  RotateCcw,
+  Scale,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 import { siteConfig } from "@/config/site.config";
 import { buildBilibiliSpaceUrl } from "@/shared/bilibili";
 import type { PublicAboutDto } from "@/shared/types";
+import { fetchPublicAbout, isAbortError } from "@/web/api/public";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
+import { Badge, Button, Skeleton } from "@/web/components/ui";
 
 const FALLBACK_ABOUT: PublicAboutDto = {
   site: {
@@ -23,7 +35,7 @@ const OPEN_DATA_CREDITS = [
   {
     name: "Bilibili",
     url: "https://www.bilibili.com/",
-    desc: "全部直播录播与切片原稿件承载平台，本站仅提供直达原稿外链。",
+    desc: "直播录播与切片原稿件承载平台，本站仅提供直达原稿外链。",
   },
   {
     name: "Danmakus",
@@ -33,57 +45,61 @@ const OPEN_DATA_CREDITS = [
   {
     name: "Bangumi",
     url: "https://bgm.tv/",
-    desc: "番剧、剧集与 ACG 作品条目检索及中文译名参考来源。",
+    desc: "番剧、剧集与作品中文译名及条目信息参考来源。",
   },
   {
     name: "TMDB",
     url: "https://www.themoviedb.org/",
-    desc: "电影、剧集与番剧高清横竖海报及集数元数据检索来源。",
+    desc: "电影、剧集与番剧横竖封面海报及集数信息参考来源。",
   },
   {
     name: "Steam",
     url: "https://store.steampowered.com/",
-    desc: "PC 游戏条目信息、横版封面与发行日期元数据来源。",
+    desc: "游戏条目信息、横版封面与发行日期参考来源。",
   },
   {
     name: "AniList",
     url: "https://anilist.co/",
-    desc: "动画作品宽幅横图与高清海报补充数据源。",
+    desc: "动画作品横版封面与海报补充参考来源。",
   },
 ] as const;
+
+function AvatarGridSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="flex items-center gap-3 p-3.5 rounded-control border border-line bg-surface"
+        >
+          <Skeleton className="h-11 w-11 rounded-pill shrink-0" />
+          <div className="flex-1 space-y-2 min-w-0">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3.5 w-16" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function AboutPage() {
   const [data, setData] = useState<PublicAboutDto>(FALLBACK_ABOUT);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setLoadFailed(false);
 
-    fetch("/api/public/about", {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const payload = (await res.json()) as PublicAboutDto & { ok?: boolean };
-        if (payload && payload.site) {
-          setData({
-            site: payload.site,
-            trackedUps: Array.isArray(payload.trackedUps)
-              ? payload.trackedUps
-              : [],
-            contributors: Array.isArray(payload.contributors)
-              ? payload.contributors
-              : [],
-          });
-        }
+    fetchPublicAbout(controller.signal)
+      .then((res) => {
+        setData(res);
       })
       .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
         setLoadFailed(true);
       })
       .finally(() => {
@@ -95,107 +111,129 @@ export function AboutPage() {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [reloadTick]);
 
   const { site, trackedUps, contributors } = data;
 
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* 区块 1：项目初心与定位 */}
-      <section className="ui-card p-6 sm:p-8 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="ui-badge ui-badge-accent">关于与致谢</span>
-          <span className="ui-badge">{site.license} 开源项目</span>
-          <span className="ui-badge font-mono">{site.timezone}</span>
-        </div>
-
-        <div className="space-y-2">
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight ui-display-heading">
+    <div className="max-w-3xl mx-auto min-w-0 space-y-9 pb-4">
+      {/* 1. 项目初衷 */}
+      <section aria-labelledby="about-intro-heading" className="space-y-4">
+        <div className="space-y-1.5">
+          <h1
+            id="about-intro-heading"
+            className="text-2xl sm:text-[26px] font-semibold tracking-tight ui-display-heading"
+          >
             关于 {site.name}
           </h1>
-          <p className="text-sm font-medium text-accent">{site.subtitle}</p>
+          <p className="text-sm text-ink-muted">{site.subtitle}</p>
         </div>
 
-        <p className="text-sm sm:text-base text-ink-secondary leading-relaxed max-w-3xl">
+        <p className="text-sm sm:text-[15px] text-ink-secondary leading-relaxed">
           {site.purpose}
-          过去 B 站上由同好手工维护的「{site.streamerName}」看剧整理专栏因精力负担较重而停更；本站希望以更轻量的自动化整理与人工审核方式接棒，把看剧、看番、看电影与打游戏的补档脉络持续保存下去。
+          过去 B 站上由同好手工维护的「{site.streamerName}
+          」看剧整理专栏因精力负担较重而停更；本站希望以更轻量的整理方式接棒，把看剧、看番、看电影与打游戏的补档脉络持续保存下来，方便同好随时按作品与日期回看。
         </p>
+
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pt-1 text-sm text-ink">
+          {site.principles.map((principle) => (
+            <li key={principle} className="flex items-start gap-2 min-w-0">
+              <Check
+                className="size-4 mt-0.5 shrink-0 text-accent"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              <span className="leading-snug">{principle}</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
-      {loadFailed && (
-        <div role="status" className="ui-alert-warn text-xs">
-          动态致谢名单暂时无法加载，已先展示站点基础说明；稍后刷新页面即可查看完整的录播员与贡献者列表。
-        </div>
-      )}
-
-      {/* 区块 2：录播员与切片同好致谢 */}
+      {/* 2. 录播员与切片同好致谢 */}
       <section
         aria-labelledby="about-tracked-ups-heading"
-        className="ui-card p-6 sm:p-7 space-y-5"
+        className="border-t border-line pt-7 space-y-4"
       >
-        <div className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                id="about-tracked-ups-heading"
-                className="text-lg font-semibold ui-display-heading"
-              >
-                录播员与切片同好致谢
-              </h2>
-              {!loading && (
-                <span className="ui-badge font-mono">
-                  {trackedUps.length} 位同好
-                </span>
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-ink-secondary">
-              衷心感谢每一位长期记录完整录播与剪辑精彩切片的 UP 主；本站仅提供直达 B 站原稿与个人主页的外链。
-            </p>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Users
+              className="size-4 text-ink-muted shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <h2
+              id="about-tracked-ups-heading"
+              className="text-base sm:text-lg font-semibold ui-display-heading"
+            >
+              录播员与切片同好致谢
+            </h2>
+            {!loading && !loadFailed && trackedUps.length > 0 && (
+              <span className="text-xs text-ink-muted tabular-nums">
+                {trackedUps.length} 位
+              </span>
+            )}
           </div>
+          <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+            感谢长期留存完整录播与剪辑精彩切片的各位 UP
+            主；本站仅提供直达 B 站原稿与个人主页的外链。
+          </p>
         </div>
 
         {loading ? (
-          <div className="ui-panel p-6 text-center text-sm text-ink-muted">
-            正在加载录播员与切片同好名单...
+          <AvatarGridSkeleton count={4} />
+        ) : loadFailed ? (
+          <div className="py-6 px-4 rounded-control border border-line bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-ink-secondary">
+              <AlertCircle
+                className="size-4 shrink-0 text-status-danger"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>致谢名单暂时无法加载。</span>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="self-start sm:self-auto"
+              onClick={() => setReloadTick((n) => n + 1)}
+            >
+              <RotateCcw
+                className="size-3.5"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>重试</span>
+            </Button>
           </div>
         ) : trackedUps.length === 0 ? (
-          <div className="ui-panel p-6 text-center space-y-1.5">
-            <p className="text-sm font-medium text-ink">
-              录播员与切片同好名单整理中
-            </p>
-            <p className="text-xs text-ink-muted">
-              随着场次归档推进，愿意展示致谢的录播员与切片同好将在此呈现并直达其 B 站主页。
-            </p>
-          </div>
+          <p className="text-sm text-ink-muted py-2">
+            录播员与切片同好名单整理中。
+          </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {trackedUps.map((up) => (
               <a
                 key={up.uid}
                 href={buildBilibiliSpaceUrl(up.uid)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ui-card-interactive p-4 flex items-center gap-3.5 min-w-0 ui-focus-ring"
+                className="group ui-card-interactive p-3.5 flex items-center gap-3 min-w-0 ui-focus-ring"
               >
                 <UploaderAvatar url={up.avatarUrl} name={up.name} size="md" />
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <p className="text-sm font-semibold text-ink truncate">
-                    {up.name}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={
-                        up.role === "archiver"
-                          ? "ui-badge ui-badge-accent"
-                          : "ui-badge"
-                      }
-                    >
-                      {up.role === "archiver" ? "录播员" : "切片同好"}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
+                      {up.name}
                     </span>
-                    <span className="text-[11px] text-ink-muted">
-                      B 站主页 ↗
-                    </span>
+                    <ArrowUpRight
+                      className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   </div>
+                  <Badge variant="default">
+                    {up.role === "archiver" ? "录播员" : "切片同好"}
+                  </Badge>
                 </div>
               </a>
             ))}
@@ -203,53 +241,53 @@ export function AboutPage() {
         )}
       </section>
 
-      {/* 区块 3：贡献者与特别鸣谢 */}
+      {/* 3. 贡献者与特别鸣谢 */}
       <section
         aria-labelledby="about-contributors-heading"
-        className="ui-card p-6 sm:p-7 space-y-5"
+        className="border-t border-line pt-7 space-y-4"
       >
-        <div className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                id="about-contributors-heading"
-                className="text-lg font-semibold ui-display-heading"
-              >
-                贡献者与特别鸣谢
-              </h2>
-              {!loading && contributors.length > 0 && (
-                <span className="ui-badge font-mono">
-                  {contributors.length} 位伙伴
-                </span>
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-ink-secondary">
-              特别感谢原看剧整理专栏作者，以及提供资料、协助测试、整理课代表目录、参与视觉与开发的各位同好。
-            </p>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <HeartHandshake
+              className="size-4 text-ink-muted shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <h2
+              id="about-contributors-heading"
+              className="text-base sm:text-lg font-semibold ui-display-heading"
+            >
+              贡献者与特别鸣谢
+            </h2>
+            {!loading && !loadFailed && contributors.length > 0 && (
+              <span className="text-xs text-ink-muted tabular-nums">
+                {contributors.length} 位
+              </span>
+            )}
           </div>
+          <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+            感谢原看剧整理专栏作者，以及提供资料、协助测试、整理课代表目录与参与项目建设的各位同好。
+          </p>
         </div>
 
         {loading ? (
-          <div className="ui-panel p-6 text-center text-sm text-ink-muted">
-            正在加载贡献者名单...
-          </div>
+          <AvatarGridSkeleton count={2} />
+        ) : loadFailed ? (
+          <p className="text-xs text-ink-muted">
+            名单加载失败，可点击上方重试按钮刷新。
+          </p>
         ) : contributors.length === 0 ? (
-          <div className="ui-panel p-6 text-center space-y-1.5">
-            <p className="text-sm font-medium text-ink">
-              贡献者与特别鸣谢持续收录中
-            </p>
-            <p className="text-xs text-ink-muted">
-              每一份线索、测试反馈与整理记录都在帮助这份档案走得更久。
-            </p>
-          </div>
+          <p className="text-sm text-ink-muted py-2">
+            贡献者与特别鸣谢名单持续补充中。
+          </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {contributors.map((item) => {
               const href =
                 item.linkUrl ||
                 (item.uid ? buildBilibiliSpaceUrl(item.uid) : null);
 
-              const inner = (
+              const content = (
                 <>
                   <UploaderAvatar
                     url={item.avatarUrl}
@@ -257,22 +295,26 @@ export function AboutPage() {
                     size="md"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold text-ink truncate">
-                        {item.name}
-                      </span>
-                      <span className="ui-badge ui-badge-accent shrink-0">
-                        {item.role}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
+                          {item.name}
+                        </span>
+                        <Badge variant="default" className="shrink-0">
+                          {item.role}
+                        </Badge>
+                      </div>
+                      {href && (
+                        <ArrowUpRight
+                          className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
                     </div>
                     {item.contributionNote && (
                       <p className="text-xs text-ink-secondary line-clamp-2 leading-relaxed">
                         {item.contributionNote}
-                      </p>
-                    )}
-                    {href && (
-                      <p className="text-[11px] text-accent">
-                        {item.linkUrl ? "访问主页 ↗" : "B 站主页 ↗"}
                       </p>
                     )}
                   </div>
@@ -285,16 +327,16 @@ export function AboutPage() {
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="ui-card-interactive p-4 flex items-start gap-3.5 min-w-0 ui-focus-ring"
+                  className="group ui-card-interactive p-3.5 flex items-start gap-3 min-w-0 ui-focus-ring"
                 >
-                  {inner}
+                  {content}
                 </a>
               ) : (
                 <div
                   key={item.id}
-                  className="ui-panel p-4 flex items-start gap-3.5 min-w-0"
+                  className="p-3.5 rounded-control border border-line bg-surface flex items-start gap-3 min-w-0"
                 >
-                  {inner}
+                  {content}
                 </div>
               );
             })}
@@ -302,120 +344,113 @@ export function AboutPage() {
         )}
       </section>
 
-      {/* 区块 4：UP 主拒绝收录（Opt-out）与隐私隐藏通道 */}
+      {/* 4. 温和 Opt-out 说明 */}
       <section
         aria-labelledby="about-optout-heading"
-        className="ui-card p-6 sm:p-7 space-y-4 border-line-accent"
+        className="border-t border-line pt-7 space-y-4"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="ui-badge ui-badge-warn">UP 主意愿与移除通道</span>
-          <span className="ui-badge">一键隐藏 / 永久防复抓</span>
-        </div>
-
-        <div className="space-y-2">
-          <h2
-            id="about-optout-heading"
-            className="text-lg font-semibold ui-display-heading"
-          >
-            不希望展示致谢或收录稿件外链？
-          </h2>
-          <p className="text-sm text-ink-secondary leading-relaxed">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <ShieldCheck
+              className="size-4 text-ink-muted shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <h2
+              id="about-optout-heading"
+              className="text-base sm:text-lg font-semibold ui-display-heading"
+            >
+              UP 主意愿与移除说明
+            </h2>
+          </div>
+          <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
             {siteConfig.optOutNotice}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="ui-panel p-4 space-y-1.5">
-            <p className="text-xs font-semibold text-ink">
-              选项一：仅隐藏关于页致谢展示
+        <div className="rounded-card border border-line bg-surface divide-y divide-line">
+          <div className="p-4 space-y-1">
+            <p className="text-sm font-medium text-ink">
+              仅隐藏关于页致谢展示
             </p>
-            <p className="text-xs text-ink-secondary leading-relaxed">
-              若你允许保留视频外链但希望低调不露面，告知 UID 后我们将在后台立即关闭致谢展示开关。
+            <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+              若允许保留稿件外链但希望低调不露面，告知 UID
+              后将立即隐藏致谢展示。
             </p>
           </div>
-          <div className="ui-panel p-4 space-y-1.5">
-            <p className="text-xs font-semibold text-ink">
-              选项二：彻底移除链接并永久防复抓
+          <div className="p-4 space-y-1">
+            <p className="text-sm font-medium text-ink">
+              彻底移除链接并停止再次收录
             </p>
-            <p className="text-xs text-ink-secondary leading-relaxed">
-              提供你的 B 站 UID 或指定 BV 号后，后台将一键清理站内所有相关录播、切片与评论目录，并写入防复抓黑名单确保不再收录。
+            <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+              提供 B 站 UID 或指定 BV
+              号后，将清理站内全部相关录播、切片与目录外链，并加入过滤名单避免后续再次收录。
             </p>
           </div>
         </div>
 
         {siteConfig.repositoryUrl && (
-          <div className="pt-1">
-            <a
-              href={siteConfig.repositoryUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ui-btn-secondary ui-btn-sm"
-            >
-              前往开源仓库提交移除反馈 ↗
-            </a>
+          <div>
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={siteConfig.repositoryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>前往开源仓库反馈</span>
+                <ArrowUpRight
+                  className="size-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </a>
+            </Button>
           </div>
         )}
       </section>
 
-      {/* 区块 5：运行原则、纯外链合规声明与开放数据鸣谢 */}
+      {/* 5. 合规声明与开放数据鸣谢 */}
       <section
-        aria-labelledby="about-principles-heading"
-        className="ui-card p-6 sm:p-7 space-y-5"
+        aria-labelledby="about-compliance-heading"
+        className="border-t border-line pt-7 space-y-4"
       >
         <div className="space-y-1">
-          <h2
-            id="about-principles-heading"
-            className="text-lg font-semibold ui-display-heading"
-          >
-            合规声明与开放数据鸣谢
-          </h2>
-          <p className="text-xs text-ink-muted">
-            明前奶绿非官方粉丝开源索引站，全站零音视频存储与转码，零站内 iframe 嵌入。
+          <div className="flex items-center gap-2">
+            <Scale
+              className="size-4 text-ink-muted shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <h2
+              id="about-compliance-heading"
+              className="text-base sm:text-lg font-semibold ui-display-heading"
+            >
+              合规声明与开放数据鸣谢
+            </h2>
+          </div>
+          <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+            {site.disclaimer} 本项目以 {site.license} 协议开源。
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {site.principles.map((principle, idx) => (
-            <div
-              key={principle}
-              className="ui-panel p-3.5 flex items-start gap-3"
-            >
-              <span className="ui-timestamp shrink-0">
-                {String(idx + 1).padStart(2, "0")}
-              </span>
-              <p className="text-sm text-ink leading-relaxed font-medium">
-                {principle}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        <div className="rounded-control border border-line-accent bg-accent-soft p-4 space-y-2">
-          <p className="text-xs sm:text-sm text-ink leading-relaxed">
-            {site.disclaimer}
-          </p>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="ui-badge ui-badge-accent">
-              {site.license} 开源协议
-            </span>
-            <span className="ui-badge">纯 B 站原稿外链 · 零 iframe</span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
           {OPEN_DATA_CREDITS.map((credit) => (
             <a
               key={credit.name}
               href={credit.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="ui-card-interactive p-3.5 space-y-1 block ui-focus-ring"
+              className="group ui-card-interactive p-3.5 space-y-1 block min-w-0 ui-focus-ring"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-ink">{credit.name}</p>
-                <span className="text-[11px] text-ink-muted" aria-hidden="true">
-                  ↗
+                <span className="text-sm font-medium text-ink group-hover:text-accent transition-colors">
+                  {credit.name}
                 </span>
+                <ArrowUpRight
+                  className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </div>
               <p className="text-xs text-ink-secondary leading-relaxed">
                 {credit.desc}
@@ -424,8 +459,9 @@ export function AboutPage() {
           ))}
         </div>
 
-        <p className="text-xs font-mono text-ink-muted pt-2 border-t border-line leading-relaxed">
-          This product uses the TMDB API but is not endorsed or certified by TMDB.
+        <p className="text-xs text-ink-muted leading-relaxed pt-1">
+          作品影视资料与封面信息部分参考自 TMDB 公开数据服务，本站与 TMDB
+          无官方隶属或认证关系。
         </p>
       </section>
     </div>

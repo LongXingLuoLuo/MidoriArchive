@@ -2,6 +2,7 @@ import { siteConfig } from "@/config/site.config";
 import { buildBilibiliUrl, formatSeconds } from "@/shared/bilibili";
 import { WORK_CATEGORY_VALUES } from "@/shared/types";
 import type {
+  BilibiliVideoLookupResult,
   StreamStatus,
   TrackedUpRole,
   VideoAvailability,
@@ -11,22 +12,25 @@ import type {
   WorkStatus,
 } from "@/shared/types";
 import { AdminApiError } from "@/web/api/admin";
+import type { BadgeProps } from "@/web/components/ui";
+
+type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
 export const STREAM_STATUS_META: Record<
   StreamStatus,
-  { label: string; badgeClass: string }
+  { label: string; variant: BadgeVariant }
 > = {
-  draft: { label: "待审草稿", badgeClass: "ui-badge ui-badge-warn" },
-  published: { label: "已发布", badgeClass: "ui-badge ui-badge-ok" },
-  archived: { label: "已归档", badgeClass: "ui-badge" },
+  draft: { label: "待审草稿", variant: "warn" },
+  published: { label: "已发布", variant: "success" },
+  archived: { label: "已归档", variant: "default" },
 };
 
 export const VIDEO_AVAILABILITY_META: Record<
   VideoAvailability,
-  { label: string; badgeClass: string; order: number }
+  { label: string; variant: BadgeVariant; order: number }
 > = {
-  active: { label: "可用", badgeClass: "ui-badge ui-badge-ok", order: 0 },
-  broken: { label: "已失效", badgeClass: "ui-badge ui-badge-danger", order: 1 },
+  active: { label: "可用", variant: "success", order: 0 },
+  broken: { label: "已失效", variant: "destructive", order: 1 },
 };
 
 export const WORK_CATEGORIES = WORK_CATEGORY_VALUES;
@@ -37,10 +41,10 @@ export const WORK_STATUSES: readonly WorkStatus[] = [
   "paused",
 ];
 
-export const WORK_STATUS_BADGE: Record<WorkStatus, string> = {
-  in_progress: "ui-badge ui-badge-accent",
-  completed: "ui-badge ui-badge-ok",
-  paused: "ui-badge ui-badge-warn",
+export const WORK_STATUS_VARIANT: Record<WorkStatus, BadgeVariant> = {
+  in_progress: "accent",
+  completed: "success",
+  paused: "warn",
 };
 
 export const TRACKED_UP_ROLES: readonly TrackedUpRole[] = [
@@ -50,44 +54,28 @@ export const TRACKED_UP_ROLES: readonly TrackedUpRole[] = [
 
 export const TRACKED_UP_ROLE_META: Record<
   TrackedUpRole,
-  { label: string; description: string; badgeClass: string }
+  { label: string; description: string; variant: BadgeVariant }
 > = {
   archiver: {
     label: siteConfig.trackedUpRoles.archiver.label,
     description: "完整录播员 · 追踪全场直播回放",
-    badgeClass: "ui-badge ui-badge-accent",
+    variant: "accent",
   },
   clipper: {
     label: siteConfig.trackedUpRoles.clipper.label,
     description: "固定切片员 · 追踪看剧与高光切片",
-    badgeClass: "ui-badge",
+    variant: "default",
   },
 };
 
 export const WORK_ANCHOR_LEVEL_META: Record<
   WorkAnchor["level"],
-  { short: string; label: string; badgeClass: string }
+  { short: string; label: string; variant: BadgeVariant }
 > = {
-  1: {
-    short: "L1",
-    label: "独立稿件直达",
-    badgeClass: "ui-badge ui-badge-ok",
-  },
-  2: {
-    short: "L2",
-    label: "分 P 精准定位",
-    badgeClass: "ui-badge ui-badge-accent",
-  },
-  3: {
-    short: "L3",
-    label: "精确时间戳空降",
-    badgeClass: "ui-badge ui-badge-ok",
-  },
-  4: {
-    short: "L4",
-    label: "原稿开头兜底",
-    badgeClass: "ui-badge",
-  },
+  1: { short: "L1", label: "独立稿件直达", variant: "success" },
+  2: { short: "L2", label: "分 P 精准定位", variant: "accent" },
+  3: { short: "L3", label: "精确时间戳空降", variant: "success" },
+  4: { short: "L4", label: "原稿开头兜底", variant: "default" },
 };
 
 export const WORK_LOOKUP_PROVIDER_LABEL: Record<WorkLookupProvider, string> = {
@@ -111,16 +99,40 @@ export function getWorkCategoryLabel(cat: string): string {
   );
 }
 
-export function getTodayBeijingDate(): string {
+export function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+function getBeijingParts(date: Date): {
+  year: string;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+} {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: siteConfig.timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
-  const month = parts.find((p) => p.type === "month")?.value ?? "01";
-  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes, fallback: string) =>
+    parts.find((p) => p.type === type)?.value ?? fallback;
+  const rawHour = pick("hour", "00");
+  return {
+    year: pick("year", "2026"),
+    month: pick("month", "01"),
+    day: pick("day", "01"),
+    hour: rawHour === "24" ? "00" : rawHour,
+    minute: pick("minute", "00"),
+  };
+}
+
+export function getTodayBeijingDate(): string {
+  const { year, month, day } = getBeijingParts(new Date());
   return `${year}-${month}-${day}`;
 }
 
@@ -128,16 +140,8 @@ export function getBeijingDateFromIso(iso: string | null): string | null {
   if (!iso) return null;
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: siteConfig.timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(parsed);
-  const year = parts.find((p) => p.type === "year")?.value;
-  const month = parts.find((p) => p.type === "month")?.value;
-  const day = parts.find((p) => p.type === "day")?.value;
-  return year && month && day ? `${year}-${month}-${day}` : null;
+  const { year, month, day } = getBeijingParts(parsed);
+  return `${year}-${month}-${day}`;
 }
 
 export function formatBeijingDateTime(iso: string | null): string {
@@ -156,7 +160,11 @@ export function formatBeijingDateTime(iso: string | null): string {
 }
 
 export function formatDurationLabel(durationSec: number | null): string | null {
-  if (durationSec === null || !Number.isFinite(durationSec) || durationSec <= 0) {
+  if (
+    durationSec === null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
     return null;
   }
   const totalMinutes = Math.round(durationSec / 60);
@@ -165,6 +173,194 @@ export function formatDurationLabel(durationSec: number | null): string | null {
   if (hours > 0 && minutes > 0) return `${hours} 小时 ${minutes} 分钟`;
   if (hours > 0) return `${hours} 小时`;
   return `${Math.max(1, minutes)} 分钟`;
+}
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (year < 2018 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day
+  );
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function extractDateFromTitle(
+  title: string,
+  fallbackYear?: number,
+  fallbackMonth?: number,
+): string | null {
+  // 1. 完整年月日：2025年3月1日 / 2025.03.01 / 2025-03-01 / 2025/3/1
+  const fullSep = title.match(
+    /(20\d{2})\s*[年./\-_]\s*(0?[1-9]|1[0-2])\s*[月./\-_]\s*(0?[1-9]|[12]\d|3[01])(?:\s*[日号])?/,
+  );
+  if (fullSep) {
+    const y = Number(fullSep[1]);
+    const m = Number(fullSep[2]);
+    const d = Number(fullSep[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+  }
+
+  // 2. 8 位紧凑日期：20250301
+  const fullCompact = title.match(
+    /(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/,
+  );
+  if (fullCompact) {
+    const y = Number(fullCompact[1]);
+    const m = Number(fullCompact[2]);
+    const d = Number(fullCompact[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+  }
+
+  // 3. 两位年份分隔：25年3月1日 / 25.03.01 / 25-3-1
+  const shortSep = title.match(
+    /(?<!\d)(2[0-9])\s*[年./\-]\s*(0?[1-9]|1[0-2])\s*[月./\-]\s*(0?[1-9]|[12]\d|3[01])(?:\s*[日号])?(?!\d)/,
+  );
+  if (shortSep) {
+    const y = 2000 + Number(shortSep[1]);
+    const m = Number(shortSep[2]);
+    const d = Number(shortSep[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+  }
+
+  // 4. 6 位紧凑日期：250301
+  const shortCompact = title.match(
+    /(?<!\d)(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/,
+  );
+  if (shortCompact) {
+    const y = 2000 + Number(shortCompact[1]);
+    const m = Number(shortCompact[2]);
+    const d = Number(shortCompact[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+  }
+
+  // 5. 无年份月日：3月1日 / 03月01日（借助投稿年份补全，跨年自动回拨）
+  const monthDay = title.match(
+    /(?<!\d)(0?[1-9]|1[0-2])\s*月\s*(0?[1-9]|[12]\d|3[01])\s*[日号]?/,
+  );
+  if (monthDay && fallbackYear) {
+    const m = Number(monthDay[1]);
+    const d = Number(monthDay[2]);
+    const y =
+      fallbackMonth && m > fallbackMonth + 1 ? fallbackYear - 1 : fallbackYear;
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+  }
+
+  return null;
+}
+
+function extractStartTimeFromTitle(title: string): string | null {
+  // 1. HH:MM 或 HH：MM（避开 MM:SS 常见切片时长语境，限制小时 0-23 且前面非数字）
+  const colonMatch = title.match(
+    /(?:^|[^\d:])([01]?\d|2[0-3])\s*[:：]\s*([0-5]\d)(?:场|开播)?(?!\s*[:：]\d)/,
+  );
+  if (colonMatch) {
+    const hour = Number(colonMatch[1]);
+    const min = Number(colonMatch[2]);
+    if (hour >= 0 && hour <= 23 && min >= 0 && min <= 59) {
+      return `${pad2(hour)}:${pad2(min)}`;
+    }
+  }
+
+  // 2. X点场 / X点半 / X点30分 / 晚上8点 / 下午3点
+  const chineseMatch = title.match(
+    /(下午|傍晚|晚上|晚间|夜里|凌晨)?\s*([01]?\d|2[0-3])\s*[点时](?:(半)|([0-5]?\d)\s*分?)?\s*(?:场|开播)?/,
+  );
+  if (chineseMatch) {
+    const period = chineseMatch[1] ?? "";
+    let hour = Number(chineseMatch[2]);
+    const isHalf = Boolean(chineseMatch[3]);
+    const min = isHalf ? 30 : chineseMatch[4] ? Number(chineseMatch[4]) : 0;
+
+    if (
+      (period === "下午" ||
+        period === "傍晚" ||
+        period === "晚上" ||
+        period === "晚间" ||
+        period === "夜里") &&
+      hour >= 1 &&
+      hour <= 11
+    ) {
+      hour += 12;
+    }
+
+    if (hour >= 0 && hour <= 23 && min >= 0 && min <= 59) {
+      return `${pad2(hour)}:${pad2(min)}`;
+    }
+  }
+
+  return null;
+}
+
+export interface InferredStreamMeta {
+  streamDate: string | null;
+  startTime: string | null;
+  totalDurationSec: number;
+  durationMin: number | null;
+  dateSource: "title" | "pubDate" | null;
+  timeSource: "title" | "pubDate" | null;
+}
+
+export function inferStreamFromBilibili(
+  item: BilibiliVideoLookupResult,
+): InferredStreamMeta {
+  const totalDurationSec = item.pages.reduce(
+    (sum, page) =>
+      sum +
+      (Number.isFinite(page.durationSec) && page.durationSec > 0
+        ? Math.round(page.durationSec)
+        : 0),
+    0,
+  );
+  const durationMin =
+    totalDurationSec > 0 ? Math.max(1, Math.round(totalDurationSec / 60)) : null;
+
+  let pubFallbackDate: string | null = null;
+  let pubFallbackTime: string | null = null;
+  let pubYear: number | undefined;
+  let pubMonth: number | undefined;
+
+  if (item.pubDate) {
+    const pubMs = Date.parse(item.pubDate);
+    if (!Number.isNaN(pubMs)) {
+      const pubParts = getBeijingParts(new Date(pubMs));
+      pubYear = Number(pubParts.year);
+      pubMonth = Number(pubParts.month);
+      const estimatedStartMs =
+        totalDurationSec > 0 ? pubMs - totalDurationSec * 1000 : pubMs;
+      const startParts = getBeijingParts(new Date(estimatedStartMs));
+      pubFallbackDate = `${startParts.year}-${startParts.month}-${startParts.day}`;
+      pubFallbackTime = `${startParts.hour}:${startParts.minute}`;
+    }
+  }
+
+  const titleDate = extractDateFromTitle(item.title, pubYear, pubMonth);
+  const titleTime = extractStartTimeFromTitle(item.title);
+
+  return {
+    streamDate: titleDate ?? pubFallbackDate,
+    startTime: titleTime ?? pubFallbackTime,
+    totalDurationSec,
+    durationMin,
+    dateSource: titleDate ? "title" : pubFallbackDate ? "pubDate" : null,
+    timeSource: titleTime ? "title" : pubFallbackTime ? "pubDate" : null,
+  };
 }
 
 export function parseAliasesInput(raw: string): string[] {

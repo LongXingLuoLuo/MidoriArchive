@@ -1,0 +1,100 @@
+import { eq } from "drizzle-orm";
+import { normalizeSearchText } from "../../shared/searchText";
+import { WORK_CATEGORY_VALUES } from "../../shared/types";
+import type { ClipDto, PublicCalendarDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
+import type { DbClient } from "../db";
+import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
+import { toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
+import { getStreamQuickTags } from "./siteSettings";
+
+// Build every public projection from the same published-only, blocklist-filtered snapshot.
+async function snapshot(db: DbClient) {
+  const [workRows, streamRows, links, videoRows, clipRows, blockedRows] = await Promise.all([
+    db.select().from(works), db.select().from(streams).where(eq(streams.status, "published")),
+    db.select().from(streamWorks), db.select().from(streamVideos), db.select().from(clips), db.select().from(blocklist),
+  ]);
+  const ids = new Set(streamRows.map(x => x.id));
+  const uids = new Set(blockedRows.filter(x => x.targetType === "uid").map(x => x.targetValue));
+  const bvids = new Set(blockedRows.filter(x => x.targetType === "bvid").map(x => x.targetValue));
+  const allowed = (x: { bvid: string; uploaderUid: string | null }) => !bvids.has(x.bvid) && (!x.uploaderUid || !uids.has(x.uploaderUid));
+  const videos = videoRows.filter(x => ids.has(x.streamId) && allowed(x)).map(row => {
+    const video = toStreamVideoDto(row);
+    if (video.chapterNotes?.authorUid && uids.has(video.chapterNotes.authorUid)) video.chapterNotes = null;
+    return video;
+  }).sort((a, b) => Number(a.availability !== "active") - Number(b.availability !== "active") || a.createdAt.localeCompare(b.createdAt));
+  const publicClips: ClipDto[] = clipRows.filter(x => (!x.streamId || ids.has(x.streamId)) && allowed(x))
+    .map(x => ({ ...x, availability: x.availability as ClipDto["availability"] }))
+    .sort((a, b) => (b.pubDate ?? "").localeCompare(a.pubDate ?? "") || b.createdAt.localeCompare(a.createdAt));
+  const publicLinks = links.filter(x => ids.has(x.streamId));
+  const workSummary = (row: typeof works.$inferSelect): PublicWorkSummaryDto => {
+    const linked = publicLinks.filter(x => x.workId === row.id);
+    const dates = linked.map(x => streamRows.find(s => s.id === x.streamId)!.streamDate).sort().reverse();
+    return { ...toWorkDto(row), streamCount: linked.length,
+      activeVideoStreamCount: linked.filter(x => videos.some(v => v.streamId === x.streamId && v.availability === "active")).length,
+      latestStreamDate: dates[0] ?? null, clipCount: publicClips.filter(x => x.workId === row.id && x.availability === "active").length };
+  };
+  const summary = (row: typeof streams.$inferSelect): PublicStreamSummaryDto => {
+    const vs = videos.filter(x => x.streamId === row.id);
+    return { ...toStreamSummaryDto(row), works: publicLinks.filter(x => x.streamId === row.id)
+      .sort ( (a,b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt))
+      .flatMap(link => { const w = workRows.find(x => x.id === link.workId); return w ? [{ id: w.id, slug: w.slug, title: w.title, category: w.category as WorkCategory, coverUrl: w.coverUrl, posterUrl: w.posterUrl, episodeEnd: link.episodeEnd, progressNote: link.progressNote }] : []; }),
+      activeVideoCount: vs.filter(x => x.availability === "active").length, totalVideoCount: vs.length,
+      clipCount: publicClips.filter(x => x.streamId === row.id && x.availability === "active").length,
+      firstVideoCoverUrl: vs[0]?.coverUrl ?? null };
+  };
+  return { workRows, streamRows, publicLinks, videos, publicClips, workSummary, summary };
+}
+
+export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
+  const data = await snapshot(db);
+  const counts = { all: data.workRows.length, game: 0, movie: 0, series: 0, anime: 0, other: 0 };
+  for (const row of data.workRows) if ((WORK_CATEGORY_VALUES as readonly string[]).includes(row.category)) counts[row.category as WorkCategory]++;
+  const q = normalizeSearchText([params.get("q")]);
+  const category = params.get("category"), status = params.get("status");
+  const items = data.workRows.filter(x => (!category || category === "all" || x.category === category) &&
+    (!status || status === "all" || x.status === status) && (!q || x.searchText.includes(q)))
+    .map(data.workSummary).filter(x => !["1", "true"].includes(params.get("hasActiveVideo") ?? "") || x.activeVideoStreamCount > 0)
+    .sort((a,b) => (b.latestStreamDate ?? "").localeCompare(a.latestStreamDate ?? "") || b.updatedAt.localeCompare(a.updatedAt));
+  return { ok: true as const, items, counts };
+}
+
+export async function getPublicWork(db: DbClient, slug: string): Promise<PublicWorkDetailDto | null> {
+  const data = await snapshot(db); const work = data.workRows.find(x => x.slug === slug);
+  if (!work) return null;
+  const entries = data.publicLinks.filter(x => x.workId === work.id).map(link => {
+    const row = data.streamRows.find(x => x.id === link.streamId)!;
+    const videos = data.videos.filter(x => x.streamId === row.id);
+    const primaryVideo = videos.find(x => x.availability === "active") ?? null;
+    return { row, entry: { streamId: row.id, streamDate: row.streamDate, startTime: row.startTime, durationSec: row.durationSec,
+      title: row.title, quickTags: toStreamSummaryDto(row).quickTags, episodeEnd: link.episodeEnd, progressNote: link.progressNote,
+      videos, primaryVideo, primaryAnchor: primaryVideo ? (primaryVideo.workAnchors[work.id] ?? { level: 4 as const }) : null, hasActiveVideo: !!primaryVideo } };
+  }).sort((a,b) => a.row.streamDate.localeCompare(b.row.streamDate) || (a.row.startTime ?? "").localeCompare(b.row.startTime ?? "") || a.row.createdAt.localeCompare(b.row.createdAt));
+  return { work: data.workSummary(work), streams: entries.map(x => x.entry), clips: data.publicClips.filter(x => x.workId === work.id && x.availability === "active") };
+}
+
+export async function listPublicStreams(db: DbClient, params: URLSearchParams) {
+  const [data, tags] = await Promise.all([snapshot(db), getStreamQuickTags(db)]);
+  const q = normalizeSearchText([params.get("q")]), tag = params.get("quickTag"), rawMonth = params.get("month");
+  const month = rawMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : null;
+  const rows = data.streamRows.filter(x => (!q || x.searchText.includes(q)) && (!month || x.streamDate.startsWith(month + "-")) &&
+    (!tag || toStreamSummaryDto(x).quickTags.includes(tag)))
+    .sort((a,b) => b.streamDate.localeCompare(a.streamDate) || (b.startTime ?? "").localeCompare(a.startTime ?? "") || b.createdAt.localeCompare(a.createdAt));
+  const summaries = rows.map(data.summary);
+  const days = new Map<string, PublicCalendarDayDto>();
+  if (month) for (const s of summaries) {
+    const day = days.get(s.streamDate) ?? { date: s.streamDate, streamCount: 0, hasActiveVideo: false, quickTags: [], workTitles: [], streamIds: [] };
+    day.streamCount++; day.hasActiveVideo ||= s.activeVideoCount > 0; day.streamIds.push(s.id);
+    day.quickTags = [...new Set([...day.quickTags, ...s.quickTags])]; day.workTitles = [...new Set([...day.workTitles, ...s.works.map(x => x.title)])]; days.set(day.date, day);
+  }
+  const numberParam = (key: string, fallback: number) => { const v = params.get(key); return v && /^\d+$/.test(v) ? Number(v) : fallback; };
+  const limit = Math.min(100, numberParam("limit", 50)), offset = numberParam("offset", 0);
+  return { ok: true as const, items: summaries.slice(offset, offset + limit), total: summaries.length, availableQuickTags: tags.config,
+    calendarMonth: month, calendarDays: [...days.values()].sort((a,b) => a.date.localeCompare(b.date)) };
+}
+
+export async function getPublicStream(db: DbClient, id: string): Promise<PublicStreamDetailDto | null> {
+  const data = await snapshot(db); const row = data.streamRows.find(x => x.id === id); if (!row) return null;
+  const linked = data.publicLinks.filter(x => x.streamId === id).sort((a,b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+  return { ...toStreamSummaryDto(row), works: linked.flatMap(link => { const work = data.workRows.find(x => x.id === link.workId); return work ? [{ ...link, work: data.workSummary(work) }] : []; }),
+    videos: data.videos.filter(x => x.streamId === id), clips: data.publicClips.filter(x => x.streamId === id) };
+}

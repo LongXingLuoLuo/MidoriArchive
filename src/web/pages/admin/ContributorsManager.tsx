@@ -1,4 +1,21 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  AlertCircle,
+  Edit3,
+  ExternalLink,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { siteConfig } from "@/config/site.config";
 import {
   buildBilibiliSpaceUrl,
@@ -13,9 +30,25 @@ import {
   syncContributor,
   updateContributor,
 } from "@/web/api/admin";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Input,
+  Skeleton,
+  toast,
+} from "@/web/components/ui";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
+import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
-import { extractErrorMessage } from "@/web/pages/admin/adminUtils";
+import { extractErrorMessage, isAbortError } from "@/web/pages/admin/adminUtils";
 
 interface ContributorFormState {
   uid: string;
@@ -23,6 +56,13 @@ interface ContributorFormState {
   role: string;
   contributionNote: string;
   linkUrl: string;
+}
+
+interface ContributorFormErrors {
+  uid?: string;
+  name?: string;
+  role?: string;
+  linkUrl?: string;
 }
 
 const EMPTY_FORM: ContributorFormState = {
@@ -45,59 +85,78 @@ function contributorToForm(item: ContributorDto): ContributorFormState {
 
 export function ContributorsManager() {
   const [searchInput, setSearchInput] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
 
   const [contributors, setContributors] = useState<ContributorDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  // 新建 / 编辑弹窗状态
+  // 新建 / 编辑弹窗
   const [modalMode, setModalMode] = useState<"closed" | "create" | "edit">(
     "closed",
   );
   const [editingItem, setEditingItem] = useState<ContributorDto | null>(null);
   const [form, setForm] = useState<ContributorFormState>(EMPTY_FORM);
+  const [formErrors, setFormErrors] = useState<ContributorFormErrors>({});
   const [showManualFields, setShowManualFields] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
 
-  // 同步 & 删除状态
+  // 同步 & 删除
   const [syncingId, setSyncingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ContributorDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // 300ms 防抖搜索
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   const loadContributors = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
-      const items = await listContributors(appliedQuery || undefined);
+      const items = await listContributors(
+        debouncedQuery || undefined,
+        controller.signal,
+      );
       setContributors(items);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (isAbortError(err)) return;
+      setLoadError(extractErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [appliedQuery]);
+  }, [debouncedQuery]);
 
   useEffect(() => {
     void loadContributors();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadContributors]);
 
   const openCreate = () => {
     setModalMode("create");
     setEditingItem(null);
     setForm(EMPTY_FORM);
+    setFormErrors({});
     setShowManualFields(false);
-    setFormError(null);
   };
 
   const openEdit = (item: ContributorDto) => {
     setModalMode("edit");
     setEditingItem(item);
     setForm(contributorToForm(item));
+    setFormErrors({});
     setShowManualFields(true);
-    setFormError(null);
   };
 
   const closeModal = () => {
@@ -105,17 +164,7 @@ export function ContributorsManager() {
     setModalMode("closed");
     setEditingItem(null);
     setShowManualFields(false);
-    setFormError(null);
-  };
-
-  const handleSearchSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setAppliedQuery(searchInput.trim());
-  };
-
-  const handleResetFilters = () => {
-    setSearchInput("");
-    setAppliedQuery("");
+    setFormErrors({});
   };
 
   const trimmedUid = form.uid.trim();
@@ -129,36 +178,32 @@ export function ContributorsManager() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const errors: ContributorFormErrors = {};
 
     if (trimmedUid && !normalizedUid) {
-      setFormError(
-        "无法识别 B 站 UID 或空间链接，请输入纯数字或 https://space.bilibili.com/数字 链接",
-      );
-      return;
+      errors.uid = "请输入纯数字 UID 或 B 站空间链接";
     }
     if (!trimmedRole) {
-      setFormError("请填写或选择贡献角色");
-      return;
+      errors.role = "请填写或选择贡献角色";
     }
     if (trimmedLink && !/^https?:\/\//i.test(trimmedLink)) {
-      setFormError("主页链接需以 http:// 或 https:// 开头");
-      return;
+      errors.linkUrl = "主页链接需以 http:// 或 https:// 开头";
     }
     if (isCreateMode && !normalizedUid && !trimmedName) {
       setShowManualFields(true);
-      setFormError(
-        "请填写 B 站 UID（自动拉取头像与昵称），或展开下方手动填写非 B 站贡献者名称",
-      );
-      return;
+      errors.name = "未填 B 站 UID 时请填写贡献者名称";
     }
     if (modalMode === "edit" && !trimmedName) {
-      setFormError("请填写贡献者昵称");
+      errors.name = "请填写贡献者名称";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
       return;
     }
 
+    setFormErrors({});
     setSaving(true);
-    setFormError(null);
-    setNotice(null);
     try {
       const basePayload = {
         uid: normalizedUid,
@@ -171,18 +216,19 @@ export function ContributorsManager() {
           ...basePayload,
           name: trimmedName,
         });
-        setNotice(`已更新贡献者「${updated.name}」。`);
+        toast.success(`已更新贡献者「${updated.name}」`);
       } else {
         const created = await createContributor(
           trimmedName ? { ...basePayload, name: trimmedName } : basePayload,
         );
-        setNotice(
+        toast.success(
           willAutoFetch
-            ? `已自动拉取 B 站资料并添加贡献者「${created.name}」。`
-            : `已添加贡献者「${created.name}」。`,
+            ? `已自动拉取 B 站资料并添加「${created.name}」`
+            : `已添加贡献者「${created.name}」`,
         );
       }
-      closeModal();
+      setModalMode("closed");
+      setEditingItem(null);
       await loadContributors();
     } catch (err) {
       if (
@@ -191,7 +237,7 @@ export function ContributorsManager() {
       ) {
         setShowManualFields(true);
       }
-      setFormError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -200,179 +246,166 @@ export function ContributorsManager() {
   const handleSync = async (item: ContributorDto) => {
     if (!item.uid) return;
     setSyncingId(item.id);
-    setError(null);
-    setNotice(null);
     try {
       const updated = await syncContributor(item.id);
       setContributors((prev) =>
         prev.map((c) => (c.id === updated.id ? updated : c)),
       );
-      setNotice(`已同步「${updated.name}」的最新 B 站头像与昵称。`);
+      toast.success(`已同步「${updated.name}」的最新 B 站头像与昵称`);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setSyncingId(null);
     }
   };
 
-  const handleDelete = async (item: ContributorDto) => {
-    setDeletingId(item.id);
-    setError(null);
-    setNotice(null);
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleting(true);
     try {
-      await deleteContributor(item.id);
-      setConfirmDeleteId(null);
-      if (editingItem?.id === item.id) {
-        closeModal();
-      }
-      setNotice(`已从感谢名单移除「${item.name}」。`);
-      setContributors((prev) => prev.filter((c) => c.id !== item.id));
+      await deleteContributor(target.id);
+      setDeleteTarget(null);
+      setContributors((prev) => prev.filter((c) => c.id !== target.id));
+      toast.success(`已从感谢名单移除「${target.name}」`);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* 顶部搜索与新增栏 */}
-      <section className="ui-card p-4 sm:p-5 space-y-4">
+    <div className="space-y-5 min-w-0">
+      {/* 顶部栏 */}
+      <section className="rounded-card border border-line bg-surface p-4 space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-0.5">
-            <h2 className="text-base font-semibold ui-display-heading">
-              贡献者与特别鸣谢
-            </h2>
+            <h2 className="text-sm font-semibold text-ink">贡献者与特别鸣谢</h2>
             <p className="text-xs text-ink-muted">
-              维护前台「关于」页展示的原看剧整理专栏作者、资料提供、测试、课代表、视觉、开发与特别鸣谢名单。
+              名单同步展示于前台关于页；填写 B 站 UID 可自动拉取头像与昵称。
             </p>
           </div>
-          <button
-            type="button"
+          <Button
             onClick={openCreate}
-            className="ui-btn-primary shrink-0"
+            className="shrink-0 self-start sm:self-auto"
           >
-            + 新增贡献者
-          </button>
+            <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            新增贡献者
+          </Button>
         </div>
 
-        <form
-          onSubmit={handleSearchSubmit}
-          className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
-        >
-          <div className="flex-1">
-            <label htmlFor="contributor-search" className="sr-only">
-              搜索贡献者昵称、UID、角色或说明
-            </label>
-            <input
-              id="contributor-search"
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="搜索贡献者昵称、B 站 UID、角色或贡献说明..."
-              className="ui-input"
-            />
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button type="submit" className="ui-btn-secondary">
-              搜索
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            aria-label="搜索贡献者昵称、UID、角色或说明"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                setDebouncedQuery(searchInput.trim());
+              }
+            }}
+            placeholder="搜索贡献者昵称、B 站 UID、角色或贡献说明..."
+            className="pl-9 pr-8"
+          />
+          {searchInput ? (
+            <button
+              type="button"
+              aria-label="清空搜索词"
+              onClick={() => {
+                setSearchInput("");
+                setDebouncedQuery("");
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex size-6 items-center justify-center rounded-control text-ink-muted hover:text-ink cursor-pointer"
+            >
+              <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             </button>
-            {(appliedQuery || searchInput) && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="ui-btn-ghost"
-              >
-                重置
-              </button>
-            )}
-          </div>
-        </form>
+          ) : null}
+        </div>
       </section>
 
-      {notice && (
-        <div
-          role="status"
-          className="ui-alert-ok flex items-center justify-between gap-2"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs underline cursor-pointer shrink-0"
-          >
-            关闭
-          </button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="ui-alert-danger flex items-center justify-between gap-2"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => void loadContributors()}
-            className="ui-btn-secondary ui-btn-sm shrink-0"
-          >
-            重试
-          </button>
-        </div>
-      )}
-
-      {/* 贡献者列表 */}
+      {/* 列表 */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted px-1">
+        <div className="flex items-center justify-between gap-2 text-xs text-ink-muted px-0.5 tabular-nums">
           <span>
-            {loading
-              ? "正在加载感谢名单..."
-              : `共 ${contributors.length} 位贡献者`}
+            {loading ? "加载中..." : `共 ${contributors.length} 位贡献者`}
           </span>
-          <span>名单实时同步展示于公开页面 /about</span>
+          <span>实时同步至 /about</span>
         </div>
 
         {loading ? (
-          <div className="ui-card p-8 text-center text-sm text-ink-muted">
-            正在读取感谢名单...
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="rounded-card border border-line bg-surface p-4 space-y-3"
+              >
+                <div className="flex items-center gap-3">
+                  <Skeleton className="size-11 rounded-pill shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-36" />
+                    <Skeleton className="h-3.5 w-24" />
+                  </div>
+                </div>
+                <Skeleton className="h-8 w-full" />
+              </div>
+            ))}
+          </div>
+        ) : loadError ? (
+          <div className="rounded-card border border-line bg-surface p-8 text-center space-y-3">
+            <AlertCircle
+              className="mx-auto size-6 text-status-danger"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <p className="text-sm text-ink-secondary">{loadError}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadContributors()}
+            >
+              <RefreshCw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              重试
+            </Button>
           </div>
         ) : contributors.length === 0 ? (
-          <div className="ui-card p-8 sm:p-10 text-center space-y-3">
-            <p className="text-base font-medium text-ink">
-              暂无符合条件的贡献者记录
+          <div className="rounded-card border border-line bg-surface p-10 text-center space-y-3">
+            <p className="text-sm text-ink-secondary">
+              {debouncedQuery
+                ? "没有匹配当前搜索词的贡献者记录。"
+                : "暂无贡献者记录，可点击上方按钮添加。"}
             </p>
-            <p className="text-xs sm:text-sm text-ink-muted">
-              {appliedQuery
-                ? "你可以清空搜索关键词，或新增一位贡献者。"
-                : "点击上方「+ 新增贡献者」，贴入 B 站 UID 即可自动拉取头像与昵称。"}
-            </p>
-            <div className="pt-1 flex justify-center gap-2.5">
-              {appliedQuery && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="ui-btn-secondary"
+            <div>
+              {debouncedQuery ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedQuery("");
+                  }}
                 >
-                  清空筛选
-                </button>
+                  清空搜索
+                </Button>
+              ) : (
+                <Button size="sm" onClick={openCreate}>
+                  <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                  新增贡献者
+                </Button>
               )}
-              <button
-                type="button"
-                onClick={openCreate}
-                className="ui-btn-primary"
-              >
-                + 新增贡献者
-              </button>
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {contributors.map((item) => {
               const isSyncing = syncingId === item.id;
-              const isDeleting = deletingId === item.id;
-              const isBusy = isSyncing || isDeleting;
-              const isConfirming = confirmDeleteId === item.id;
               const profileHref =
                 item.linkUrl ||
                 (item.uid ? buildBilibiliSpaceUrl(item.uid) : null);
@@ -380,101 +413,109 @@ export function ContributorsManager() {
               return (
                 <article
                   key={item.id}
-                  className="ui-card p-4 sm:p-5 flex flex-col justify-between gap-4"
+                  className="rounded-card border border-line bg-surface p-4 flex flex-col justify-between gap-3.5 min-w-0"
                 >
-                  <div className="space-y-3 min-w-0">
+                  <div className="space-y-2.5 min-w-0">
                     <div className="flex items-start gap-3 min-w-0">
                       <UploaderAvatar
                         url={item.avatarUrl}
                         name={item.name}
                         size="md"
                       />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="text-base font-semibold text-ink break-words leading-snug">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h3 className="text-sm font-semibold text-ink truncate">
                             {item.name}
                           </h3>
-                          <span className="ui-badge ui-badge-accent">
-                            {item.role}
-                          </span>
+                          <Badge className="shrink-0">{item.role}</Badge>
                         </div>
-                        {item.uid && (
-                          <span className="ui-timestamp">UID {item.uid}</span>
-                        )}
+                        {item.uid ? (
+                          <p className="text-xs font-mono tabular-nums text-ink-muted">
+                            UID {item.uid}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
 
-                    {item.contributionNote && (
+                    {item.contributionNote ? (
                       <p className="text-xs text-ink-secondary leading-relaxed">
                         {item.contributionNote}
                       </p>
-                    )}
+                    ) : null}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-line">
                     <div>
-                      {profileHref && (
-                        <a
-                          href={profileHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="ui-btn-secondary ui-btn-sm"
-                        >
-                          {item.linkUrl ? "访问主页 ↗" : "B 站主页 ↗"}
-                        </a>
-                      )}
+                      {profileHref ? (
+                        <Button variant="ghost" size="sm" asChild>
+                          <a
+                            href={profileHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {item.linkUrl ? "访问主页" : "B 站主页"}
+                            <ExternalLink
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </Button>
+                      ) : null}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {item.uid && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
+                    <div className="flex items-center gap-1">
+                      {item.uid ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isSyncing}
                           onClick={() => void handleSync(item)}
-                          className="ui-btn-secondary ui-btn-sm"
                         >
-                          {isSyncing ? "同步中..." : "同步"}
-                        </button>
-                      )}
+                          {isSyncing ? (
+                            <Loader2
+                              className="size-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <RefreshCw
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          )}
+                          同步
+                        </Button>
+                      ) : null}
 
-                      <button
-                        type="button"
-                        disabled={isBusy}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isSyncing}
                         onClick={() => openEdit(item)}
-                        className="ui-btn-secondary ui-btn-sm"
                       >
+                        <Edit3
+                          className="size-3.5"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
                         编辑
-                      </button>
+                      </Button>
 
-                      {isConfirming ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleDelete(item)}
-                            className="ui-btn-danger ui-btn-sm"
-                          >
-                            {isDeleting ? "删除中..." : "确认删除"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="ui-btn-ghost ui-btn-sm"
-                          >
-                            取消
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="ui-btn-ghost ui-btn-sm text-status-danger"
-                        >
-                          删除
-                        </button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        disabled={isSyncing}
+                        onClick={() => setDeleteTarget(item)}
+                        aria-label={`删除贡献者 ${item.name}`}
+                        className="size-8 text-status-danger hover:text-status-danger"
+                      >
+                        <Trash2
+                          className="size-4"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </Button>
                     </div>
                   </div>
                 </article>
@@ -484,43 +525,36 @@ export function ContributorsManager() {
         )}
       </section>
 
-      {/* 新增 / 编辑贡献者弹窗 */}
+      {/* 新增 / 编辑弹窗 */}
       <AdminModal
         open={modalMode !== "closed"}
         onClose={closeModal}
         title={modalMode === "edit" ? "编辑贡献者" : "新增贡献者"}
         subtitle={
           modalMode === "edit"
-            ? "修改贡献者角色、贡献说明、主页链接或关联 UID。"
-            : "贴入 B 站 UID 或主页链接即可自动拉取头像与昵称，也可切换手动录入非 B 站贡献者。"
+            ? "修改角色、贡献说明、主页链接或关联 UID。"
+            : "贴入 B 站 UID 或空间链接自动拉取头像与昵称，非 B 站贡献者可手动填写。"
         }
         size="md"
         footer={
           <>
-            <button
-              type="button"
-              onClick={closeModal}
-              disabled={saving}
-              className="ui-btn-ghost"
-            >
+            <Button variant="ghost" onClick={closeModal} disabled={saving}>
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="contributor-modal-form"
               disabled={saving}
-              className="ui-btn-primary"
             >
-              {saving
-                ? willAutoFetch
-                  ? "拉取资料并保存中..."
-                  : "保存中..."
-                : modalMode === "edit"
-                  ? "保存修改"
-                  : willAutoFetch
-                    ? "保存（自动拉取 B 站头像与昵称）"
-                    : "确认新增贡献者"}
-            </button>
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              {modalMode === "edit"
+                ? "保存修改"
+                : willAutoFetch
+                  ? "拉取并保存"
+                  : "确认新增"}
+            </Button>
           </>
         }
       >
@@ -528,102 +562,104 @@ export function ContributorsManager() {
           id="contributor-modal-form"
           onSubmit={handleSubmit}
           className="space-y-4"
+          noValidate
         >
-          {modalMode === "edit" && editingItem && (
-            <div className="ui-panel px-3.5 py-2.5 flex items-center gap-3">
+          {modalMode === "edit" && editingItem ? (
+            <div className="flex items-center gap-3 pb-3 border-b border-line">
               <UploaderAvatar
                 url={editingItem.avatarUrl}
                 name={editingItem.name}
                 size="sm"
               />
               <div className="min-w-0 text-xs">
-                <p className="font-semibold text-ink truncate">
+                <p className="font-medium text-ink truncate">
                   {editingItem.name}
                 </p>
                 <p className="text-ink-muted">
                   {editingItem.uid
-                    ? `已绑定 UID ${editingItem.uid}（可在列表点「同步」刷新最新头像与昵称）`
+                    ? `已绑定 UID ${editingItem.uid}`
                     : "手动录入贡献者"}
                 </p>
               </div>
             </div>
-          )}
+          ) : null}
 
-          {formError && (
-            <div role="alert" className="ui-alert-danger space-y-1">
-              <p>{formError}</p>
-              {isCreateMode && showManualFields && (
-                <p className="text-xs opacity-90">
-                  已保留当前输入，你可以直接填写下方名称与链接后再次提交。
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* 1. B 站 UID 或空间链接 */}
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-              <label htmlFor="contrib-uid" className="ui-label mb-0">
-                B 站 UID 或空间链接{isCreateMode ? "" : "（选填）"}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="contrib-uid"
+                className="block text-xs font-medium text-ink-secondary"
+              >
+                B 站 UID 或空间链接（选填）
               </label>
-              {normalizedUid && (
+              {normalizedUid ? (
                 <a
                   href={buildBilibiliSpaceUrl(normalizedUid)}
                   target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-accent hover:underline"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
                 >
-                  打开主页 ↗
+                  打开主页
+                  <ExternalLink className="size-3" strokeWidth={1.75} />
                 </a>
-              )}
+              ) : null}
             </div>
-            <input
+            <Input
               id="contrib-uid"
-              type="text"
               autoFocus={isCreateMode}
+              aria-invalid={Boolean(formErrors.uid)}
               placeholder="纯数字 UID 或 https://space.bilibili.com/123456"
               value={form.uid}
-              onChange={(e) =>
-                setForm((prev) => ({ ...prev, uid: e.target.value }))
-              }
-              className="ui-input font-mono"
+              onChange={(e) => {
+                setForm((prev) => ({ ...prev, uid: e.target.value }));
+                if (formErrors.uid) {
+                  setFormErrors((prev) => ({ ...prev, uid: undefined }));
+                }
+              }}
+              className="font-mono"
             />
-            {trimmedUid ? (
+            {formErrors.uid ? (
+              <p className="text-xs text-status-danger">{formErrors.uid}</p>
+            ) : trimmedUid ? (
               normalizedUid ? (
-                <div className="mt-1.5">
-                  <span className="ui-badge ui-badge-ok font-mono">
-                    已识别 UID：{normalizedUid}
-                  </span>
-                </div>
+                <p className="text-xs font-mono text-status-ok">
+                  已识别 UID：{normalizedUid}
+                </p>
               ) : (
-                <p className="text-[11px] text-status-danger mt-1 leading-relaxed">
-                  格式无法识别，请输入纯数字 UID 或 B 站空间链接（如 https://space.bilibili.com/123456）。
+                <p className="text-xs text-status-danger">
+                  无法识别，请输入纯数字 UID 或 B 站空间链接
                 </p>
               )
             ) : (
-              <p className="text-[11px] text-ink-muted mt-1 leading-relaxed">
-                填写后保存时将自动拉取 B 站头像与昵称，并生成空间直达链接。
+              <p className="text-xs text-ink-muted">
+                保存时自动拉取 B 站头像与昵称并生成空间直链。
               </p>
             )}
           </div>
 
-          {/* 2. 贡献角色 + 快捷预设 */}
           <div className="space-y-2">
-            <div>
-              <label htmlFor="contrib-role" className="ui-label">
+            <div className="space-y-1">
+              <label
+                htmlFor="contrib-role"
+                className="block text-xs font-medium text-ink-secondary"
+              >
                 贡献角色 *
               </label>
-              <input
+              <Input
                 id="contrib-role"
-                type="text"
-                required
+                aria-invalid={Boolean(formErrors.role)}
                 placeholder="例如：专栏整理 / 资料提供 / 测试 / 课代表"
                 value={form.role}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, role: e.target.value }))
-                }
-                className="ui-input"
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, role: e.target.value }));
+                  if (formErrors.role) {
+                    setFormErrors((prev) => ({ ...prev, role: undefined }));
+                  }
+                }}
               />
+              {formErrors.role ? (
+                <p className="text-xs text-status-danger">{formErrors.role}</p>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -633,11 +669,18 @@ export function ContributorsManager() {
                   <button
                     key={preset}
                     type="button"
-                    data-active={active}
-                    onClick={() =>
-                      setForm((prev) => ({ ...prev, role: preset }))
-                    }
-                    className="ui-chip-toggle"
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, role: preset }));
+                      if (formErrors.role) {
+                        setFormErrors((prev) => ({ ...prev, role: undefined }));
+                      }
+                    }}
+                    className={cn(
+                      "rounded-pill border px-2.5 py-0.5 text-xs font-medium cursor-pointer transition-colors",
+                      active
+                        ? "border-line-accent bg-accent-soft text-accent"
+                        : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink",
+                    )}
                   >
                     {preset}
                   </button>
@@ -646,14 +689,15 @@ export function ContributorsManager() {
             </div>
           </div>
 
-          {/* 3. 贡献说明（选填） */}
-          <div>
-            <label htmlFor="contrib-note" className="ui-label">
+          <div className="space-y-1">
+            <label
+              htmlFor="contrib-note"
+              className="block text-xs font-medium text-ink-secondary"
+            >
               贡献说明（选填）
             </label>
-            <input
+            <Input
               id="contrib-note"
-              type="text"
               placeholder="例如：原 B 站看剧整理专栏作者 / 提供早期补档线索"
               value={form.contributionNote}
               onChange={(e) =>
@@ -662,63 +706,115 @@ export function ContributorsManager() {
                   contributionNote: e.target.value,
                 }))
               }
-              className="ui-input"
             />
           </div>
 
-          {/* 淡色折叠兜底：非 B 站贡献者或拉取失败手动填名称与主页 */}
-          {isCreateMode && (
-            <div className="pt-1">
-              <button
-                type="button"
+          {isCreateMode ? (
+            <div>
+              <Button
+                variant="link"
+                size="sm"
                 onClick={() => setShowManualFields((prev) => !prev)}
-                className="text-xs text-ink-muted hover:text-accent underline cursor-pointer"
+                className="text-xs text-ink-muted hover:text-accent"
               >
                 {showManualFields
                   ? "收起手动名称与主页链接"
-                  : "非 B 站贡献者或拉取失败？手动填写名称与主页链接"}
-              </button>
+                  : "非 B 站贡献者或拉取失败？手动填写名称与主页"}
+              </Button>
             </div>
-          )}
+          ) : null}
 
-          {(showManualFields || modalMode === "edit") && (
-            <div className="ui-panel p-3.5 space-y-3">
-              <div>
-                <label htmlFor="contrib-name" className="ui-label">
-                  贡献者名称{modalMode === "edit" ? " *" : "（手动填写时必填）"}
+          {showManualFields || modalMode === "edit" ? (
+            <div className="border-t border-line pt-3.5 space-y-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="contrib-name"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  贡献者名称{modalMode === "edit" ? " *" : "（无 UID 时必填）"}
                 </label>
-                <input
+                <Input
                   id="contrib-name"
-                  type="text"
-                  required={modalMode === "edit"}
+                  aria-invalid={Boolean(formErrors.name)}
                   placeholder="留空则按上方 UID 自动拉取 B 站昵称"
                   value={form.name}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, name: e.target.value }))
-                  }
-                  className="ui-input"
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, name: e.target.value }));
+                    if (formErrors.name) {
+                      setFormErrors((prev) => ({ ...prev, name: undefined }));
+                    }
+                  }}
                 />
+                {formErrors.name ? (
+                  <p className="text-xs text-status-danger">{formErrors.name}</p>
+                ) : null}
               </div>
 
-              <div>
-                <label htmlFor="contrib-link" className="ui-label">
-                  自定义主页链接（选填，留空且有 UID 时自动使用 B 站空间）
+              <div className="space-y-1">
+                <label
+                  htmlFor="contrib-link"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  自定义主页链接（选填）
                 </label>
-                <input
+                <Input
                   id="contrib-link"
                   type="url"
-                  placeholder="https://github.com/... 或其他个人主页"
+                  aria-invalid={Boolean(formErrors.linkUrl)}
+                  placeholder="https://github.com/..."
                   value={form.linkUrl}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, linkUrl: e.target.value }))
-                  }
-                  className="ui-input font-mono text-xs"
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, linkUrl: e.target.value }));
+                    if (formErrors.linkUrl) {
+                      setFormErrors((prev) => ({ ...prev, linkUrl: undefined }));
+                    }
+                  }}
+                  className="font-mono text-xs"
                 />
+                {formErrors.linkUrl ? (
+                  <p className="text-xs text-status-danger">
+                    {formErrors.linkUrl}
+                  </p>
+                ) : null}
               </div>
             </div>
-          )}
+          ) : null}
         </form>
       </AdminModal>
+
+      {/* 删除确认 AlertDialog */}
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认删除贡献者记录？</AlertDialogTitle>
+            <AlertDialogDescription>
+              即将从致谢名单中永久移除「{deleteTarget?.name}
+              」，公开关于页将同步隐藏该条目。此操作不可撤销。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+            >
+              {deleting ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

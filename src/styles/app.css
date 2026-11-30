@@ -8,6 +8,7 @@
   --color-surface: var(--bg-surface);
   --color-surface-elevated: var(--bg-surface-elevated);
   --color-surface-muted: var(--bg-surface-muted);
+  --color-overlay: var(--bg-overlay);
 
   --color-ink: var(--text-primary);
   --color-ink-secondary: var(--text-secondary);
@@ -24,16 +25,22 @@
 
   --color-status-ok: var(--status-ok);
   --color-status-ok-soft: var(--status-ok-soft);
+  --color-status-ok-border: var(--status-ok-border);
   --color-status-warn: var(--status-warn);
   --color-status-warn-soft: var(--status-warn-soft);
+  --color-status-warn-border: var(--status-warn-border);
   --color-status-danger: var(--status-danger);
+  --color-status-danger-hover: var(--status-danger-hover);
+  --color-status-danger-ink: var(--status-danger-on);
   --color-status-danger-soft: var(--status-danger-soft);
+  --color-status-danger-border: var(--status-danger-border);
 
   --radius-card: var(--radius-card);
   --radius-control: var(--radius-control);
   --radius-pill: var(--radius-pill);
 
   --shadow-card: var(--shadow-card);
+  --shadow-popover: var(--shadow-popover);
   --shadow-drawer: var(--shadow-drawer);
 
   --font-sans: var(--font-sans);
@@ -58,8 +65,8 @@
     background-repeat: no-repeat;
     color: var(--text-primary);
     transition:
-      background-color 240ms ease,
-      color 240ms ease;
+      background-color 160ms ease,
+      color 160ms ease;
   }
 
   ::selection {
@@ -71,5 +78,11 @@
   button:focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
   }
 }

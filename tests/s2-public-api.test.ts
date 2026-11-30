@@ -1,0 +1,57 @@
+import { expect, it } from "vitest";
+import { app } from "../src/worker/index";
+import { createTestD1 } from "./helpers/d1Mock";
+
+it("publishes only safe archives, statistics, anchors and calendar results", async () => {
+  const db = createTestD1();
+  try {
+    for (const [i, category] of ["game", "movie", "series", "anime", "other"].entries()) {
+      db.sqlite.prepare("INSERT INTO works(id,slug,title,category,search_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?)")
+        .run(`w${i}`, `w${i}`, `Work ${i}`, category, `work ${i}`, "t", "t");
+    }
+    for (const [id, status, date, tags] of [["p", "published", "2026-01-01", '["歌回"]'], ["p2", "published", "2026-01-02", '["杂谈"]'], ["d", "draft", "2026-01-03", '["歌回"]'], ["a", "archived", "2026-01-04", "[]"]]) {
+      db.sqlite.prepare("INSERT INTO streams(id,title,status,stream_date,quick_tags_json,search_text,ai_draft_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .run(id, id, status, date, tags, id, "secret", "t", "t");
+      db.sqlite.prepare("INSERT INTO stream_works(stream_id,work_id,created_at,updated_at) VALUES(?,?,?,?)").run(id, "w0", "t", "t");
+    }
+    db.sqlite.exec(`INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_name,availability,work_anchors_json,chapter_notes_json,created_at,updated_at) VALUES
+      ('v0','p','BV0000000000','broken','u','broken','{}',NULL,'a','t'),
+      ('v1','p','BV0000000001','good','u','active','{"w0":{"level":3,"page":2,"startSec":4}}','{"authorName":"hidden","authorUid":"42","items":[]}','b','t'),
+      ('v2','p','BV0000000002','blocked','u','active','{}',NULL,'c','t'),
+      ('v3','d','BV0000000003','draft','u','active','{}',NULL,'c','t');
+      INSERT INTO blocklist(target_type,target_value,created_at) VALUES ('uid','42','t'),('bvid','BV0000000002','t');
+      INSERT INTO clips(id,bvid,work_id,title,uploader_name,uploader_uid,created_at,updated_at) VALUES
+      ('c','BV0000000004','w1','clip','u',NULL,'t','t'),
+      ('hidden','BV0000000005','w1','blocked','u','42','t','t'),
+      ('hidden2','BV0000000002','w1','blocked bv','u',NULL,'t','t'),
+      ('draftclip','BV0000000006','w1','draft clip','u',NULL,'t','t');
+      UPDATE clips SET stream_id='d' WHERE id='draftclip';
+      INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_name,uploader_uid,created_at,updated_at) VALUES
+      ('hidden-video','p','BV0000000007','blocked uid','u','42','t','t');`);
+    const get = async (path: string) => {
+      const r = await app.request(`/api/public${path}`, {}, { DB: db.d1 });
+      return { status: r.status, body: await r.json() as any };
+    };
+    const list = (await get("/works?category=game")).body;
+    expect(list.counts).toEqual({ all: 5, game: 1, movie: 1, series: 1, anime: 1, other: 1 });
+    expect(list.items[0]).toMatchObject({ streamCount: 2, activeVideoStreamCount: 1, latestStreamDate: "2026-01-02" });
+    expect((await get("/works?hasActiveVideo=1")).body.items).toHaveLength(1);
+    expect((await get("/works/w1")).body.item.clips).toHaveLength(1);
+    const work = (await get("/works/w0")).body.item;
+    expect(work.streams.map((x: any) => x.streamId)).toEqual(["p", "p2"]);
+    expect(work.streams[0]).toMatchObject({ primaryAnchor: { level: 3, page: 2, startSec: 4 }, primaryVideo: { id: "v1", chapterNotes: null }, videos: [{ id: "v1" }, { id: "v0" }] });
+    expect(work.streams[1].primaryAnchor).toBeNull();
+    for (const level of [1, 2, 4]) {
+      db.sqlite.prepare("UPDATE stream_videos SET work_anchors_json=? WHERE id='v1'")
+        .run(JSON.stringify(level === 4 ? {} : { w0: { level } }));
+      expect((await get("/works/w0")).body.item.streams[0].primaryAnchor).toEqual({ level });
+    }
+    const stream = (await get("/streams/p")).body.item;
+    expect(stream.aiDraftJson).toBeUndefined();
+    expect(stream.works[0].work.streamCount).toBe(2);
+    for (const id of ["d", "a", "missing"]) expect((await get(`/streams/${id}`)).status).toBe(404);
+    const calendar = (await get("/streams?month=2026-01&quickTag=歌回")).body;
+    expect(calendar.total).toBe(1);
+    expect(calendar.calendarDays).toMatchObject([{ date: "2026-01-01", streamCount: 1, hasActiveVideo: true, streamIds: ["p"] }]);
+  } finally { db.sqlite.close(); }
+});

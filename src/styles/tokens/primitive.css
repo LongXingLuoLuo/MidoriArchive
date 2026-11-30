@@ -7,103 +7,109 @@
  * ========================================================================== */
 
 :root {
-  /* 中性灰阶（偏冷清透，服务于默认中性奶绿主题） */
+  /* 中性灰阶（干净克制的工程档案馆浅底，服务于默认 neutral-mint 主题） */
   --raw-neutral-0: #ffffff;
-  --raw-neutral-25: #fafcfb;
-  --raw-neutral-50: #f4f7f6;
-  --raw-neutral-100: #ebf0ee;
-  --raw-neutral-150: #e1e8e5;
-  --raw-neutral-200: #d3ddd9;
-  --raw-neutral-300: #b8c6c0;
-  --raw-neutral-400: #879891;
-  --raw-neutral-500: #63756e;
-  --raw-neutral-600: #465750;
-  --raw-neutral-700: #2f3d37;
-  --raw-neutral-800: #1e2924;
-  --raw-neutral-900: #131b18;
+  --raw-neutral-25: #fcfdfd;
+  --raw-neutral-50: #f7f8f8;
+  --raw-neutral-100: #eff1f0;
+  --raw-neutral-150: #e3e7e5;
+  --raw-neutral-200: #d5dcd9;
+  --raw-neutral-300: #bcc6c2;
+  --raw-neutral-400: #87948f;
+  --raw-neutral-500: #62706a;
+  --raw-neutral-600: #46534e;
+  --raw-neutral-700: #2f3a36;
+  --raw-neutral-800: #1c2421;
+  --raw-neutral-900: #121816;
 
-  /* 薄荷奶绿阶（清爽现代品牌基元） */
-  --raw-mint-50: #edf9f4;
-  --raw-mint-100: #d9f2e7;
-  --raw-mint-200: #b4e4d1;
-  --raw-mint-300: #82d1b5;
-  --raw-mint-400: #4db894;
-  --raw-mint-500: #269c78;
-  --raw-mint-600: #1a7f61;
-  --raw-mint-700: #15664e;
-  --raw-mint-800: #12513f;
-  --raw-mint-900: #0f4234;
+  /* 稳重松绿阶（低饱和克制的唯一主强调色基元） */
+  --raw-mint-50: #edf7f3;
+  --raw-mint-100: #d8eee5;
+  --raw-mint-200: #b3ddcd;
+  --raw-mint-300: #80c4ac;
+  --raw-mint-400: #4da688;
+  --raw-mint-500: #28896a;
+  --raw-mint-600: #1d7559;
+  --raw-mint-700: #165e47;
+  --raw-mint-800: #124b39;
+  --raw-mint-900: #0e3c2e;
 
-  /* 暖纸宣纸阶（温润书卷感表面与文字基元） */
-  --raw-paper-0: #fffdf8;
-  --raw-paper-50: #fbf7ee;
-  --raw-paper-100: #f4ede0;
-  --raw-paper-150: #ebe1cf;
-  --raw-paper-200: #dfd1ba;
-  --raw-paper-300: #cab79a;
-  --raw-paper-500: #806f5d;
-  --raw-paper-600: #5c4d3f;
-  --raw-paper-800: #33281f;
-  --raw-paper-900: #241b14;
+  /* 暖纸宣纸阶（克制微暖纸感表面与文字基元） */
+  --raw-paper-0: #fffdf9;
+  --raw-paper-50: #fbf8f1;
+  --raw-paper-100: #f5f0e5;
+  --raw-paper-150: #ece5d7;
+  --raw-paper-200: #dfd6c4;
+  --raw-paper-300: #c8bca6;
+  --raw-paper-500: #726557;
+  --raw-paper-600: #554a3f;
+  --raw-paper-800: #312820;
+  --raw-paper-900: #211a14;
 
-  /* 赭石陶土阶（暖纸主题品牌强调基元） */
-  --raw-ochre-50: #fbf0e8;
-  --raw-ochre-100: #f5dfd0;
-  --raw-ochre-200: #e7bfa5;
-  --raw-ochre-500: #bf5a2c;
-  --raw-ochre-600: #a5481f;
-  --raw-ochre-700: #863817;
+  /* 暖纸松墨绿阶（暖纸主题保持统一的稳重绿系主强调色） */
+  --raw-paper-green-50: #ecf4ee;
+  --raw-paper-green-200: #b8d3c2;
+  --raw-paper-green-600: #226a50;
+  --raw-paper-green-700: #1a5540;
 
-  /* 深夜焙茶墨阶（低眩光暗色主题表面与文本基元） */
-  --raw-tea-50: #eaf0ec;
-  --raw-tea-100: #d4dfd8;
-  --raw-tea-200: #a8b9b0;
-  --raw-tea-300: #7b8e85;
-  --raw-tea-500: #3d4d47;
-  --raw-tea-600: #2c3934;
-  --raw-tea-700: #212c28;
-  --raw-tea-800: #19221f;
-  --raw-tea-850: #141c19;
-  --raw-tea-900: #0f1513;
-  --raw-tea-950: #0a0f0e;
+  /* 深夜焙茶墨阶（深邃低对比暗色主题表面与文本基元） */
+  --raw-tea-50: #e8eeea;
+  --raw-tea-100: #d0dbd5;
+  --raw-tea-200: #a4b3ac;
+  --raw-tea-300: #7d8e86;
+  --raw-tea-500: #384640;
+  --raw-tea-600: #26312d;
+  --raw-tea-700: #1c2421;
+  --raw-tea-800: #151b19;
+  --raw-tea-850: #111715;
+  --raw-tea-900: #0d1210;
+  --raw-tea-950: #080c0a;
 
-  /* 深夜月白抹茶（暗色高亮强调基元） */
-  --raw-night-mint-200: #8ce0c2;
-  --raw-night-mint-300: #63cea8;
-  --raw-night-mint-400: #46ba92;
-  --raw-night-mint-800: #173a2f;
-  --raw-night-mint-900: #112b23;
+  /* 深夜柔和绿阶（暗色主强调基元，护眼低眩光） */
+  --raw-night-mint-200: #74cca9;
+  --raw-night-mint-300: #54b892;
+  --raw-night-mint-400: #3ea17d;
+  --raw-night-mint-800: #1a3b30;
+  --raw-night-mint-900: #122921;
 
-  /* 语义状态基元色（亮色态与暗色态分离调校，确保对比度） */
-  --raw-ok-light-fg: #146c43;
-  --raw-ok-light-bg: #e5f5ec;
-  --raw-ok-light-border: #b8e3cb;
-  --raw-ok-warm-fg: #2b673f;
-  --raw-ok-warm-bg: #e8f1e4;
-  --raw-ok-warm-border: #c1d8b9;
-  --raw-ok-dark-fg: #6fd3a3;
-  --raw-ok-dark-bg: #153125;
-  --raw-ok-dark-border: #23503c;
+  /* 语义状态基元色（亮色态与暗色态分离调校，确保对比度 >= 4.5:1） */
+  --raw-ok-light-fg: #156942;
+  --raw-ok-light-bg: #e7f5ed;
+  --raw-ok-light-border: #bce0cc;
+  --raw-ok-warm-fg: #26653d;
+  --raw-ok-warm-bg: #e8f1e5;
+  --raw-ok-warm-border: #c1d7b9;
+  --raw-ok-dark-fg: #6cd09f;
+  --raw-ok-dark-bg: #142c21;
+  --raw-ok-dark-border: #224a37;
 
-  --raw-warn-light-fg: #9a5b08;
-  --raw-warn-light-bg: #fef4e0;
-  --raw-warn-light-border: #f5d89b;
-  --raw-warn-warm-fg: #8c520d;
-  --raw-warn-warm-bg: #f8ebd3;
-  --raw-warn-warm-border: #e3c38f;
-  --raw-warn-dark-fg: #f0bc68;
-  --raw-warn-dark-bg: #332713;
-  --raw-warn-dark-border: #55401d;
+  --raw-warn-light-fg: #945608;
+  --raw-warn-light-bg: #fdf4e1;
+  --raw-warn-light-border: #f0d39a;
+  --raw-warn-warm-fg: #874f0c;
+  --raw-warn-warm-bg: #f7ebd4;
+  --raw-warn-warm-border: #dfc18d;
+  --raw-warn-dark-fg: #eab866;
+  --raw-warn-dark-bg: #2e2311;
+  --raw-warn-dark-border: #4d3b1b;
 
   --raw-danger-light-fg: #b42334;
-  --raw-danger-light-bg: #fdecef;
-  --raw-danger-light-border: #f6c2ca;
-  --raw-danger-warm-fg: #a12c2c;
-  --raw-danger-warm-bg: #f8e5e2;
-  --raw-danger-warm-border: #e3bab4;
-  --raw-danger-dark-fg: #f28a94;
-  --raw-danger-dark-bg: #361a1e;
-  --raw-danger-dark-border: #5a2a31;
+  --raw-danger-light-hover: #961c2a;
+  --raw-danger-light-bg: #fcedef;
+  --raw-danger-light-border: #f2bfc7;
+  --raw-danger-warm-fg: #a12b2b;
+  --raw-danger-warm-hover: #862222;
+  --raw-danger-warm-bg: #f7e6e3;
+  --raw-danger-warm-border: #dfb8b2;
+  --raw-danger-dark-fg: #f0848f;
+  --raw-danger-dark-hover: #e56b77;
+  --raw-danger-dark-bg: #32181c;
+  --raw-danger-dark-border: #54272e;
+
+  /* 遮罩基元 */
+  --raw-overlay-light: rgba(18, 24, 22, 0.42);
+  --raw-overlay-warm: rgba(33, 26, 20, 0.44);
+  --raw-overlay-dark: rgba(4, 8, 7, 0.68);
 
   /* 字体栈基元（中文系统无衬线、书卷衬线与等宽时间轴字体） */
   --raw-font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -115,22 +121,20 @@
   --raw-radius-sm: 6px;
   --raw-radius-md: 8px;
   --raw-radius-lg: 10px;
-  --raw-radius-xl: 14px;
-  --raw-radius-2xl: 18px;
+  --raw-radius-xl: 12px;
+  --raw-radius-2xl: 14px;
   --raw-radius-full: 9999px;
 
-  /* 阴影阶梯基元 */
-  --raw-shadow-mint-card: 0 1px 2px rgba(19, 27, 24, 0.04), 0 6px 20px -10px rgba(26, 127, 97, 0.12);
-  --raw-shadow-mint-drawer: 0 18px 42px -12px rgba(19, 27, 24, 0.16), 0 4px 12px -4px rgba(19, 27, 24, 0.06);
+  /* 微克制阴影阶梯基元（无彩色光晕、贴近 Vercel / Linear / GitHub 质感） */
+  --raw-shadow-mint-card: 0 1px 2px rgba(18, 24, 22, 0.04);
+  --raw-shadow-mint-popover: 0 6px 20px -4px rgba(18, 24, 22, 0.09), 0 2px 6px -2px rgba(18, 24, 22, 0.05);
+  --raw-shadow-mint-drawer: 0 16px 40px -10px rgba(18, 24, 22, 0.16), 0 4px 12px -4px rgba(18, 24, 22, 0.06);
 
-  --raw-shadow-paper-card: 0 1px 2px rgba(45, 32, 20, 0.06), 0 4px 14px -8px rgba(72, 50, 30, 0.14);
-  --raw-shadow-paper-drawer: 0 20px 44px -14px rgba(45, 32, 20, 0.22), 0 4px 10px -4px rgba(45, 32, 20, 0.08);
+  --raw-shadow-paper-card: 0 1px 2px rgba(33, 26, 20, 0.05);
+  --raw-shadow-paper-popover: 0 6px 20px -4px rgba(33, 26, 20, 0.11), 0 2px 6px -2px rgba(33, 26, 20, 0.06);
+  --raw-shadow-paper-drawer: 0 16px 40px -10px rgba(33, 26, 20, 0.18), 0 4px 12px -4px rgba(33, 26, 20, 0.08);
 
-  --raw-shadow-tea-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px -14px rgba(0, 0, 0, 0.55);
-  --raw-shadow-tea-drawer: 0 24px 56px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(140, 224, 194, 0.08);
-
-  /* 画布氛围光晕基元 */
-  --raw-glow-mint: radial-gradient(760px circle at 12% -6%, rgba(38, 156, 120, 0.09), transparent 62%);
-  --raw-glow-paper: radial-gradient(760px circle at 12% -6%, rgba(191, 90, 44, 0.08), transparent 62%);
-  --raw-glow-tea: radial-gradient(820px circle at 14% -8%, rgba(70, 186, 146, 0.11), transparent 60%);
+  --raw-shadow-tea-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --raw-shadow-tea-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.48), 0 2px 6px -2px rgba(0, 0, 0, 0.32);
+  --raw-shadow-tea-drawer: 0 20px 48px -12px rgba(0, 0, 0, 0.65), 0 4px 14px -4px rgba(0, 0, 0, 0.4);
 }

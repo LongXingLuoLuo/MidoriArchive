@@ -1,8 +1,11 @@
+import { FileQuestion } from "lucide-react";
 import { Link, Navigate, Route, Routes } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
+import { Button } from "@/web/components/ui";
 import { AboutPage } from "@/web/pages/AboutPage";
-import { HomePlaceholder } from "@/web/pages/HomePlaceholder";
-import { StreamsPlaceholder } from "@/web/pages/StreamsPlaceholder";
+import { StreamsPage } from "@/web/pages/StreamsPage";
+import { WorkDetailPage } from "@/web/pages/WorkDetailPage";
+import { WorksPage } from "@/web/pages/WorksPage";
 import { AdminStudio } from "@/web/pages/admin/AdminStudio";
 import { BlocklistManager } from "@/web/pages/admin/BlocklistManager";
 import { ContributorsManager } from "@/web/pages/admin/ContributorsManager";
@@ -13,20 +16,22 @@ import { WorksManager } from "@/web/pages/admin/WorksManager";
 
 function NotFoundView() {
   return (
-    <section className="ui-card p-8 sm:p-10 text-center max-w-xl mx-auto space-y-4">
-      <div className="flex justify-center">
-        <span className="ui-badge ui-badge-warn font-mono">404 · 未找到条目</span>
-      </div>
-      <h1 className="text-2xl font-semibold tracking-tight ui-display-heading">
-        未在当前档案目录中找到该页面
+    <section className="py-16 px-4 text-center max-w-md mx-auto flex flex-col items-center gap-3">
+      <FileQuestion
+        className="size-6 text-ink-muted"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+      <h1 className="text-xl font-semibold tracking-tight ui-display-heading">
+        未找到该页面
       </h1>
       <p className="text-sm text-ink-secondary leading-relaxed">
-        链接地址可能已变更，或对应模块尚未开放。你可以先返回作品库继续浏览。
+        链接地址可能已变更，你可以先返回作品库继续浏览。
       </p>
-      <div className="pt-2 flex justify-center">
-        <Link to="/" className="ui-btn-primary">
-          返回作品库
-        </Link>
+      <div className="pt-1">
+        <Button asChild size="sm">
+          <Link to="/">返回作品库</Link>
+        </Button>
       </div>
     </section>
   );
@@ -36,8 +41,9 @@ export function App() {
   return (
     <Routes>
       <Route element={<LayoutShell />}>
-        <Route index element={<HomePlaceholder />} />
-        <Route path="streams" element={<StreamsPlaceholder />} />
+        <Route index element={<WorksPage />} />
+        <Route path="works/:slug" element={<WorkDetailPage />} />
+        <Route path="streams" element={<StreamsPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="admin" element={<AdminStudio />}>
           <Route index element={<InboxManager />} />

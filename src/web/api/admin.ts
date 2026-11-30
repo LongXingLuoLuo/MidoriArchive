@@ -209,6 +209,12 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       headers,
     });
   } catch (err) {
+    if (
+      (err instanceof DOMException && err.name === "AbortError") ||
+      init?.signal?.aborted
+    ) {
+      throw err;
+    }
     const message =
       err instanceof Error ? err.message : "网络请求失败，请检查服务连接";
     throw new AdminApiError(0, message);
@@ -269,12 +275,12 @@ export async function getAdminMe(signal?: AbortSignal): Promise<AdminUser> {
 // Settings
 // ============================================================================
 
-export async function getWorkLookupSettings(): Promise<
-  SettingResponse<WorkLookupConfig>
-> {
+export async function getWorkLookupSettings(
+  signal?: AbortSignal,
+): Promise<SettingResponse<WorkLookupConfig>> {
   const data = await requestJson<
     { ok: true } & SettingResponse<WorkLookupConfig>
-  >("/api/admin/settings/work-lookup", { method: "GET" });
+  >("/api/admin/settings/work-lookup", { method: "GET", signal });
   return {
     config: data.config,
     customized: data.customized,
@@ -311,10 +317,12 @@ export async function resetWorkLookupSettings(): Promise<
   };
 }
 
-export async function getStreamQuickTags(): Promise<SettingResponse<string[]>> {
+export async function getStreamQuickTags(
+  signal?: AbortSignal,
+): Promise<SettingResponse<string[]>> {
   const data = await requestJson<{ ok: true } & SettingResponse<string[]>>(
     "/api/admin/settings/stream-quick-tags",
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return {
     config: data.config,
@@ -354,12 +362,12 @@ export async function resetStreamQuickTags(): Promise<
   };
 }
 
-export async function getClipFilterSettings(): Promise<
-  SettingResponse<ClipFilterConfig>
-> {
+export async function getClipFilterSettings(
+  signal?: AbortSignal,
+): Promise<SettingResponse<ClipFilterConfig>> {
   const data = await requestJson<
     { ok: true } & SettingResponse<ClipFilterConfig>
-  >("/api/admin/settings/clip-filter", { method: "GET" });
+  >("/api/admin/settings/clip-filter", { method: "GET", signal });
   return {
     config: data.config,
     customized: data.customized,
@@ -402,13 +410,14 @@ export async function resetClipFilterSettings(): Promise<
 
 export async function lookupBilibiliVideo(
   bvid: string,
+  signal?: AbortSignal,
 ): Promise<BilibiliVideoCheckResult> {
   const query = buildQuery({ bvid });
   const data = await requestJson<{
     ok: true;
     item: BilibiliVideoLookupResult;
     blocked: { bvid: boolean; uid: boolean };
-  }>(`/api/admin/bilibili/video${query}`, { method: "GET" });
+  }>(`/api/admin/bilibili/video${query}`, { method: "GET", signal });
   return {
     item: data.item,
     blocked: data.blocked,
@@ -419,11 +428,14 @@ export async function lookupBilibiliVideo(
 // Streams, Stream Works & Stream Videos
 // ============================================================================
 
-export async function listStreams(params?: {
-  status?: StreamStatus | "";
-  q?: string;
-  quickTag?: string;
-}): Promise<StreamSummaryDto[]> {
+export async function listStreams(
+  params?: {
+    status?: StreamStatus | "";
+    q?: string;
+    quickTag?: string;
+  },
+  signal?: AbortSignal,
+): Promise<StreamSummaryDto[]> {
   const query = buildQuery({
     status: params?.status,
     q: params?.q,
@@ -431,16 +443,19 @@ export async function listStreams(params?: {
   });
   const data = await requestJson<{ ok: true; items: StreamSummaryDto[] }>(
     `/api/admin/streams${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.items;
 }
 
-export async function listStreamsWithDetail(params?: {
-  status?: StreamStatus | "";
-  q?: string;
-  quickTag?: string;
-}): Promise<StreamDetailDto[]> {
+export async function listStreamsWithDetail(
+  params?: {
+    status?: StreamStatus | "";
+    q?: string;
+    quickTag?: string;
+  },
+  signal?: AbortSignal,
+): Promise<StreamDetailDto[]> {
   const query = buildQuery({
     status: params?.status,
     q: params?.q,
@@ -449,7 +464,7 @@ export async function listStreamsWithDetail(params?: {
   });
   const data = await requestJson<{ ok: true; items: StreamDetailDto[] }>(
     `/api/admin/streams${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.items;
 }
@@ -606,12 +621,15 @@ export async function deleteStreamVideo(
 // Works & External Lookup
 // ============================================================================
 
-export async function listWorks(params?: {
-  category?: WorkCategory | "";
-  status?: WorkStatus | "";
-  q?: string;
-  hasActiveVideo?: boolean;
-}): Promise<WorkDto[]> {
+export async function listWorks(
+  params?: {
+    category?: WorkCategory | "";
+    status?: WorkStatus | "";
+    q?: string;
+    hasActiveVideo?: boolean;
+  },
+  signal?: AbortSignal,
+): Promise<WorkDto[]> {
   const query = buildQuery({
     category: params?.category,
     status: params?.status,
@@ -620,15 +638,18 @@ export async function listWorks(params?: {
   });
   const data = await requestJson<{ ok: true; items: WorkDto[] }>(
     `/api/admin/works${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.items;
 }
 
-export async function lookupExternalWorks(params: {
-  q: string;
-  category?: WorkCategory | "all" | "";
-}): Promise<WorkLookupResponse> {
+export async function lookupExternalWorks(
+  params: {
+    q: string;
+    category?: WorkCategory | "all" | "";
+  },
+  signal?: AbortSignal,
+): Promise<WorkLookupResponse> {
   const query = buildQuery({
     q: params.q,
     category: params.category || "all",
@@ -638,7 +659,7 @@ export async function lookupExternalWorks(params: {
     items: WorkLookupCandidate[];
     tmdbConfigured: boolean;
     warnings: string[];
-  }>(`/api/admin/works/lookup${query}`, { method: "GET" });
+  }>(`/api/admin/works/lookup${query}`, { method: "GET", signal });
   return {
     items: data.items,
     tmdbConfigured: data.tmdbConfigured,
@@ -707,11 +728,12 @@ export async function deleteWork(id: string): Promise<string> {
 export async function lookupWorkArtwork(
   workId: string,
   q?: string,
+  signal?: AbortSignal,
 ): Promise<WorkArtworkLookupResult> {
   const query = buildQuery({ q });
   const data = await requestJson<{ ok: true; item: WorkArtworkLookupResult }>(
     `/api/admin/works/${encodeURIComponent(workId)}/artwork${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.item;
 }
@@ -720,10 +742,13 @@ export async function lookupWorkArtwork(
 // Tracked UPs
 // ============================================================================
 
-export async function listTrackedUps(params?: {
-  role?: TrackedUpRole | "";
-  isActive?: boolean | "";
-}): Promise<TrackedUpDto[]> {
+export async function listTrackedUps(
+  params?: {
+    role?: TrackedUpRole | "";
+    isActive?: boolean | "";
+  },
+  signal?: AbortSignal,
+): Promise<TrackedUpDto[]> {
   const query = buildQuery({
     role: params?.role || undefined,
     isActive:
@@ -735,7 +760,7 @@ export async function listTrackedUps(params?: {
   });
   const data = await requestJson<{ ok: true; items: TrackedUpDto[] }>(
     `/api/admin/tracked-ups${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.items;
 }
@@ -787,11 +812,14 @@ export async function deleteTrackedUp(uid: string): Promise<string> {
 // Contributors
 // ============================================================================
 
-export async function listContributors(q?: string): Promise<ContributorDto[]> {
+export async function listContributors(
+  q?: string,
+  signal?: AbortSignal,
+): Promise<ContributorDto[]> {
   const query = buildQuery({ q });
   const data = await requestJson<{ ok: true; items: ContributorDto[] }>(
     `/api/admin/contributors${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.items;
 }
@@ -845,11 +873,12 @@ export async function deleteContributor(id: string): Promise<string> {
 
 export async function listBlocklist(
   targetType?: BlocklistTargetType | "",
+  signal?: AbortSignal,
 ): Promise<BlocklistEntryDto[]> {
   const query = buildQuery({ targetType: targetType || undefined });
   const data = await requestJson<{ ok: true; items: BlocklistEntryDto[] }>(
     `/api/admin/blocklist${query}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.items;
 }

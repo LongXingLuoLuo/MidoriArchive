@@ -79,4 +79,5 @@
 | --- | --- |
 | [`spec/data-model.md`](./spec/data-model.md) | 实体关系图、5 类作品分类、4 级渐进精准落点、松耦合集数进度、时间轴降级、`blocklist` 联动清理规则及 11 张核心表结构。 |
 | [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台极简 3 入口（作品库首页 / 直播记录 / 关于）、后台「审核收件箱」主工作流、轻量辅助管理及粉丝协助预留契约。 |
+| [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 技术基座、反馈与容器选型对照表、交互 4 铁律、反 AI 味红线、页面骨架及三层 Token 双主题单强调色纪律。 |
 | [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | 定时采集与 AI 草稿流水线、切片双轨自动收录（先采样调研再动态配置过滤）、现有代码「留/改/砍」清单及 S1–S4 落地路线。 |
