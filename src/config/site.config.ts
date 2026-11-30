@@ -1,4 +1,4 @@
-import type { StreamCategory, SegmentType, WorkCategory, SourceType, ThemeId, WorkProgressStatus } from "../shared/types";
+import type { WorkCategory, ThemeId, WorkStatus, TrackedUpRole } from "../shared/types";
 
 export const THEME_STORAGE_KEY = "midori-archive-theme";
 
@@ -8,39 +8,26 @@ export const siteConfig = {
   streamerName: "明前奶绿",
   timezone: "Asia/Shanghai",
   license: "MIT",
-  phase: "Phase 1 · M2",
+  phase: "S1 · 瘦身底座",
   repositoryUrl: "",
-  disclaimer: "本站为粉丝维护的非官方开源直播档案索引站，绝不存储或分发任何音视频内容；点击时间轴将直接跳转 B 站原稿件观看。",
-  aboutPurpose: "面向粉丝开源归档明前奶绿的过往直播记录，提供精确时间轴空降和跨场作品进度追踪。",
-  aboutPrinciples: ["绝不存储或分发音视频", "录播外链跳转 B 站原稿件", "多录播源客观平等展示", "元数据与社区共创透明可追溯"] as const,
-  contributorRolePresets: ["课代表", "补档", "校对", "开发", "视觉", "特别鸣谢"] as const,
+  disclaimer: "本站为粉丝维护的非官方开源直播档案索引站，绝不存储或分发任何音视频内容；点击视频或落点链接将直接跳转 B 站原稿件观看。",
+  aboutPurpose: "接棒停更的看剧补档整理专栏，为同好保留明前奶绿的直播与作品追更记录。",
+  aboutPrinciples: ["绝不存储或分发音视频", "所有视频直跳 B 站原稿件", "版权缺源时保留作品与场次档案", "尊重录播员、切片员与贡献者意愿"] as const,
+  optOutNotice: "如不希望展示或收录链接，请通过公开联系方式告知 UID 或 BV 号；站长将按要求隐藏或永久移除并防止再次收录。",
+  contributorRolePresets: ["专栏整理", "资料提供", "测试", "课代表", "视觉", "开发", "特别鸣谢"] as const,
   defaultTheme: "neutral-mint" as ThemeId,
   themes: [
     { id: "neutral-mint", label: "中性薄荷", description: "清爽的中性薄荷主题" },
     { id: "warm-paper", label: "暖纸笔记", description: "温暖的纸张主题" },
     { id: "midnight-tea", label: "深夜茶墨", description: "深色茶墨主题" },
   ] satisfies readonly { id: ThemeId; label: string; description: string }[],
-  streamCategories: {
-    game: { label: "游戏" }, movie: { label: "电影" }, anime: { label: "番剧" },
-    tokusatsu: { label: "特摄" }, chat: { label: "杂谈" }, singing: { label: "歌回" },
-    watch_together: { label: "一起看视频" }, dream_flower: { label: "梦境之花" },
-    radio: { label: "电台" }, collab: { label: "联动" }, special: { label: "特殊" },
-  } satisfies Record<StreamCategory, { label: string }>,
-  segmentTypes: {
-    opening: { label: "开场" }, chat: { label: "杂谈" }, main: { label: "正片" },
-    interaction: { label: "互动" }, break: { label: "休息" }, collab: { label: "联动" }, ending: { label: "道别" },
-  } satisfies Record<SegmentType, { label: string }>,
+  defaultStreamQuickTags: ["歌回", "杂谈", "电台", "梦境之花", "一起看", "特殊回"] as const,
+  trackedUpRoles: { archiver: { label: "录播员" }, clipper: { label: "切片员" } } satisfies Record<TrackedUpRole, { label: string }>,
   workCategories: {
     game: { label: "游戏" }, anime: { label: "番剧" }, movie: { label: "电影" },
-    tokusatsu: { label: "特摄" }, drama: { label: "剧集 / 纪录片" },
-    book: { label: "书籍 / 漫画" }, other: { label: "其他" },
+    series: { label: "剧集 / 纪录片" }, other: { label: "其他" },
   } satisfies Record<WorkCategory, { label: string }>,
-  sourceTypes: {
-    official: { label: "官方录播" }, archive_group: { label: "民间录播" },
-    wild_backup: { label: "补档" }, clip: { label: "切片" },
-  } satisfies Record<SourceType, { label: string }>,
   workStatuses: {
-    planned: { label: "计划中" }, in_progress: { label: "正在看" }, completed: { label: "已看完" },
-    paused: { label: "断章中" }, dropped: { label: "已弃坑" },
-  } satisfies Record<WorkProgressStatus, { label: string }>,
+    in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "暂停" },
+  } satisfies Record<WorkStatus, { label: string }>,
 } as const;

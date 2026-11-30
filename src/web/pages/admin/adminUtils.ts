@@ -1,19 +1,14 @@
 import { siteConfig } from "@/config/site.config";
-import {
-  SEGMENT_TYPE_VALUES,
-  STREAM_CATEGORY_VALUES,
-  WORK_CATEGORY_VALUES,
-} from "@/shared/types";
+import { buildBilibiliUrl, formatSeconds } from "@/shared/bilibili";
+import { WORK_CATEGORY_VALUES } from "@/shared/types";
 import type {
-  SegmentDto,
-  SourceAvailability,
-  SourceType,
   StreamStatus,
-  UploaderDto,
-  UploaderStatus,
-  VideoSourceDto,
+  TrackedUpRole,
+  VideoAvailability,
+  WorkAnchor,
+  WorkArtworkProvider,
   WorkLookupProvider,
-  WorkProgressStatus,
+  WorkStatus,
 } from "@/shared/types";
 import { AdminApiError } from "@/web/api/admin";
 
@@ -21,71 +16,78 @@ export const STREAM_STATUS_META: Record<
   StreamStatus,
   { label: string; badgeClass: string }
 > = {
-  draft: { label: "草稿", badgeClass: "ui-badge ui-badge-warn" },
+  draft: { label: "待审草稿", badgeClass: "ui-badge ui-badge-warn" },
   published: { label: "已发布", badgeClass: "ui-badge ui-badge-ok" },
   archived: { label: "已归档", badgeClass: "ui-badge" },
 };
 
-export const AVAILABILITY_META: Record<
-  SourceAvailability,
+export const VIDEO_AVAILABILITY_META: Record<
+  VideoAvailability,
   { label: string; badgeClass: string; order: number }
 > = {
   active: { label: "可用", badgeClass: "ui-badge ui-badge-ok", order: 0 },
-  reported: { label: "已报障", badgeClass: "ui-badge ui-badge-warn", order: 1 },
-  broken: { label: "已失效", badgeClass: "ui-badge ui-badge-danger", order: 2 },
+  broken: { label: "已失效", badgeClass: "ui-badge ui-badge-danger", order: 1 },
 };
 
-export const SOURCE_TYPE_ORDER: Record<SourceType, number> = {
-  official: 0,
-  archive_group: 1,
-  wild_backup: 2,
-  clip: 3,
-};
-
-export const STREAM_CATEGORIES = STREAM_CATEGORY_VALUES;
-export const SEGMENT_TYPES = SEGMENT_TYPE_VALUES;
 export const WORK_CATEGORIES = WORK_CATEGORY_VALUES;
 
-export const SOURCE_TYPES: readonly SourceType[] = [
-  "official",
-  "archive_group",
-  "wild_backup",
-  "clip",
-];
-
-export const SOURCE_AVAILABILITIES: readonly SourceAvailability[] = [
-  "active",
-  "reported",
-  "broken",
-];
-
-export const UPLOADER_STATUSES: readonly UploaderStatus[] = [
-  "active",
-  "retired",
-];
-
-export const UPLOADER_STATUS_META: Record<
-  UploaderStatus,
-  { label: string; badgeClass: string; order: number }
-> = {
-  active: { label: "活跃", badgeClass: "ui-badge ui-badge-ok", order: 0 },
-  retired: { label: "停更", badgeClass: "ui-badge", order: 1 },
-};
-
-export const WORK_PROGRESS_STATUSES: readonly WorkProgressStatus[] = [
-  "planned",
+export const WORK_STATUSES: readonly WorkStatus[] = [
   "in_progress",
   "completed",
   "paused",
-  "dropped",
 ];
 
-export const WORK_PROGRESS_BADGE: Record<WorkProgressStatus, string> = {
-  planned: "ui-badge",
+export const WORK_STATUS_BADGE: Record<WorkStatus, string> = {
   in_progress: "ui-badge ui-badge-accent",
   completed: "ui-badge ui-badge-ok",
   paused: "ui-badge ui-badge-warn",
-  dropped: "ui-badge ui-badge-danger",
+};
+
+export const TRACKED_UP_ROLES: readonly TrackedUpRole[] = [
+  "archiver",
+  "clipper",
+];
+
+export const TRACKED_UP_ROLE_META: Record<
+  TrackedUpRole,
+  { label: string; description: string; badgeClass: string }
+> = {
+  archiver: {
+    label: siteConfig.trackedUpRoles.archiver.label,
+    description: "完整录播员 · 追踪全场直播回放",
+    badgeClass: "ui-badge ui-badge-accent",
+  },
+  clipper: {
+    label: siteConfig.trackedUpRoles.clipper.label,
+    description: "固定切片员 · 追踪看剧与高光切片",
+    badgeClass: "ui-badge",
+  },
+};
+
+export const WORK_ANCHOR_LEVEL_META: Record<
+  WorkAnchor["level"],
+  { short: string; label: string; badgeClass: string }
+> = {
+  1: {
+    short: "L1",
+    label: "独立稿件直达",
+    badgeClass: "ui-badge ui-badge-ok",
+  },
+  2: {
+    short: "L2",
+    label: "分 P 精准定位",
+    badgeClass: "ui-badge ui-badge-accent",
+  },
+  3: {
+    short: "L3",
+    label: "精确时间戳空降",
+    badgeClass: "ui-badge ui-badge-ok",
+  },
+  4: {
+    short: "L4",
+    label: "原稿开头兜底",
+    badgeClass: "ui-badge",
+  },
 };
 
 export const WORK_LOOKUP_PROVIDER_LABEL: Record<WorkLookupProvider, string> = {
@@ -94,20 +96,13 @@ export const WORK_LOOKUP_PROVIDER_LABEL: Record<WorkLookupProvider, string> = {
   tmdb: "TMDB",
 };
 
-export function getStreamCategoryLabel(cat: string): string {
-  return (
-    (siteConfig.streamCategories as Record<string, { label: string }>)[cat]
-      ?.label ?? cat
-  );
-}
-
-export function getSegmentTypeLabel(type: string | null | undefined): string {
-  if (!type) return "";
-  return (
-    (siteConfig.segmentTypes as Record<string, { label: string }>)[type]
-      ?.label ?? type
-  );
-}
+export const WORK_ARTWORK_PROVIDER_LABEL: Record<WorkArtworkProvider, string> =
+  {
+    tmdb: "TMDB",
+    steam: "Steam",
+    anilist: "AniList",
+    bangumi: "Bangumi",
+  };
 
 export function getWorkCategoryLabel(cat: string): string {
   return (
@@ -145,6 +140,33 @@ export function getBeijingDateFromIso(iso: string | null): string | null {
   return year && month && day ? `${year}-${month}-${day}` : null;
 }
 
+export function formatBeijingDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: siteConfig.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(parsed);
+}
+
+export function formatDurationLabel(durationSec: number | null): string | null {
+  if (durationSec === null || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return null;
+  }
+  const totalMinutes = Math.round(durationSec / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) return `${hours} 小时 ${minutes} 分钟`;
+  if (hours > 0) return `${hours} 小时`;
+  return `${Math.max(1, minutes)} 分钟`;
+}
+
 export function parseAliasesInput(raw: string): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -177,59 +199,21 @@ export function parseTimecodeToSeconds(input: string): number | null {
     : nums[0] * 60 + nums[1];
 }
 
-export function sortUploadersList(uploaders: UploaderDto[]): UploaderDto[] {
-  return [...uploaders].sort((a, b) => {
-    const statusDiff =
-      UPLOADER_STATUS_META[a.status].order -
-      UPLOADER_STATUS_META[b.status].order;
-    if (statusDiff !== 0) return statusDiff;
-    const typeDiff =
-      SOURCE_TYPE_ORDER[a.defaultSourceType] -
-      SOURCE_TYPE_ORDER[b.defaultSourceType];
-    if (typeDiff !== 0) return typeDiff;
-    const createdDiff = a.createdAt.localeCompare(b.createdAt);
-    if (createdDiff !== 0) return createdDiff;
-    return a.name.localeCompare(b.name, "zh-Hans-CN");
-  });
-}
-
-export function sortVideoSources(sources: VideoSourceDto[]): VideoSourceDto[] {
-  return [...sources].sort((a, b) => {
-    const availDiff =
-      AVAILABILITY_META[a.availability].order -
-      AVAILABILITY_META[b.availability].order;
-    if (availDiff !== 0) return availDiff;
-    const typeDiff =
-      SOURCE_TYPE_ORDER[a.sourceType] - SOURCE_TYPE_ORDER[b.sourceType];
-    if (typeDiff !== 0) return typeDiff;
-    const createdDiff = a.createdAt.localeCompare(b.createdAt);
-    if (createdDiff !== 0) return createdDiff;
-    return a.id.localeCompare(b.id);
-  });
-}
-
-export function sortSegmentsList(segments: SegmentDto[]): SegmentDto[] {
-  return [...segments].sort((a, b) => {
-    if (a.pageNum !== b.pageNum) return a.pageNum - b.pageNum;
-    if (a.startSec !== b.startSec) return a.startSec - b.startSec;
-    const createdDiff = a.createdAt.localeCompare(b.createdAt);
-    if (createdDiff !== 0) return createdDiff;
-    return a.id.localeCompare(b.id);
-  });
-}
-
 export function computeEpisodePercent(
-  latestEpisode: number | null,
+  currentEpisode: number | null,
   totalEpisodes: number | null,
 ): number | null {
   if (
-    latestEpisode === null ||
+    currentEpisode === null ||
     totalEpisodes === null ||
     totalEpisodes <= 0
   ) {
     return null;
   }
-  return Math.max(0, Math.min(100, Math.round((latestEpisode / totalEpisodes) * 100)));
+  return Math.max(
+    0,
+    Math.min(100, Math.round((currentEpisode / totalEpisodes) * 100)),
+  );
 }
 
 export function formatStreamWorkBadge(
@@ -246,6 +230,41 @@ export function formatStreamWorkBadge(
     return progressNote;
   }
   return null;
+}
+
+export function formatWorkAnchorSummary(anchor?: WorkAnchor | null): string {
+  if (!anchor) return "L4 · 原稿开头（未设定落点）";
+  if (anchor.level === 1) return "L1 · 独立稿件直达";
+  if (anchor.level === 2) {
+    return anchor.page ? `L2 · P${anchor.page} 直达` : "L2 · 分 P 定位";
+  }
+  if (anchor.level === 3) {
+    const p = anchor.page ? `P${anchor.page} ` : "";
+    const t =
+      anchor.startSec !== undefined ? formatSeconds(anchor.startSec) : "00:00";
+    return `L3 · 空降 ${p}${t}`;
+  }
+  return "L4 · 原稿开头兜底";
+}
+
+export function buildWorkAnchorUrl(
+  bvid: string,
+  anchor?: WorkAnchor | null,
+): string {
+  try {
+    if (!anchor || anchor.level === 1 || anchor.level === 4) {
+      return buildBilibiliUrl(bvid);
+    }
+    if (anchor.level === 2) {
+      return buildBilibiliUrl(bvid, { pageNum: anchor.page });
+    }
+    return buildBilibiliUrl(bvid, {
+      pageNum: anchor.page,
+      startSec: anchor.startSec,
+    });
+  } catch {
+    return `https://www.bilibili.com/video/${encodeURIComponent(bvid)}`;
+  }
 }
 
 export function extractErrorMessage(err: unknown): string {

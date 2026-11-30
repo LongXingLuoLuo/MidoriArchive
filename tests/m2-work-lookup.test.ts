@@ -144,8 +144,8 @@ it("routes all-category searches across providers and preserves real types", asy
     const params = new URL(url).searchParams; return [params.get("type"), params.get("max_results")];
   })).toEqual([["2", "10"], ["6", "6"], ["4", "5"]]);
   expect(result.items.map((item) => [item.externalRef, item.category, item.categoryEditable])).toEqual(expect.arrayContaining([
-    ["tmdb:movie:2", "movie", false], ["tmdb:tv:3", "anime", false], ["steam:9", "game", false],
-    ["bgm:2", "anime", false], ["bgm:6", "drama", true], ["bgm:4", "game", false],
+    ["tmdb:movie:2", "movie", false], ["tmdb:tv:3", "series", true], ["steam:9", "game", false],
+    ["bgm:2", "anime", false], ["bgm:6", "series", true], ["bgm:4", "game", false],
   ]));
   expect(result.items.find((x) => x.externalRef === "tmdb:movie:2")?.releaseDate).toBeNull();
   expect(result.items.find((x) => x.externalRef === "bgm:2")?.releaseDate).toBeNull();
@@ -177,7 +177,7 @@ it("prioritizes matching TMDB backdrops for Bangumi seasons before AniList fallb
   expect(bodies[0].variables).toEqual({ q0: "其他番剧" });
 });
 
-it.each(["movie", "drama", "tokusatsu"] as const)("places TMDB before Bangumi and upgrades matching %s covers", async (category) => {
+it.each(["movie", "series"] as const)("places TMDB before Bangumi and upgrades matching %s covers", async (category) => {
   const fetcher = (async (input: RequestInfo | URL) => {
     if (String(input).includes("api.bgm.tv")) return Response.json({ list: [
       { id: 1, type: 6, name_cn: "假面骑士 第四部", images: { common: "http://lain.bgm.tv/1.jpg" } },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 import { siteConfig } from "@/config/site.config";
 import type { AdminUser } from "@/shared/types";
 import { AdminApiError, getAdminMe } from "@/web/api/admin";
@@ -11,10 +11,30 @@ type AuthState =
   | { status: "unauthorized"; message: string }
   | { status: "error"; message: string };
 
+const PRIMARY_NAV = [
+  { to: "/admin", label: "审核收件箱", end: true },
+  { to: "/admin/works", label: "作品微调", end: false },
+] as const;
+
+const AUX_NAV = [
+  { to: "/admin/tracked-ups", label: "跟踪 UP" },
+  { to: "/admin/contributors", label: "贡献者" },
+  { to: "/admin/blocklist", label: "黑名单" },
+  { to: "/admin/settings", label: "设置" },
+] as const;
+
+function navItemClass(isActive: boolean): string {
+  return [
+    "px-3 py-1.5 text-sm rounded-control border whitespace-nowrap transition-colors duration-150 ui-focus-ring",
+    isActive
+      ? "bg-accent-soft border-line-accent text-accent font-medium"
+      : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
+  ].join(" ");
+}
+
 export function AdminStudio() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const abortRef = useRef<AbortController | null>(null);
-  const location = useLocation();
 
   const checkIdentity = useCallback(async () => {
     abortRef.current?.abort();
@@ -75,7 +95,9 @@ export function AdminStudio() {
         className="ui-card p-6 sm:p-8 max-w-2xl mx-auto space-y-5"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="ui-badge ui-badge-danger font-mono">401 · 访问受限</span>
+          <span className="ui-badge ui-badge-danger font-mono">
+            401 · 访问受限
+          </span>
           <span className="ui-badge">Cloudflare Access 保护</span>
         </div>
 
@@ -99,8 +121,8 @@ export function AdminStudio() {
             </li>
             <li>
               <span className="text-ink font-medium">本地开发联调：</span>
-              检查项目根目录 <code className="font-mono text-ink">.dev.vars</code>{" "}
-              中是否已配置{" "}
+              检查项目根目录{" "}
+              <code className="font-mono text-ink">.dev.vars</code> 中是否已配置{" "}
               <code className="font-mono text-ink">DEV_BYPASS_ACCESS=true</code>
               ，保存后重启本地开发服务。
             </li>
@@ -121,7 +143,7 @@ export function AdminStudio() {
             重新检测身份
           </button>
           <Link to="/" className="ui-btn-secondary">
-            返回档案首页
+            返回作品库
           </Link>
         </div>
       </section>
@@ -151,7 +173,7 @@ export function AdminStudio() {
             重新尝试
           </button>
           <Link to="/" className="ui-btn-secondary">
-            返回档案首页
+            返回作品库
           </Link>
         </div>
       </section>
@@ -159,10 +181,6 @@ export function AdminStudio() {
   }
 
   const { user } = auth;
-  const isStreamsSection =
-    location.pathname === "/admin" ||
-    location.pathname === "/admin/" ||
-    location.pathname.startsWith("/admin/streams/");
 
   return (
     <div className="space-y-6">
@@ -172,12 +190,12 @@ export function AdminStudio() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-semibold tracking-tight ui-display-heading">
-                Admin Studio · 归档编校工作台
+                Admin Studio · 审核收件箱
               </h1>
               <span className="ui-badge font-mono">{siteConfig.phase}</span>
             </div>
             <p className="text-xs text-ink-muted">
-              手工录入直播场次、对齐多录播源时间轴、维护录播员库、作品档案与标签词表。
+              一屏直改草稿场次、快速微调作品进度、维护跟踪 UP、贡献者、Opt-out 黑名单与动态配置。
             </p>
           </div>
 
@@ -194,89 +212,45 @@ export function AdminStudio() {
                 ? "Cloudflare Access"
                 : "本地开发放行"}
             </span>
-            <span className="text-xs font-mono text-ink truncate max-w-[220px]" title={user.email}>
+            <span
+              className="text-xs font-mono text-ink truncate max-w-[220px]"
+              title={user.email}
+            >
               {user.email}
             </span>
           </div>
         </div>
 
-        {/* 后台子模块导航：左侧高频主区 | 分割线 | 右侧基础资料库 */}
+        {/* 简洁 6 项后台导航：审核收件箱 / 作品微调 | 跟踪 UP / 贡献者 / 黑名单 / 设置 */}
         <nav
           aria-label="管理后台模块导航"
           className="flex flex-wrap items-center gap-1.5 border-t border-line pt-3"
         >
-          <NavLink
-            to="/admin"
-            end
-            className={() =>
-              [
-                "px-3 py-1.5 text-sm rounded-control border transition-colors duration-150 ui-focus-ring",
-                isStreamsSection
-                  ? "bg-accent-soft border-line-accent text-accent font-medium"
-                  : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
-              ].join(" ")
-            }
-          >
-            场次管理
-          </NavLink>
-          <NavLink
-            to="/admin/works"
-            className={({ isActive }) =>
-              [
-                "px-3 py-1.5 text-sm rounded-control border transition-colors duration-150 ui-focus-ring",
-                isActive
-                  ? "bg-accent-soft border-line-accent text-accent font-medium"
-                  : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
-              ].join(" ")
-            }
-          >
-            作品档案
-          </NavLink>
+          {PRIMARY_NAV.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => navItemClass(isActive)}
+            >
+              {item.label}
+            </NavLink>
+          ))}
 
           <span
             aria-hidden="true"
             className="mx-1.5 h-5 w-px bg-line shrink-0"
           />
 
-          <NavLink
-            to="/admin/uploaders"
-            className={({ isActive }) =>
-              [
-                "px-3 py-1.5 text-sm rounded-control border transition-colors duration-150 ui-focus-ring",
-                isActive
-                  ? "bg-accent-soft border-line-accent text-accent font-medium"
-                  : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
-              ].join(" ")
-            }
-          >
-            录播员
-          </NavLink>
-          <NavLink
-            to="/admin/tags"
-            className={({ isActive }) =>
-              [
-                "px-3 py-1.5 text-sm rounded-control border transition-colors duration-150 ui-focus-ring",
-                isActive
-                  ? "bg-accent-soft border-line-accent text-accent font-medium"
-                  : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
-              ].join(" ")
-            }
-          >
-            标签
-          </NavLink>
-          <NavLink
-            to="/admin/contributors"
-            className={({ isActive }) =>
-              [
-                "px-3 py-1.5 text-sm rounded-control border transition-colors duration-150 ui-focus-ring",
-                isActive
-                  ? "bg-accent-soft border-line-accent text-accent font-medium"
-                  : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
-              ].join(" ")
-            }
-          >
-            感谢名单
-          </NavLink>
+          {AUX_NAV.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) => navItemClass(isActive)}
+            >
+              {item.label}
+            </NavLink>
+          ))}
         </nav>
       </header>
 

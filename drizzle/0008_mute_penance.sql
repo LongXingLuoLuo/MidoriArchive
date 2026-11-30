@@ -1,1 +1,0 @@
-ALTER TABLE `video_sources` ADD `cover_url` text;

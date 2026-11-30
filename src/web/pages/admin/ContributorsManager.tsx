@@ -241,10 +241,10 @@ export function ContributorsManager() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-0.5">
             <h2 className="text-base font-semibold ui-display-heading">
-              感谢名单管理
+              贡献者与特别鸣谢
             </h2>
             <p className="text-xs text-ink-muted">
-              维护前台「关于与致谢」页展示的课代表、补档、校对、开发与特别鸣谢名单。
+              维护前台「关于」页展示的原看剧整理专栏作者、资料提供、测试、课代表、视觉、开发与特别鸣谢名单。
             </p>
           </div>
           <button
@@ -417,7 +417,7 @@ export function ContributorsManager() {
                         <a
                           href={profileHref}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="ui-btn-secondary ui-btn-sm"
                         >
                           {item.linkUrl ? "访问主页 ↗" : "B 站主页 ↗"}
@@ -617,7 +617,7 @@ export function ContributorsManager() {
                 id="contrib-role"
                 type="text"
                 required
-                placeholder="例如：课代表 / 补档 / 校对 / 开发"
+                placeholder="例如：专栏整理 / 资料提供 / 测试 / 课代表"
                 value={form.role}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, role: e.target.value }))
@@ -654,7 +654,7 @@ export function ContributorsManager() {
             <input
               id="contrib-note"
               type="text"
-              placeholder="例如：整理多场特摄时间轴 / 协助补齐早期录播"
+              placeholder="例如：原 B 站看剧整理专栏作者 / 提供早期补档线索"
               value={form.contributionNote}
               onChange={(e) =>
                 setForm((prev) => ({

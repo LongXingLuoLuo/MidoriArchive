@@ -14,9 +14,8 @@ function cleanDate(value: unknown): string | null {
   const parsed = new Date(`${date}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
 }
-function mapBangumiType(type: unknown, requested: WorkCategory | "all"): WorkCategory {
-  if (requested !== "all" && requested !== "other") return requested;
-  switch (type) { case 1: return "book"; case 2: return "anime"; case 4: return "game"; case 6: return "drama"; default: return "other"; }
+function mapBangumiType(type: unknown): WorkCategory {
+  switch (type) { case 2: return "anime"; case 4: return "game"; case 6: return "series"; default: return "other"; }
 }
 const candidate = (provider: WorkLookupCandidate["provider"], externalRef: string, category: WorkCategory,
   title: string, originalTitle: string | null, releaseDate: string | null,
@@ -32,7 +31,7 @@ async function json(fetcher: Fetcher, url: string, headers?: HeadersInit): Promi
 }
 
 async function bangumi(query: string, category: WorkCategory | "all", fetcher: Fetcher, config: WorkLookupConfig, typeOverride?: number, limit = config.providers.bangumi.maxResults): Promise<WorkLookupCandidate[]> {
-  const type: Partial<Record<WorkCategory, number>> = { book: 1, anime: 2, game: 4, movie: 6, drama: 6, tokusatsu: 6 };
+  const type: Partial<Record<WorkCategory, number>> = { anime: 2, game: 4, movie: 6, series: 6 };
   const requestedType = typeOverride ?? (category === "all" ? undefined : type[category]);
   const url = `${config.providers.bangumi.apiBaseUrl ?? "https://api.bgm.tv"}/search/subject/${encodeURIComponent(query)}?responseGroup=large&max_results=${limit}${requestedType ? `&type=${requestedType}` : ""}`;
   const result = await json(fetcher, url, { "User-Agent": "MidoriArchive/1.0", Accept: "application/json" });
@@ -41,7 +40,7 @@ async function bangumi(query: string, category: WorkCategory | "all", fetcher: F
     if (!title || item.id == null) return [];
     const original = text(item.name);
     const cover = text(item.images?.common) ?? text(item.images?.medium) ?? text(item.images?.large);
-    return [{ ...candidate("bangumi", `bgm:${item.id}`, mapBangumiType(item.type, category), title, original !== title ? original : null,
+    return [{ ...candidate("bangumi", `bgm:${item.id}`, mapBangumiType(item.type), title, original !== title ? original : null,
       cleanDate(item.air_date), item.eps_count || item.eps || null, null, cover?.replace(/^https?:\/\/lain\.bgm\.tv(?=\/)/i, config.providers.bangumi.imageBaseUrl ?? "https://lain.bgm.tv") ?? null),
       categoryEditable: item.type === 6 }];
   });
@@ -69,8 +68,8 @@ async function tmdb(query: string, category: WorkCategory | "all", token: string
     const title = text(itemKind === "movie" ? item.title : item.name);
     if (!title || item.id == null) return [];
     const original = text(itemKind === "movie" ? item.original_title : item.original_name);
-    const animated = category === "all" && itemKind === "tv" && Array.isArray(item.genre_ids) && item.genre_ids.includes(16);
-    return [{ ...candidate("tmdb", `tmdb:${itemKind}:${item.id}`, category === "all" ? (itemKind === "movie" ? "movie" : animated ? "anime" : "drama") : category, title, original !== title ? original : null,
+    const animated = itemKind === "tv" && Array.isArray(item.genre_ids) && item.genre_ids.includes(16) && Array.isArray(item.origin_country) && item.origin_country.includes("JP");
+    return [{ ...candidate("tmdb", `tmdb:${itemKind}:${item.id}`, itemKind === "movie" ? "movie" : animated ? "anime" : "series", title, original !== title ? original : null,
       cleanDate(itemKind === "movie" ? item.release_date : item.first_air_date), null,
       text(item.backdrop_path) ? `${config.providers.tmdb.imageBaseUrl ?? "https://image.tmdb.org"}/t/p/w780${item.backdrop_path}` : null,
       text(item.poster_path) ? `${config.providers.tmdb.imageBaseUrl ?? "https://image.tmdb.org"}/t/p/w500${item.poster_path}` : null), categoryEditable: itemKind === "tv" && !animated }];
@@ -87,7 +86,7 @@ export function rankLookupCandidates(items: WorkLookupCandidate[], input: { quer
     else if (q && names.some((n) => n.startsWith(q) || q.startsWith(n))) relevance = 700;
     else if (q && names.some((n) => n.includes(q) || q.includes(n))) relevance = 500;
     else if (names.some((n) => tokens.some((t) => n.includes(t)) || [...q].some((_, i) => i + 1 < q.length && n.includes(q.slice(i, i + 2))))) relevance = 250;
-    const r = input.config.ranking; const rank = input.config.categoryOrder[input.category].indexOf(item.provider);
+    const r = input.config.ranking; const rank = input.config.categoryProviders[input.category].indexOf(item.provider);
     const quality = (item.totalEpisodes && item.totalEpisodes > 0 ? r.hasEpisodesWeight : 0) + (item.releaseDate ? r.hasReleaseDateWeight : 0) +
       (item.originalTitle ? r.hasOriginalTitleWeight : 0) + (item.coverUrl && item.posterUrl ? r.hasDualArtworkWeight : item.coverUrl || item.posterUrl ? r.hasAnyArtworkWeight : 0) +
       (rank < 0 ? 0 : Math.max(0, 8 - rank * 4));
@@ -103,7 +102,7 @@ export async function lookupExternalWorks(input: {
   const config = input.config ?? DEFAULT_WORK_LOOKUP_CONFIG;
   const jobs: Array<{ name: string; run: () => Promise<WorkLookupCandidate[]> }> = [];
   const token = input.tmdbToken?.trim();
-  for (const provider of config.categoryOrder[category]) {
+  for (const provider of config.categoryProviders[category]) {
     if (!config.providers[provider].enabled) continue;
     if (provider === "tmdb" && token) jobs.push({ name: "tmdb", run: () => tmdb(query, category, token, fetcher, config) });
     if (provider === "steam") jobs.push({ name: "steam", run: () => steam(query, fetcher, config) });

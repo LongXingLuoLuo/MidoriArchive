@@ -4,7 +4,7 @@ import type {
   WorkCategory,
   WorkLookupCandidate,
   WorkLookupProvider,
-  WorkProgressStatus,
+  WorkStatus,
 } from "@/shared/types";
 import {
   lookupExternalWorks,
@@ -14,7 +14,7 @@ import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import {
   WORK_CATEGORIES,
   WORK_LOOKUP_PROVIDER_LABEL,
-  WORK_PROGRESS_STATUSES,
+  WORK_STATUSES,
   extractErrorMessage,
   getWorkCategoryLabel,
   parseAliasesInput,
@@ -77,7 +77,7 @@ interface SelectedCandidateEntry {
 interface ManualFormState {
   title: string;
   category: WorkCategory;
-  progressStatus: WorkProgressStatus;
+  status: WorkStatus;
   totalEpisodes: string;
   aliasesText: string;
   coverUrl: string;
@@ -89,7 +89,7 @@ interface ManualFormState {
 const EMPTY_MANUAL_FORM: ManualFormState = {
   title: "",
   category: "game",
-  progressStatus: "in_progress",
+  status: "in_progress",
   totalEpisodes: "",
   aliasesText: "",
   coverUrl: "",
@@ -164,8 +164,7 @@ export function WorkLookupPicker({
   const [selectedMap, setSelectedMap] = useState<
     Map<string, SelectedCandidateEntry>
   >(() => new Map());
-  const [batchStatus, setBatchStatus] =
-    useState<WorkProgressStatus>("in_progress");
+  const [batchStatus, setBatchStatus] = useState<WorkStatus>("in_progress");
   const [singleEpisodeEnd, setSingleEpisodeEnd] = useState("");
   const [singleProgressNote, setSingleProgressNote] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -346,7 +345,7 @@ export function WorkLookupPicker({
           title: candidate.title,
           category,
           aliases: buildAliasesFromCandidate(candidate),
-          progressStatus: batchStatus,
+          status: batchStatus,
           totalEpisodes: candidate.totalEpisodes,
           externalRef: candidate.externalRef,
           coverUrl: candidate.coverUrl,
@@ -421,7 +420,7 @@ export function WorkLookupPicker({
         title: trimmedTitle,
         category: manualForm.category,
         aliases: parseAliasesInput(manualForm.aliasesText),
-        progressStatus: manualForm.progressStatus,
+        status: manualForm.status,
         totalEpisodes: totalEpParsed.value,
         externalRef: null,
         coverUrl: trimmedCover || null,
@@ -512,16 +511,16 @@ export function WorkLookupPicker({
               </label>
               <select
                 id="manual-work-status"
-                value={manualForm.progressStatus}
+                value={manualForm.status}
                 onChange={(e) =>
                   setManualForm((prev) => ({
                     ...prev,
-                    progressStatus: e.target.value as WorkProgressStatus,
+                    status: e.target.value as WorkStatus,
                   }))
                 }
                 className="ui-select"
               >
-                {WORK_PROGRESS_STATUSES.map((st) => (
+                {WORK_STATUSES.map((st) => (
                   <option key={st} value={st}>
                     {siteConfig.workStatuses[st].label}
                   </option>
@@ -740,7 +739,7 @@ export function WorkLookupPicker({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入游戏、番剧、电影、特摄、剧集或书籍名称回车搜索..."
+            placeholder="输入游戏、电影、剧集/纪录片、番剧或其他作品名称回车搜索..."
             className="ui-input"
           />
         </div>
@@ -1024,7 +1023,7 @@ export function WorkLookupPicker({
                       </span>
                     </div>
 
-                    {/* 任意已勾选且未入库条目均支持自由修改为 7 类之一 */}
+                    {/* 任意已勾选且未入库条目均支持自由修改为 5 类之一 */}
                     {canEditCategory && (
                       <div
                         className="flex flex-wrap items-center gap-2 pt-2 mt-1.5 border-t border-line"
@@ -1151,12 +1150,12 @@ export function WorkLookupPicker({
                 id="picker-batch-status"
                 value={batchStatus}
                 onChange={(e) =>
-                  setBatchStatus(e.target.value as WorkProgressStatus)
+                  setBatchStatus(e.target.value as WorkStatus)
                 }
                 disabled={submitting}
                 className="ui-select-compact"
               >
-                {WORK_PROGRESS_STATUSES.map((st) => (
+                {WORK_STATUSES.map((st) => (
                   <option key={st} value={st}>
                     {siteConfig.workStatuses[st].label}
                   </option>
@@ -1203,7 +1202,7 @@ export function WorkLookupPicker({
                 title: query.trim(),
                 category:
                   categoryFilter === "all" ? "game" : categoryFilter,
-                progressStatus: batchStatus,
+                status: batchStatus,
               });
               setManualError(null);
               setView("manual");

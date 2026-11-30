@@ -1,112 +1,39 @@
 export type ThemeId = "neutral-mint" | "warm-paper" | "midnight-tea";
-export const STREAM_CATEGORY_VALUES = ["game", "movie", "anime", "tokusatsu", "chat", "singing", "watch_together", "dream_flower", "radio", "collab", "special"] as const;
-export type StreamCategory = (typeof STREAM_CATEGORY_VALUES)[number];
-export const SEGMENT_TYPE_VALUES = ["opening", "chat", "main", "interaction", "break", "collab", "ending"] as const;
-export type SegmentType = (typeof SEGMENT_TYPE_VALUES)[number];
-export type SourceType = "official" | "archive_group" | "wild_backup" | "clip";
-export type UploaderStatus = "active" | "retired";
-export type WorkProgressStatus = "planned" | "in_progress" | "completed" | "paused" | "dropped";
-export type StreamStatus = "draft" | "published" | "archived";
-export type SourceAvailability = "active" | "reported" | "broken";
-export const WORK_CATEGORY_VALUES = ["game", "anime", "movie", "tokusatsu", "drama", "book", "other"] as const;
+export const WORK_CATEGORY_VALUES = ["game", "movie", "series", "anime", "other"] as const;
 export type WorkCategory = (typeof WORK_CATEGORY_VALUES)[number];
+export type WorkStatus = "in_progress" | "completed" | "paused";
+export type StreamStatus = "draft" | "published" | "archived";
+export type VideoAvailability = "active" | "broken";
+export type TrackedUpRole = "archiver" | "clipper";
+export type BlocklistTargetType = "uid" | "bvid";
+export type SuggestionType = "progress_update" | "add_source" | "report_broken" | "correction";
+export type SuggestionStatus = "pending" | "approved" | "rejected";
+export type IngestJobStatus = "running" | "succeeded" | "failed";
+export type WorkAnchor = { level: 1 | 2 | 3 | 4; page?: number; startSec?: number };
+export type ChapterNoteItem = { page: number; startSec: number; title: string };
+export type TimelineParseResult = { items: ChapterNoteItem[]; warnings: Array<{ line: number; raw: string; reason: string }> };
+export type ChapterNotes = { authorName: string; authorUid?: string | null; items: ChapterNoteItem[] };
+export interface ClipFilterConfig { minDurationSec?: number | null; maxDurationSec?: number | null; minViews?: number | null; maxPerWork?: number | null; maxPerStream?: number | null; excludeKeywords?: string[] }
 export type WorkLookupProvider = "bangumi" | "steam" | "tmdb";
-export interface WorkLookupCandidate {
-  provider: WorkLookupProvider; externalRef: string; title: string; originalTitle: string | null;
-  aliases: string[]; category: WorkCategory; releaseDate: string | null; totalEpisodes: number | null;
-  coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean;
-}
 export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi";
+export interface WorkLookupCandidate { provider: WorkLookupProvider; externalRef: string; title: string; originalTitle: string | null; aliases: string[]; category: WorkCategory; releaseDate: string | null; totalEpisodes: number | null; coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean }
 export interface WorkProviderConfig { enabled: boolean; apiBaseUrl: string | null; imageBaseUrl: string | null; maxResults: number }
-export interface WorkLookupRankingConfig {
-  hasEpisodesWeight: number; hasReleaseDateWeight: number; hasOriginalTitleWeight: number;
-  hasDualArtworkWeight: number; hasAnyArtworkWeight: number; demoteUnmatchedNoise: boolean;
-}
-export interface WorkLookupConfig {
-  providers: Record<WorkArtworkProvider, WorkProviderConfig>; categoryOrder: Record<WorkCategory | "all", WorkLookupProvider[]>;
-  enrichTmdbTvEpisodes: boolean; ranking: WorkLookupRankingConfig;
-}
+export interface WorkLookupRankingConfig { hasEpisodesWeight: number; hasReleaseDateWeight: number; hasOriginalTitleWeight: number; hasDualArtworkWeight: number; hasAnyArtworkWeight: number; demoteUnmatchedNoise: boolean }
+export interface WorkLookupConfig { providers: Record<WorkArtworkProvider, WorkProviderConfig>; categoryProviders: Record<WorkCategory | "all", WorkLookupProvider[]>; enrichTmdbTvEpisodes: boolean; ranking: WorkLookupRankingConfig }
 export interface WorkArtworkOption { url: string; provider: WorkArtworkProvider; label: string; width: number | null; height: number | null }
 export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; warnings: string[] }
-export type SubmissionType = "broken_report" | "backup_source" | "correction";
-export type SubmissionStatus = "pending" | "approved" | "rejected";
-export type IngestJobStatus = "running" | "succeeded" | "failed" | "skipped";
-
 export interface AdminUser { email: string; authMode: "cloudflare-access" | "dev-bypass" }
 export interface VideoSourcePage { page: number; part: string; durationSec: number }
-export interface UploaderDto {
-  id: string; uid: string; name: string; avatarUrl: string | null; defaultSourceType: SourceType;
-  isTracked: boolean; status: UploaderStatus;
-  createdAt: string; updatedAt: string;
-}
-export interface BilibiliVideoLookupResult {
-  bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null;
-  pages: VideoSourcePage[]; matchedUploader: UploaderDto | null;
-  suggestedSourceType: SourceType;
-}
-export interface VideoSourceDto {
-  id: string; streamId: string; bvid: string; title: string; uploaderName: string; uploaderUid: string | null;
-  uploaderId: string | null; uploaderAvatarUrl: string | null; coverUrl: string | null;
-  sourceType: SourceType; availability: SourceAvailability; pages: VideoSourcePage[];
-  lastCheckedAt: string | null; createdAt: string; updatedAt: string;
-}
-export interface ContributorDto {
-  id: string; uid: string | null; name: string; avatarUrl: string | null; role: string;
-  contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string;
-}
-export interface PublicUploaderDto {
-  id: string; uid: string; name: string; avatarUrl: string | null; defaultSourceType: SourceType; status: UploaderStatus;
-}
-export interface PublicAboutResponse {
-  site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] };
-  uploaders: PublicUploaderDto[]; contributors: ContributorDto[];
-}
-export interface WorkDto {
-  id: string; slug: string; category: WorkCategory; title: string; aliases: string[];
-  progressStatus: WorkProgressStatus; totalEpisodes: number | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null;
-  latestEpisode: number | null; latestProgressNote: string | null; streamCount: number; createdAt: string; updatedAt: string;
-}
-export interface StreamWorkDto {
-  streamId: string; workId: string; episodeEnd: number | null; progressNote: string | null; work: WorkDto;
-}
-export interface TagDto { id: string; slug: string; name: string }
-export interface SegmentDto {
-  id: string; streamId: string; sourceId: string; workId: string | null;
-  segmentType: SegmentType | null; title: string; pageNum: number; startSec: number;
-  endSec: number | null; createdAt: string; updatedAt: string;
-}
-export interface StreamSummaryDto {
-  id: string; streamDate: string; startTime: string | null; title: string;
-  categories: StreamCategory[];
-  status: StreamStatus; createdAt: string; updatedAt: string;
-}
-export interface StreamDetailDto extends StreamSummaryDto {
-  sources: VideoSourceDto[]; segments: SegmentDto[]; tags: TagDto[]; works: StreamWorkDto[];
-}
-export interface ParsedTimelineSegment {
-  title: string; pageNum: number; startSec: number; endSec: number | null;
-  segmentType: SegmentType | null;
-}
-export interface TimelineParseWarning { line: number; raw: string; reason: string }
-export interface TimelineParseResult { segments: ParsedTimelineSegment[]; warnings: TimelineParseWarning[] }
-
-export interface HealthResponse {
-  ok: boolean;
-  service: string;
-  phase: string;
-  timestamp: string;
-  d1: {
-    connected: boolean;
-    latencyMs?: number;
-    error?: string;
-  };
-}
-
-export interface PublicMetaResponse {
-  name: string;
-  subtitle: string;
-  streamerName: string;
-  timezone: string;
-  phase: string;
-  defaultTheme: ThemeId;
-}
+export interface BilibiliVideoLookupResult { bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null; pages: VideoSourcePage[] }
+export interface WorkDto { id: string; slug: string; category: WorkCategory; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; createdAt: string; updatedAt: string }
+export interface StreamWorkDto { streamId: string; workId: string; episodeEnd: number | null; progressNote: string | null; sortOrder: number; createdAt: string; updatedAt: string; work: WorkDto }
+export interface StreamVideoDto { id: string; streamId: string; bvid: string; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; availability: VideoAvailability; pages: VideoSourcePage[]; workAnchors: Record<string, WorkAnchor>; chapterNotes: ChapterNotes | null; lastCheckedAt: string | null; createdAt: string; updatedAt: string }
+export interface ClipDto { id: string; bvid: string; workId: string | null; streamId: string | null; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; durationSec: number | null; pubDate: string | null; availability: VideoAvailability; createdAt: string; updatedAt: string }
+export interface StreamSummaryDto { id: string; streamDate: string; startTime: string | null; durationSec: number | null; title: string; quickTags: string[]; externalLiveId: string | null; status: StreamStatus; createdAt: string; updatedAt: string }
+export interface StreamDetailDto extends StreamSummaryDto { aiDraftJson: string | null; works: StreamWorkDto[]; videos: StreamVideoDto[]; clips: ClipDto[] }
+export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; role: TrackedUpRole; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
+export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }
+export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; reason: string | null; createdAt: string }
+export interface PublicAboutDto { site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] }; trackedUps: TrackedUpDto[]; contributors: ContributorDto[] }
+export interface HealthResponse { ok: boolean; service: string; phase: string; timestamp: string; d1: { connected: boolean; latencyMs?: number; error?: string } }
+export interface PublicMetaResponse { name: string; subtitle: string; streamerName: string; timezone: string; phase: string; defaultTheme: ThemeId }

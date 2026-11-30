@@ -80,7 +80,7 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
   const backdrops = candidates.filter((item) => item.provider === "tmdb" && item.coverUrl?.startsWith(`${config.providers.tmdb.imageBaseUrl ?? "https://image.tmdb.org"}/t/p/w780/`))
     .map((item) => ({ cover: item.coverUrl!, keys: [key(item.title), key(item.originalTitle)].filter((x) => [...x].length >= 2) }));
   for (const item of candidates) {
-    if (item.provider !== "bangumi" || item.category === "book" || item.category === "game") continue;
+    if (item.provider !== "bangumi" || item.category === "game") continue;
     const names = [key(item.title), key(item.originalTitle)].filter((x) => [...x].length >= 2);
     const match = backdrops.find((row) => names.some((a) => row.keys.some((b) => a.includes(b) || b.includes(a))));
     if (match) item.coverUrl = match.cover;
@@ -133,13 +133,13 @@ export async function lookupWorkArtwork(input: {
   const option = (url: string, provider: WorkArtworkProvider, label: string, width: number | null = null, height: number | null = null): WorkArtworkOption =>
     ({ url, provider, label, width, height });
   const empty = () => ({ landscapes: [] as WorkArtworkOption[], portraits: [] as WorkArtworkOption[] });
-  if (config.providers.tmdb.enabled && token && input.category !== "book") jobs.push({ name: "TMDB", run: async () => {
+  if (config.providers.tmdb.enabled && token && input.category !== "game") jobs.push({ name: "TMDB", run: async () => {
     const result = empty(); const ref = !custom && /^tmdb:(movie|tv):(\d+)$/.exec(input.externalRef ?? "");
     let kind: string | undefined = ref ? ref[1] : undefined; let id: string | number | undefined = ref ? ref[2] : undefined;
     let selected: Json | undefined;
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     if (!id) {
-      const searchKind = input.category === "movie" ? "movie" : ["drama", "tokusatsu", "anime"].includes(input.category) ? "tv" : "multi";
+      const searchKind = input.category === "movie" ? "movie" : ["series", "anime"].includes(input.category) ? "tv" : "multi";
       const data = await getJson(fetcher, `${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/search/${searchKind}?query=${encodeURIComponent(query)}&language=zh-CN&page=1`, { headers });
       selected = (Array.isArray(data.results) ? data.results : []).find((x: Json) => x.id != null && (searchKind !== "multi" || x.media_type === "movie" || x.media_type === "tv"));
       if (!selected) return result;
@@ -157,7 +157,7 @@ export async function lookupWorkArtwork(input: {
     return result;
   } });
   const steamRef = !custom && /^steam:(\d+)$/.exec(input.externalRef ?? "");
-  if (config.providers.steam.enabled && (steamRef || input.category === "game")) jobs.push({ name: "Steam", run: async () => {
+  if (config.providers.steam.enabled && (steamRef || input.category === "game" || input.category === "other")) jobs.push({ name: "Steam", run: async () => {
     const result = empty();
     const ids: string[] = steamRef ? [steamRef[1]] : (await getJson(fetcher, `${config.providers.steam.apiBaseUrl ?? "https://store.steampowered.com"}/api/storesearch/?term=${encodeURIComponent(query)}&l=schinese&cc=CN`)).items?.slice(0, Math.min(2, config.providers.steam.maxResults)).map((x: Json) => String(x.id)).filter((x: string) => /^\d+$/.test(x)) ?? [];
     const batch = await fetchSteamAssetsBatch(ids.map(Number), { imgBase: config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com", fetcher });
@@ -170,7 +170,7 @@ export async function lookupWorkArtwork(input: {
     result.landscapes.push(...all.flatMap((x) => x.landscapes)); result.portraits.push(...all.flatMap((x) => x.portraits));
     return result;
   } });
-  if (config.providers.anilist.enabled && (input.category === "anime" || (custom && input.category !== "game" && input.category !== "book"))) jobs.push({ name: "AniList", run: async () => {
+  if (config.providers.anilist.enabled && (input.category === "anime" || input.category === "other")) jobs.push({ name: "AniList", run: async () => {
     const result = empty();
     const data = await getJson(fetcher, config.providers.anilist.apiBaseUrl ?? "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders, body: JSON.stringify({
       query: "query ($q: String) { Page(perPage: 5) { media(search: $q, type: ANIME) { title { native romaji } bannerImage coverImage { extraLarge large } } } }",
@@ -191,7 +191,7 @@ export async function lookupWorkArtwork(input: {
     for (const item of entries) { const url = bgmUrl(item.images?.large, config) ?? bgmUrl(item.images?.medium, config) ?? bgmUrl(item.images?.common, config); if (url) result.portraits.push(option(url, "bangumi", "Bangumi 海报")); }
     return result;
   };
-  if (config.providers.bangumi.enabled && (input.category !== "game" || (!custom && /^bgm:\d+$/.test(input.externalRef ?? "")))) jobs.push({ name: "Bangumi", run: bgm });
+  if (config.providers.bangumi.enabled) jobs.push({ name: "Bangumi", run: bgm });
   const settled = await Promise.all(jobs.map(async (job) => {
     try { return { ...await job.run(), warning: null }; } catch { return { ...empty(), warning: `${job.name} 查询失败` }; }
   }));

@@ -294,7 +294,7 @@ export function WorkRebindSourceModal({
               )}
             </div>
             <p className="text-xs text-ink-muted leading-relaxed">
-              换源会替换为新数据源的标题、原名/别名与总集数，完整保留已关联的直播场次、时间轴节点与进度状态。
+              换源会替换为新数据源的标题、原名/别名与总集数，完整保留已关联的直播场次、集数进度与追更状态。
             </p>
           </div>
 

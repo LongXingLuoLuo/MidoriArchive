@@ -1,89 +1,41 @@
-import { desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { normalizeBvid } from "../../shared/bilibili";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
-import { siteConfig } from "../../config/site.config";
-import { STREAM_CATEGORY_VALUES } from "../../shared/types";
+import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
 import type { DbClient } from "../db";
-import { contributors, segments, streams, streamCategories, streamTags, streamWorks, tags, works, videoSources, uploaders } from "../db/schema";
-import type { ContributorDto, WorkDto, TagDto, SegmentDto, VideoSourceDto, StreamDetailDto, StreamSummaryDto, VideoSourcePage, UploaderDto } from "../../shared/types";
+import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 
-function array(value: string | null): unknown[] {
-  try { const parsed: unknown = JSON.parse(value ?? "[]"); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+function parse<T>(value: string | null, fallback: T): T {
+  try { return value == null ? fallback : JSON.parse(value) as T; } catch { return fallback; }
+}
+function strings(value: string | null): string[] {
+  const result = parse<unknown>(value, []);
+  return Array.isArray(result) ? result.filter((x): x is string => typeof x === "string") : [];
 }
 export function toWorkDto(row: typeof works.$inferSelect): WorkDto {
-  const { aliasesJson, searchText: _searchText, ...rest } = row;
-  return { ...rest, posterUrl: row.posterUrl ?? null, aliases: array(aliasesJson).filter((x): x is string => typeof x === "string"), category: row.category as WorkDto["category"], progressStatus: row.progressStatus as WorkDto["progressStatus"], latestEpisode: null, latestProgressNote: null, streamCount: 0 };
+  const { aliasesJson, searchText: _, ...rest } = row;
+  return { ...rest, aliases: strings(aliasesJson), category: row.category as WorkDto["category"], status: row.status as WorkDto["status"], streamCount: 0, activeVideoStreamCount: 0 };
 }
-export async function ensureUniqueSlug(db: DbClient, table: typeof works | typeof tags, value: string, excludeId?: string): Promise<string> {
-  const base = buildSlugBase([value], table === works ? "work" : "tag");
-  let slug = base;
+export async function attachWorkStats(db: DbClient, rows: (typeof works.$inferSelect)[]): Promise<WorkDto[]> {
+  const links = await db.select().from(streamWorks);
+  const videos = await db.select().from(streamVideos).where(eq(streamVideos.availability, "active"));
+  const active = new Set(videos.map(v => v.streamId));
+  return rows.map(row => {
+    const linked = links.filter(link => link.workId === row.id);
+    return { ...toWorkDto(row), streamCount: linked.length, activeVideoStreamCount: linked.filter(link => active.has(link.streamId)).length };
+  });
+}
+export async function getWorkDto(db: DbClient, id: string): Promise<WorkDto | null> {
+  const [row] = await db.select().from(works).where(eq(works.id, id));
+  return row ? (await attachWorkStats(db, [row]))[0] : null;
+}
+export async function ensureUniqueSlug(db: DbClient, table: typeof works, value: string, excludeId?: string): Promise<string> {
+  const base = buildSlugBase([value], "work"); let slug = base;
   for (;;) {
     const [row] = await db.select({ id: table.id }).from(table).where(eq(table.slug, slug));
     if (!row || row.id === excludeId) return slug;
     slug = `${base}-${crypto.randomUUID().slice(0, 8)}`;
   }
-}
-export async function attachWorksProgress(db: DbClient, rows: (typeof works.$inferSelect)[]): Promise<WorkDto[]> {
-  const links = await db.select({ link: streamWorks }).from(streamWorks).innerJoin(streams, eq(streams.id, streamWorks.streamId))
-    .orderBy(desc(streams.streamDate), desc(streams.startTime), desc(streams.createdAt));
-  return rows.map((row) => {
-    const matched = links.filter(({ link }) => link.workId === row.id).map(({ link }) => link);
-    const episodes = matched.flatMap((link) => link.episodeEnd == null ? [] : [link.episodeEnd]);
-    const latest = matched.find((link) => !!link.progressNote?.trim() || link.episodeEnd != null);
-    return { ...toWorkDto(row), streamCount: matched.length, latestEpisode: episodes.length ? Math.max(...episodes) : null,
-      latestProgressNote: latest ? latest.progressNote?.trim() || (latest.episodeEnd != null ? `看到第 ${latest.episodeEnd} 集` : null) : null };
-  });
-}
-export async function getWorkDto(db: DbClient, id: string): Promise<WorkDto | null> {
-  const [row] = await db.select().from(works).where(eq(works.id, id));
-  return row ? (await attachWorksProgress(db, [row]))[0] : null;
-}
-export const toTagDto = (row: typeof tags.$inferSelect): TagDto => ({ id: row.id, slug: row.slug, name: row.name });
-export function toUploaderDto(row: typeof uploaders.$inferSelect): UploaderDto {
-  return { ...row,
-    avatarUrl: row.avatarUrl ?? null, isTracked: Boolean(row.isTracked), defaultSourceType: row.defaultSourceType as UploaderDto["defaultSourceType"], status: row.status as UploaderDto["status"] };
-}
-export const toContributorDto = (row: typeof contributors.$inferSelect): ContributorDto => ({ ...row, avatarUrl: row.avatarUrl ?? null });
-const sourceTypeOrder: Record<string, number> = { official: 0, archive_group: 1, wild_backup: 2, clip: 3 };
-export function sortUploaders(list: UploaderDto[]): UploaderDto[] {
-  return [...list].sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active") ||
-    (sourceTypeOrder[a.defaultSourceType] ?? 99) - (sourceTypeOrder[b.defaultSourceType] ?? 99) ||
-    a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
-}
-export function matchUploaderByUid(list: UploaderDto[], uid: string): UploaderDto | null {
-  const normalized = uid.trim();
-  return normalized ? list.find((x) => x.uid.trim() === normalized) ?? null : null;
-}
-export function toVideoSourceDto(row: typeof videoSources.$inferSelect, uploaderAvatarUrl: string | null = null): VideoSourceDto {
-  const pages = array(row.pagesJson).filter((x): x is VideoSourcePage => {
-    if (!x || typeof x !== "object") return false;
-    const page = x as Record<string, unknown>;
-    return Number.isInteger(page.page) && typeof page.part === "string" && typeof page.durationSec === "number" && Number.isFinite(page.durationSec);
-  });
-  const { pagesJson: _pagesJson, ...rest } = row;
-  return { ...rest, coverUrl: row.coverUrl ?? null, uploaderId: row.uploaderId ?? null, uploaderAvatarUrl, pages, sourceType: row.sourceType as VideoSourceDto["sourceType"], availability: row.availability as VideoSourceDto["availability"] };
-}
-export const toSegmentDto = (row: typeof segments.$inferSelect): SegmentDto =>
-  ({ ...row, segmentType: (row.segmentType as SegmentDto["segmentType"]) ?? null });
-export const toStreamSummaryDto = (row: typeof streams.$inferSelect, categories: string[] = []): StreamSummaryDto => ({
-  id: row.id, streamDate: row.streamDate, startTime: row.startTime, title: row.title,
-  status: row.status as StreamSummaryDto["status"], categories: STREAM_CATEGORY_VALUES.filter((category) => categories.includes(category)), createdAt: row.createdAt, updatedAt: row.updatedAt,
-});
-export function sortVideoSources<T extends { id: string; availability: string; sourceType: string; createdAt: string }>(list: T[]): T[] {
-  const availability: Record<string, number> = { active: 0, reported: 1, broken: 2 };
-  return [...list].sort((a, b) => (availability[a.availability] ?? 99) - (availability[b.availability] ?? 99) ||
-    (sourceTypeOrder[a.sourceType] ?? 99) - (sourceTypeOrder[b.sourceType] ?? 99) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-}
-export async function getStreamDetail(db: DbClient, streamId: string): Promise<StreamDetailDto | null> {
-  const [stream] = await db.select().from(streams).where(eq(streams.id, streamId));
-  if (!stream) return null;
-  const sources = await db.select({ source: videoSources, avatar: uploaders.avatarUrl }).from(videoSources).leftJoin(uploaders, eq(videoSources.uploaderId, uploaders.id)).where(eq(videoSources.streamId, streamId));
-  const nodes = await db.select().from(segments).where(eq(segments.streamId, streamId)).orderBy(segments.pageNum, segments.startSec, segments.createdAt);
-  const tagRows = await db.select({ tag: tags }).from(streamTags).innerJoin(tags, eq(tags.id, streamTags.tagId)).where(eq(streamTags.streamId, streamId)).orderBy(tags.name);
-  const categoryRows = await db.select().from(streamCategories).where(eq(streamCategories.streamId, streamId));
-  const linked = await db.select({ link: streamWorks, work: works }).from(streamWorks).innerJoin(works, eq(works.id, streamWorks.workId)).where(eq(streamWorks.streamId, streamId));
-  const derived = await attachWorksProgress(db, linked.map((row) => row.work));
-  return { ...toStreamSummaryDto(stream, categoryRows.map((row) => row.category)), sources: sortVideoSources(sources.map(({ source, avatar }) => toVideoSourceDto(source, avatar))), segments: nodes.map(toSegmentDto), tags: tagRows.map((row) => toTagDto(row.tag)),
-    works: linked.map(({ link }, i) => ({ streamId: link.streamId, workId: link.workId, episodeEnd: link.episodeEnd, progressNote: link.progressNote, work: derived[i] })) };
 }
 export function isUniqueConstraintError(error: unknown): boolean {
   const seen = new Set<unknown>();
@@ -94,39 +46,90 @@ export function isUniqueConstraintError(error: unknown): boolean {
   }
   return false;
 }
-
-export async function rebuildStreamSearchText(db: DbClient, streamId: string): Promise<void> {
-  const [stream] = await db.select().from(streams).where(eq(streams.id, streamId));
-  if (!stream) return;
-  const tagRows = await db.select({ name: tags.name }).from(streamTags)
-    .innerJoin(tags, eq(streamTags.tagId, tags.id)).where(eq(streamTags.streamId, streamId));
-  const segmentRows = await db.select({ title: segments.title, workTitle: works.title, aliases: works.aliasesJson })
-    .from(segments).leftJoin(works, eq(segments.workId, works.id)).where(eq(segments.streamId, streamId));
-  const linkedRows = await db.select({ workTitle: works.title, aliases: works.aliasesJson }).from(streamWorks)
-    .innerJoin(works, eq(streamWorks.workId, works.id)).where(eq(streamWorks.streamId, streamId));
-  const categoryRows = await db.select().from(streamCategories).where(eq(streamCategories.streamId, streamId));
-  const aliases = [...segmentRows, ...linkedRows].flatMap((row) => {
-    try {
-      const value: unknown = JSON.parse(row.aliases ?? "[]");
-      return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
-    } catch { return []; }
-  });
-  const searchText = buildStreamSearchText({
-    title: stream.title, tagNames: tagRows.map((row) => row.name),
-    segmentTitles: segmentRows.map((row) => row.title),
-    workTitles: [...segmentRows, ...linkedRows].flatMap((row) => row.workTitle ? [row.workTitle] : []), workAliases: aliases,
-    categoryNames: STREAM_CATEGORY_VALUES.filter((category) => categoryRows.some((row) => row.category === category)).map((category) => siteConfig.streamCategories[category].label),
-  });
-  await db.update(streams).set({ searchText }).where(eq(streams.id, streamId));
+export const toTrackedUpDto = (row: typeof trackedUps.$inferSelect): TrackedUpDto =>
+  ({ ...row, role: row.role as TrackedUpDto["role"], isActive: !!row.isActive, showInThanks: !!row.showInThanks });
+export const toContributorDto = (row: typeof contributors.$inferSelect): ContributorDto => ({ ...row });
+export const toBlocklistEntryDto = (row: typeof blocklist.$inferSelect): BlocklistEntryDto =>
+  ({ ...row, targetType: row.targetType as BlocklistTargetType });
+export const toStreamSummaryDto = (row: typeof streams.$inferSelect): StreamSummaryDto => ({
+  id: row.id, streamDate: row.streamDate, startTime: row.startTime, durationSec: row.durationSec,
+  title: row.title, quickTags: strings(row.quickTagsJson), externalLiveId: row.externalLiveId,
+  status: row.status as StreamSummaryDto["status"], createdAt: row.createdAt, updatedAt: row.updatedAt,
+});
+export function toStreamVideoDto(row: typeof streamVideos.$inferSelect): StreamVideoDto {
+  const { pagesJson, workAnchorsJson, chapterNotesJson, ...rest } = row;
+  const pages = parse<unknown>(pagesJson, []);
+  return { ...rest, availability: row.availability as StreamVideoDto["availability"],
+    pages: Array.isArray(pages) ? pages : [], workAnchors: parse<Record<string, WorkAnchor>>(workAnchorsJson, {}),
+    chapterNotes: parse<ChapterNotes | null>(chapterNotesJson, null) };
 }
-
-export async function rebuildStreamsForWork(db: DbClient, workId: string): Promise<void> {
-  const rows = await db.selectDistinct({ id: segments.streamId }).from(segments).where(eq(segments.workId, workId));
-  const linked = await db.selectDistinct({ id: streamWorks.streamId }).from(streamWorks).where(eq(streamWorks.workId, workId));
-  for (const id of new Set([...rows, ...linked].map((row) => row.id))) await rebuildStreamSearchText(db, id);
+export async function getStreamDetail(db: DbClient, id: string): Promise<StreamDetailDto | null> {
+  const [stream] = await db.select().from(streams).where(eq(streams.id, id));
+  if (!stream) return null;
+  const linked = await db.select({ link: streamWorks, work: works }).from(streamWorks).innerJoin(works, eq(streamWorks.workId, works.id))
+    .where(eq(streamWorks.streamId, id)).orderBy(streamWorks.sortOrder, streamWorks.createdAt);
+  const workDtos = await attachWorkStats(db, linked.map(x => x.work));
+  const videoRows = await db.select().from(streamVideos).where(eq(streamVideos.streamId, id));
+  const clipRows = await db.select().from(clips).where(eq(clips.streamId, id));
+  const priority = (a: string, b: string) => Number(a !== "active") - Number(b !== "active");
+  return { ...toStreamSummaryDto(stream), aiDraftJson: stream.aiDraftJson,
+    works: linked.map(({ link }, i) => ({ ...link, work: workDtos[i] })),
+    videos: videoRows.map(toStreamVideoDto).sort((a, b) => priority(a.availability, b.availability) || a.createdAt.localeCompare(b.createdAt)),
+    clips: clipRows.map(row => ({ ...row, availability: row.availability as ClipDto["availability"] }))
+      .sort((a, b) => priority(a.availability, b.availability) || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")) };
 }
-
-export async function rebuildStreamsForTag(db: DbClient, tagId: string): Promise<void> {
-  const rows = await db.selectDistinct({ id: streamTags.streamId }).from(streamTags).where(eq(streamTags.tagId, tagId));
-  for (const row of rows) await rebuildStreamSearchText(db, row.id);
+export async function listStreamDetails(db: DbClient, rows: (typeof streams.$inferSelect)[]): Promise<StreamDetailDto[]> {
+  return (await Promise.all(rows.map(row => getStreamDetail(db, row.id)))).filter((x): x is StreamDetailDto => x !== null);
+}
+export async function rebuildStreamSearchText(db: DbClient, id: string): Promise<void> {
+  const [stream] = await db.select().from(streams).where(eq(streams.id, id)); if (!stream) return;
+  const linked = await db.select({ title: works.title, aliases: works.aliasesJson }).from(streamWorks)
+    .innerJoin(works, eq(streamWorks.workId, works.id)).where(eq(streamWorks.streamId, id));
+  await db.update(streams).set({ searchText: buildStreamSearchText({ title: stream.title, quickTags: strings(stream.quickTagsJson),
+    workTitles: linked.map(x => x.title), workAliases: linked.flatMap(x => strings(x.aliases)) }) }).where(eq(streams.id, id));
+}
+export async function rebuildStreamsForWork(db: DbClient, id: string): Promise<void> {
+  const links = await db.select().from(streamWorks).where(eq(streamWorks.workId, id));
+  for (const link of links) await rebuildStreamSearchText(db, link.streamId);
+}
+export function normalizeBlockTarget(type: BlocklistTargetType, value: string): string | null {
+  if (type === "bvid") return normalizeBvid(value);
+  const uid = value.trim(); return /^\d+$/.test(uid) ? uid : null;
+}
+export async function isBlocked(db: DbClient, input: { uid?: string | null; bvid?: string | null }): Promise<boolean> {
+  for (const type of ["uid", "bvid"] as const) {
+    const raw = input[type]; if (!raw) continue;
+    const value = normalizeBlockTarget(type, raw); if (!value) continue;
+    const [row] = await db.select().from(blocklist).where(and(eq(blocklist.targetType, type), eq(blocklist.targetValue, value)));
+    if (row) return true;
+  }
+  return false;
+}
+export async function addBlocklistEntry(db: DbClient, input: { targetType: BlocklistTargetType; targetValue: string; reason?: string | null }) {
+  const value = normalizeBlockTarget(input.targetType, input.targetValue);
+  if (!value) throw new Error("Invalid blocklist target");
+  const timestamp = new Date().toISOString();
+  // D1 does not expose interactive transactions. Execute a single atomic D1 batch.
+  const matchingVideos = await db.select().from(streamVideos);
+  const matchingClips = await db.select().from(clips);
+  const tracked = input.targetType === "uid" ? await db.select().from(trackedUps).where(eq(trackedUps.uid, value)) : [];
+  const people = input.targetType === "uid" ? await db.select().from(contributors).where(eq(contributors.uid, value)) : [];
+  const videos = matchingVideos.filter(v => input.targetType === "uid" ? v.uploaderUid === value : v.bvid === value);
+  const clipMatches = matchingClips.filter(v => input.targetType === "uid" ? v.uploaderUid === value : v.bvid === value);
+  const notes = input.targetType === "uid" ? matchingVideos.filter(v => v.uploaderUid !== value && parse<ChapterNotes | null>(v.chapterNotesJson, null)?.authorUid === value) : [];
+  const statements = [
+    db.insert(blocklist).values({ targetType: input.targetType, targetValue: value, reason: input.reason ?? null, createdAt: timestamp })
+      .onConflictDoUpdate({ target: [blocklist.targetType, blocklist.targetValue], set: { reason: input.reason ?? null } }),
+    ...(input.targetType === "uid" ? [
+      db.update(trackedUps).set({ isActive: 0, showInThanks: 0, updatedAt: timestamp }).where(eq(trackedUps.uid, value)),
+      db.delete(contributors).where(eq(contributors.uid, value)),
+      db.delete(streamVideos).where(eq(streamVideos.uploaderUid, value)),
+      db.delete(clips).where(eq(clips.uploaderUid, value)),
+      ...notes.map(v => db.update(streamVideos).set({ chapterNotesJson: null, updatedAt: timestamp }).where(eq(streamVideos.id, v.id))),
+    ] : [db.delete(streamVideos).where(eq(streamVideos.bvid, value)), db.delete(clips).where(eq(clips.bvid, value))]),
+  ];
+  await db.batch(statements as [typeof statements[number], ...typeof statements]);
+  const [entry] = await db.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value)));
+  return { entry: toBlocklistEntryDto(entry), cleaned: { trackedUpsDisabled: tracked.filter(x => x.isActive || x.showInThanks).length,
+    contributorsRemoved: people.length, videosRemoved: videos.length, clipsRemoved: clipMatches.length, chapterNotesCleared: notes.length } };
 }

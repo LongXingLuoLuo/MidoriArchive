@@ -62,7 +62,7 @@ it("returns all hashed Steam assets using the configured image proxy in one batc
     }
     throw new Error(`Unexpected ${url}`);
   }) as typeof fetch;
-  const config = mergeWorkLookupConfig({ providers: { steam: { imageBaseUrl: "https://images.example" }, tmdb: { enabled: false } } });
+  const config = mergeWorkLookupConfig({ providers: { steam: { imageBaseUrl: "https://images.example" }, tmdb: { enabled: false }, bangumi: { enabled: false } } });
   const result = await lookupWorkArtwork({ title: "深空当铺", aliases: [], category: "game", externalRef: "steam:4348910", fetcher, config });
   expect(result.landscapes).toHaveLength(3); expect(result.portraits).toHaveLength(2);
   expect(result.landscapes[0]).toMatchObject({ url: "https://images.example/store_item_assets/steam/apps/4348910/hash/capsule_616x353_schinese.jpg?t=1", width: 616, height: 353 });
@@ -79,7 +79,7 @@ it.each(["500", "network"])("falls back to fixed Steam assets on %s", async (fai
     if (init?.method === "HEAD") return new Response(null, { status: String(input).includes("header.jpg") ? 200 : 404 });
     throw new Error("unexpected");
   }) as typeof fetch;
-  const config = mergeWorkLookupConfig({ providers: { tmdb: { enabled: false } } });
+  const config = mergeWorkLookupConfig({ providers: { tmdb: { enabled: false }, bangumi: { enabled: false } } });
   const result = await lookupWorkArtwork({ title: "Game", aliases: [], category: "game", externalRef: "steam:123", fetcher, config });
   expect(result.landscapes).toHaveLength(1);
   expect(result.landscapes[0].url).toContain("/123/header.jpg");

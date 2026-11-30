@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { WorkLookupConfig } from "../../shared/types";
+import type { ClipFilterConfig, WorkLookupConfig } from "../../shared/types";
+import { siteConfig } from "../../config/site.config";
 import type { DbClient } from "../db";
 import { siteSettings } from "../db/schema";
 
@@ -12,8 +13,8 @@ export const DEFAULT_WORK_LOOKUP_CONFIG: WorkLookupConfig = {
     tmdb: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 8 },
     anilist: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 8 },
   },
-  categoryOrder: { all: ["bangumi", "steam", "tmdb"], anime: ["bangumi", "tmdb"], tokusatsu: ["bangumi", "tmdb"],
-    book: ["bangumi"], game: ["steam", "bangumi"], movie: ["tmdb", "bangumi"], drama: ["tmdb", "bangumi"], other: ["bangumi", "tmdb"] },
+  categoryProviders: { all: ["bangumi", "tmdb", "steam"], anime: ["bangumi", "tmdb"],
+    game: ["steam", "bangumi"], movie: ["tmdb", "bangumi"], series: ["tmdb", "bangumi"], other: ["bangumi", "tmdb", "steam"] },
   enrichTmdbTvEpisodes: true,
   ranking: { hasEpisodesWeight: 40, hasReleaseDateWeight: 15, hasOriginalTitleWeight: 10, hasDualArtworkWeight: 15, hasAnyArtworkWeight: 5, demoteUnmatchedNoise: true },
 };
@@ -31,11 +32,11 @@ const order = z.array(z.enum(["bangumi", "steam", "tmdb"])).refine((x) => new Se
 const weight = z.number().finite().min(0).max(200);
 const rankingPatch = z.object({ hasEpisodesWeight: weight.optional(), hasReleaseDateWeight: weight.optional(), hasOriginalTitleWeight: weight.optional(),
   hasDualArtworkWeight: weight.optional(), hasAnyArtworkWeight: weight.optional(), demoteUnmatchedNoise: z.boolean().optional() }).strict();
-const categoryOrderPatch = z.object({ all: order.optional(), anime: order.optional(), tokusatsu: order.optional(), book: order.optional(),
-  game: order.optional(), movie: order.optional(), drama: order.optional(), other: order.optional() }).strict();
+const categoryOrderPatch = z.object({ all: order.optional(), anime: order.optional(),
+  game: order.optional(), movie: order.optional(), series: order.optional(), other: order.optional() }).strict();
 export const workLookupConfigPatchSchema = z.object({
   providers: z.object({ bangumi: providerPatch.optional(), steam: providerPatch.optional(), tmdb: providerPatch.optional(), anilist: providerPatch.optional() }).strict().optional(),
-  categoryOrder: categoryOrderPatch.optional(), enrichTmdbTvEpisodes: z.boolean().optional(), ranking: rankingPatch.optional(),
+  categoryProviders: categoryOrderPatch.optional(), enrichTmdbTvEpisodes: z.boolean().optional(), ranking: rankingPatch.optional(),
 }).strict();
 
 // Validate each persisted field independently so a stale or corrupt field cannot invalidate its siblings.
@@ -52,8 +53,8 @@ export function mergeWorkLookupConfig(raw: unknown): WorkLookupConfig {
       if (validated.success) Object.assign(result.providers[provider], validated.data);
     }
   }
-  for (const category of Object.keys(result.categoryOrder) as Array<keyof WorkLookupConfig["categoryOrder"]>) {
-    const parsed = order.safeParse(data.categoryOrder?.[category]); if (parsed.success) result.categoryOrder[category] = parsed.data;
+  for (const category of Object.keys(result.categoryProviders) as Array<keyof WorkLookupConfig["categoryProviders"]>) {
+    const parsed = order.safeParse((data.categoryProviders ?? data.categoryOrder)?.[category]); if (parsed.success) result.categoryProviders[category] = parsed.data;
   }
   for (const field of Object.keys(result.ranking)) {
     const parsed = rankingPatch.safeParse({ [field]: data.ranking?.[field] });
@@ -70,7 +71,7 @@ export async function getWorkLookupConfig(db: DbClient): Promise<{ config: WorkL
 }
 export async function saveWorkLookupConfig(db: DbClient, patch: unknown): Promise<{ config: WorkLookupConfig; customized: boolean; updatedAt: string }> {
   const parsed = workLookupConfigPatchSchema.parse(patch); const current = (await getWorkLookupConfig(db)).config;
-  const merged = { ...current, ...parsed, providers: { ...current.providers }, categoryOrder: { ...current.categoryOrder, ...parsed.categoryOrder }, ranking: { ...current.ranking, ...parsed.ranking } };
+  const merged = { ...current, ...parsed, providers: { ...current.providers }, categoryProviders: { ...current.categoryProviders, ...parsed.categoryProviders }, ranking: { ...current.ranking, ...parsed.ranking } };
   for (const provider of Object.keys(current.providers) as Array<keyof WorkLookupConfig["providers"]>) Object.assign(merged.providers[provider], parsed.providers?.[provider]);
   const config = mergeWorkLookupConfig(merged); const updatedAt = new Date().toISOString();
   await db.insert(siteSettings).values({ key: WORK_LOOKUP_CONFIG_KEY, valueJson: JSON.stringify(config), updatedAt })
@@ -81,3 +82,41 @@ export async function resetWorkLookupConfig(db: DbClient): Promise<{ config: Wor
   await db.delete(siteSettings).where(eq(siteSettings.key, WORK_LOOKUP_CONFIG_KEY));
   return { config: mergeWorkLookupConfig(null), customized: false, updatedAt: null };
 }
+
+export const STREAM_QUICK_TAGS_SETTING_KEY = "stream_quick_tags";
+export const CLIP_FILTER_CONFIG_SETTING_KEY = "clip_filter_config";
+export const streamQuickTagsSchema = z.array(z.string().trim().min(1).max(100)).max(100)
+  .refine(tags => new Set(tags).size === tags.length, "不能重复");
+const optionalThreshold = z.number().int().nonnegative().nullable().optional();
+export const clipFilterConfigSchema = z.object({
+  minDurationSec: optionalThreshold, maxDurationSec: optionalThreshold, minViews: optionalThreshold,
+  maxPerWork: optionalThreshold, maxPerStream: optionalThreshold,
+  excludeKeywords: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+}).strict().refine(value => value.minDurationSec == null || value.maxDurationSec == null || value.minDurationSec <= value.maxDurationSec,
+  { message: "最小时长不能大于最大时长", path: ["minDurationSec"] });
+export const DEFAULT_CLIP_FILTER_CONFIG: ClipFilterConfig = {};
+
+async function getSetting<T>(db: DbClient, key: string, schema: z.ZodType<T>, fallback: T): Promise<{ config: T; customized: boolean; updatedAt: string | null }> {
+  const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, key));
+  if (!row) return { config: structuredClone(fallback), customized: false, updatedAt: null };
+  let raw: unknown; try { raw = JSON.parse(row.valueJson); } catch { raw = null; }
+  const parsed = schema.safeParse(raw);
+  return { config: parsed.success ? parsed.data : structuredClone(fallback), customized: true, updatedAt: row.updatedAt };
+}
+async function saveSetting<T>(db: DbClient, key: string, schema: z.ZodType<T>, raw: unknown): Promise<{ config: T; customized: boolean; updatedAt: string }> {
+  const config = schema.parse(raw);
+  const updatedAt = new Date().toISOString();
+  await db.insert(siteSettings).values({ key, valueJson: JSON.stringify(config), updatedAt })
+    .onConflictDoUpdate({ target: siteSettings.key, set: { valueJson: JSON.stringify(config), updatedAt } });
+  return { config, customized: true, updatedAt };
+}
+async function resetSetting<T>(db: DbClient, key: string, fallback: T): Promise<{ config: T; customized: boolean; updatedAt: null }> {
+  await db.delete(siteSettings).where(eq(siteSettings.key, key));
+  return { config: structuredClone(fallback), customized: false, updatedAt: null };
+}
+export const getStreamQuickTags = (db: DbClient) => getSetting(db, STREAM_QUICK_TAGS_SETTING_KEY, streamQuickTagsSchema, [...siteConfig.defaultStreamQuickTags]);
+export const saveStreamQuickTags = (db: DbClient, value: unknown) => saveSetting(db, STREAM_QUICK_TAGS_SETTING_KEY, streamQuickTagsSchema, value);
+export const resetStreamQuickTags = (db: DbClient) => resetSetting(db, STREAM_QUICK_TAGS_SETTING_KEY, [...siteConfig.defaultStreamQuickTags]);
+export const getClipFilterConfig = (db: DbClient) => getSetting(db, CLIP_FILTER_CONFIG_SETTING_KEY, clipFilterConfigSchema, DEFAULT_CLIP_FILTER_CONFIG);
+export const saveClipFilterConfig = (db: DbClient, value: unknown) => saveSetting(db, CLIP_FILTER_CONFIG_SETTING_KEY, clipFilterConfigSchema, value);
+export const resetClipFilterConfig = (db: DbClient) => resetSetting(db, CLIP_FILTER_CONFIG_SETTING_KEY, DEFAULT_CLIP_FILTER_CONFIG);

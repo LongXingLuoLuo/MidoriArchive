@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { siteConfig } from "@/config/site.config";
-import type {
-  WorkCategory,
-  WorkDto,
-  WorkProgressStatus,
-} from "@/shared/types";
+import type { WorkCategory, WorkDto, WorkStatus } from "@/shared/types";
 import {
   batchCreateWorks,
   createWork,
@@ -23,8 +19,8 @@ import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
   WORK_CATEGORIES,
-  WORK_PROGRESS_BADGE,
-  WORK_PROGRESS_STATUSES,
+  WORK_STATUSES,
+  WORK_STATUS_BADGE,
   computeEpisodePercent,
   extractErrorMessage,
   getWorkCategoryLabel,
@@ -35,7 +31,8 @@ interface ManualEditFormState {
   title: string;
   category: WorkCategory;
   aliasesText: string;
-  progressStatus: WorkProgressStatus;
+  status: WorkStatus;
+  currentEpisode: string;
   totalEpisodes: string;
   coverUrl: string;
   posterUrl: string;
@@ -46,7 +43,9 @@ function workToManualEditForm(work: WorkDto): ManualEditFormState {
     title: work.title,
     category: work.category,
     aliasesText: work.aliases.join("，"),
-    progressStatus: work.progressStatus,
+    status: work.status,
+    currentEpisode:
+      work.currentEpisode !== null ? String(work.currentEpisode) : "",
     totalEpisodes:
       work.totalEpisodes !== null ? String(work.totalEpisodes) : "",
     coverUrl: work.coverUrl ?? "",
@@ -56,9 +55,8 @@ function workToManualEditForm(work: WorkDto): ManualEditFormState {
 
 export function WorksManager() {
   const [categoryFilter, setCategoryFilter] = useState<WorkCategory | "">("");
-  const [progressFilter, setProgressFilter] = useState<WorkProgressStatus | "">(
-    "",
-  );
+  const [statusFilter, setStatusFilter] = useState<WorkStatus | "">("");
+  const [onlyActiveVideo, setOnlyActiveVideo] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
 
@@ -67,19 +65,25 @@ export function WorksManager() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // 卡片内联集数草稿值
+  const [episodeDrafts, setEpisodeDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  const [episodeBusyId, setEpisodeBusyId] = useState<string | null>(null);
+
   // 「+ 新建作品」逛目录批量勾选弹窗
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creatingWorks, setCreatingWorks] = useState(false);
   const [createModalError, setCreateModalError] = useState<string | null>(null);
 
-  // 托管非游戏作品：「改分类」轻量弹窗
+  // 外部托管作品：「改分类」轻量弹窗
   const [reclassifyingWork, setReclassifyingWork] = useState<WorkDto | null>(
     null,
   );
   const [reclassifyCategory, setReclassifyCategory] =
     useState<WorkCategory>("anime");
   const [reclassifyStatus, setReclassifyStatus] =
-    useState<WorkProgressStatus>("in_progress");
+    useState<WorkStatus>("in_progress");
   const [savingReclassify, setSavingReclassify] = useState(false);
   const [reclassifyError, setReclassifyError] = useState<string | null>(null);
 
@@ -107,16 +111,25 @@ export function WorksManager() {
     try {
       const items = await listWorks({
         category: categoryFilter,
-        progressStatus: progressFilter,
+        status: statusFilter,
         q: appliedQuery,
+        hasActiveVideo: onlyActiveVideo,
       });
       setWorks(items);
+      setEpisodeDrafts(
+        Object.fromEntries(
+          items.map((item) => [
+            item.id,
+            item.currentEpisode !== null ? String(item.currentEpisode) : "",
+          ]),
+        ),
+      );
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [categoryFilter, progressFilter, appliedQuery]);
+  }, [categoryFilter, statusFilter, appliedQuery, onlyActiveVideo]);
 
   useEffect(() => {
     void loadWorks();
@@ -129,7 +142,8 @@ export function WorksManager() {
 
   const handleResetFilters = () => {
     setCategoryFilter("");
-    setProgressFilter("");
+    setStatusFilter("");
+    setOnlyActiveVideo(false);
     setSearchInput("");
     setAppliedQuery("");
   };
@@ -137,41 +151,101 @@ export function WorksManager() {
   // ==================== 卡片内直接切换进度状态 ====================
   const handleInlineStatusChange = async (
     work: WorkDto,
-    nextStatus: WorkProgressStatus,
+    nextStatus: WorkStatus,
   ) => {
-    if (work.progressStatus === nextStatus) return;
-    const prevStatus = work.progressStatus;
+    if (work.status === nextStatus) return;
+    const prevStatus = work.status;
     setStatusBusyId(work.id);
     setError(null);
     setNotice(null);
-    // 乐观更新
     setWorks((prev) =>
       prev.map((item) =>
-        item.id === work.id ? { ...item, progressStatus: nextStatus } : item,
+        item.id === work.id ? { ...item, status: nextStatus } : item,
       ),
     );
     try {
-      const updated = await updateWork(work.id, { progressStatus: nextStatus });
+      const updated = await updateWork(work.id, { status: nextStatus });
       setWorks((prev) =>
         prev.map((item) => (item.id === work.id ? updated : item)),
       );
       setNotice(
         `已将《${work.title}》状态更新为「${siteConfig.workStatuses[nextStatus].label}」。`,
       );
-      if (progressFilter && progressFilter !== nextStatus) {
+      if (statusFilter && statusFilter !== nextStatus) {
         await loadWorks();
       }
     } catch (err) {
-      // 回滚
       setWorks((prev) =>
         prev.map((item) =>
-          item.id === work.id ? { ...item, progressStatus: prevStatus } : item,
+          item.id === work.id ? { ...item, status: prevStatus } : item,
         ),
       );
       setError(extractErrorMessage(err));
     } finally {
       setStatusBusyId(null);
     }
+  };
+
+  // ==================== 卡片内直接微调当前集数 ====================
+  const commitCurrentEpisode = async (
+    work: WorkDto,
+    nextValue: number | null,
+  ) => {
+    if (work.currentEpisode === nextValue) return;
+    setEpisodeBusyId(work.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateWork(work.id, { currentEpisode: nextValue });
+      setWorks((prev) =>
+        prev.map((item) => (item.id === work.id ? updated : item)),
+      );
+      setEpisodeDrafts((prev) => ({
+        ...prev,
+        [work.id]:
+          updated.currentEpisode !== null ? String(updated.currentEpisode) : "",
+      }));
+      setNotice(
+        nextValue === null
+          ? `已清空《${work.title}》的当前已看集数。`
+          : `已将《${work.title}》当前进度更新为已看 ${nextValue} 集。`,
+      );
+    } catch (err) {
+      setEpisodeDrafts((prev) => ({
+        ...prev,
+        [work.id]:
+          work.currentEpisode !== null ? String(work.currentEpisode) : "",
+      }));
+      setError(extractErrorMessage(err));
+    } finally {
+      setEpisodeBusyId(null);
+    }
+  };
+
+  const handleSaveInlineEpisode = async (work: WorkDto) => {
+    const raw = (episodeDrafts[work.id] ?? "").trim();
+    if (!raw) {
+      await commitCurrentEpisode(work, null);
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      setError("当前已看集数需为大于等于 0 的整数，或留空");
+      setEpisodeDrafts((prev) => ({
+        ...prev,
+        [work.id]:
+          work.currentEpisode !== null ? String(work.currentEpisode) : "",
+      }));
+      return;
+    }
+    await commitCurrentEpisode(work, parsed);
+  };
+
+  const handleStepEpisode = async (work: WorkDto, delta: number) => {
+    const base = work.currentEpisode ?? 0;
+    const next = Math.max(0, base + delta);
+    setEpisodeDrafts((prev) => ({ ...prev, [work.id]: String(next) }));
+    await commitCurrentEpisode(work, next);
   };
 
   // ==================== 逛目录批量入库 / 手动兜底创建 ====================
@@ -205,7 +279,9 @@ export function WorksManager() {
       if (res.existing.length > 0) {
         parts.push(`跳过 ${res.existing.length} 部已在库作品`);
       }
-      setNotice(parts.length > 0 ? `批量入库完成：${parts.join("，")}。` : "已同步作品库。");
+      setNotice(
+        parts.length > 0 ? `批量入库完成：${parts.join("，")}。` : "已同步作品库。",
+      );
       setCreateModalOpen(false);
       await loadWorks();
     } catch (err) {
@@ -231,11 +307,11 @@ export function WorksManager() {
     }
   };
 
-  // ==================== 托管非游戏作品：轻量「改分类」 ====================
+  // ==================== 托管作品：轻量「改分类」 ====================
   const openReclassifyModal = (work: WorkDto) => {
     setReclassifyingWork(work);
     setReclassifyCategory(work.category);
-    setReclassifyStatus(work.progressStatus);
+    setReclassifyStatus(work.status);
     setReclassifyError(null);
   };
 
@@ -254,7 +330,7 @@ export function WorksManager() {
     try {
       const updated = await updateWork(reclassifyingWork.id, {
         category: reclassifyCategory,
-        progressStatus: reclassifyStatus,
+        status: reclassifyStatus,
       });
       setNotice(
         `已更新《${updated.title}》分类为「${getWorkCategoryLabel(updated.category)}」。`,
@@ -289,6 +365,17 @@ export function WorksManager() {
     if (!trimmedTitle) {
       setManualEditError("请填写作品名称");
       return;
+    }
+
+    let currentEpisodeNum: number | null = null;
+    const trimmedCur = manualEditForm.currentEpisode.trim();
+    if (trimmedCur) {
+      const parsed = Number(trimmedCur);
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        setManualEditError("已看集数需为大于等于 0 的整数，或留空");
+        return;
+      }
+      currentEpisodeNum = parsed;
     }
 
     let totalEpisodesNum: number | null = null;
@@ -330,7 +417,8 @@ export function WorksManager() {
         title: trimmedTitle,
         category: manualEditForm.category,
         aliases: parseAliasesInput(manualEditForm.aliasesText),
-        progressStatus: manualEditForm.progressStatus,
+        status: manualEditForm.status,
+        currentEpisode: currentEpisodeNum,
         totalEpisodes: totalEpisodesNum,
         coverUrl: trimmedCover || null,
         posterUrl: trimmedPoster || null,
@@ -353,18 +441,10 @@ export function WorksManager() {
     try {
       await deleteWork(work.id);
       setConfirmDeleteId(null);
-      if (editingManualWork?.id === work.id) {
-        closeManualEditModal();
-      }
-      if (reclassifyingWork?.id === work.id) {
-        closeReclassifyModal();
-      }
-      if (artworkWork?.id === work.id) {
-        setArtworkWork(null);
-      }
-      if (rebindWork?.id === work.id) {
-        setRebindWork(null);
-      }
+      if (editingManualWork?.id === work.id) closeManualEditModal();
+      if (reclassifyingWork?.id === work.id) closeReclassifyModal();
+      if (artworkWork?.id === work.id) setArtworkWork(null);
+      if (rebindWork?.id === work.id) setRebindWork(null);
       setNotice(`已删除作品档案「${work.title}」。`);
       setWorks((prev) => prev.filter((item) => item.id !== work.id));
     } catch (err) {
@@ -373,6 +453,14 @@ export function WorksManager() {
       setDeletingId(null);
     }
   };
+
+  const hasFilters = Boolean(
+    categoryFilter ||
+      statusFilter ||
+      onlyActiveVideo ||
+      appliedQuery ||
+      searchInput,
+  );
 
   return (
     <div className="space-y-6">
@@ -417,26 +505,36 @@ export function WorksManager() {
               })}
             </div>
 
-            <div className="w-40">
-              <label htmlFor="work-progress-filter" className="sr-only">
+            <div className="w-36">
+              <label htmlFor="work-status-filter" className="sr-only">
                 按进度状态筛选
               </label>
               <select
-                id="work-progress-filter"
-                value={progressFilter}
+                id="work-status-filter"
+                value={statusFilter}
                 onChange={(e) =>
-                  setProgressFilter(e.target.value as WorkProgressStatus | "")
+                  setStatusFilter(e.target.value as WorkStatus | "")
                 }
                 className="ui-select py-1.5 text-xs"
               >
-                <option value="">全部进度状态</option>
-                {WORK_PROGRESS_STATUSES.map((st) => (
+                <option value="">全部状态</option>
+                {WORK_STATUSES.map((st) => (
                   <option key={st} value={st}>
                     {siteConfig.workStatuses[st].label}
                   </option>
                 ))}
               </select>
             </div>
+
+            <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary cursor-pointer select-none px-1">
+              <input
+                type="checkbox"
+                checked={onlyActiveVideo}
+                onChange={(e) => setOnlyActiveVideo(e.target.checked)}
+                className="ui-checkbox"
+              />
+              <span>仅看有可用录播</span>
+            </label>
           </div>
 
           <button
@@ -469,7 +567,7 @@ export function WorksManager() {
             <button type="submit" className="ui-btn-secondary">
               搜索
             </button>
-            {(categoryFilter || progressFilter || appliedQuery || searchInput) && (
+            {hasFilters && (
               <button
                 type="button"
                 onClick={handleResetFilters}
@@ -520,7 +618,7 @@ export function WorksManager() {
           <span>
             {loading ? "正在加载作品档案..." : `共 ${works.length} 部作品档案`}
           </span>
-          <span>卡片内可直接切换状态；外部托管作品元数据自动维护，免手动编辑</span>
+          <span>卡片内可直接切换追更状态与微调已看集数，支持多源换图与换源</span>
         </div>
 
         {loading ? (
@@ -533,12 +631,12 @@ export function WorksManager() {
               暂无符合条件的作品档案
             </p>
             <p className="text-xs sm:text-sm text-ink-muted">
-              {categoryFilter || progressFilter || appliedQuery
+              {hasFilters
                 ? "你可以清空当前筛选条件，或新建作品。"
-                : "点击上方「+ 新建作品」，直接逛 Bangumi / Steam / TMDB 目录批量勾选入库。"}
+                : "点击上方「+ 新建作品」，直接检索 Bangumi / TMDB / Steam 目录批量勾选入库。"}
             </p>
             <div className="pt-1 flex justify-center gap-2.5">
-              {(categoryFilter || progressFilter || appliedQuery) && (
+              {hasFilters && (
                 <button
                   type="button"
                   onClick={handleResetFilters}
@@ -562,11 +660,22 @@ export function WorksManager() {
               const isDeleting = deletingId === work.id;
               const isConfirming = confirmDeleteId === work.id;
               const isStatusBusy = statusBusyId === work.id;
+              const isEpisodeBusy = episodeBusyId === work.id;
               const isManaged = work.externalRef !== null;
               const percent = computeEpisodePercent(
-                work.latestEpisode,
+                work.currentEpisode,
                 work.totalEpisodes,
               );
+              const draftEp =
+                episodeDrafts[work.id] ??
+                (work.currentEpisode !== null
+                  ? String(work.currentEpisode)
+                  : "");
+              const epChanged =
+                draftEp.trim() !==
+                (work.currentEpisode !== null
+                  ? String(work.currentEpisode)
+                  : "");
 
               return (
                 <article
@@ -590,22 +699,34 @@ export function WorksManager() {
                     </div>
                     <div className="absolute top-2.5 right-2.5 flex flex-wrap items-center gap-1.5 z-20">
                       <span
-                        className={`${WORK_PROGRESS_BADGE[work.progressStatus]} ui-poster-overlay`}
+                        className={`${WORK_STATUS_BADGE[work.status]} ui-poster-overlay`}
                       >
-                        {siteConfig.workStatuses[work.progressStatus].label}
+                        {siteConfig.workStatuses[work.status].label}
                       </span>
                     </div>
                   </div>
 
-                  {/* 中间区：标题、别称与自动聚合进度 */}
-                  <div className="p-4 flex-1 flex flex-col gap-2.5 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-base font-semibold text-ink break-words line-clamp-2 leading-snug min-w-0">
+                  {/* 中间区：标题、场次统计、进度条与内联集数微调 */}
+                  <div className="p-4 flex-1 flex flex-col gap-3 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <h3 className="text-base font-semibold text-ink break-words line-clamp-2 leading-snug">
                         {work.title}
                       </h3>
-                      <span className="ui-badge font-mono shrink-0">
-                        关联 {work.streamCount} 场
-                      </span>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="ui-badge font-mono">
+                          关联 {work.streamCount} 场
+                        </span>
+                        <span
+                          className={
+                            work.activeVideoStreamCount > 0
+                              ? "ui-badge ui-badge-ok font-mono"
+                              : "ui-badge font-mono"
+                          }
+                        >
+                          可用录播 {work.activeVideoStreamCount} 场
+                        </span>
+                      </div>
                     </div>
 
                     {work.aliases.length > 0 && (
@@ -626,62 +747,110 @@ export function WorksManager() {
                       </div>
                     )}
 
-                    {/* 自动聚合进度条与最新进度 */}
-                    {(percent !== null ||
-                      work.latestEpisode !== null ||
-                      work.totalEpisodes !== null ||
-                      work.latestProgressNote) && (
-                      <div className="space-y-1.5 pt-1 mt-auto">
+                    {/* 集数进度条 + 内联当前集数微调 */}
+                    <div className="mt-auto pt-2 border-t border-line space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-medium text-ink">
+                          {work.currentEpisode !== null &&
+                          work.totalEpisodes !== null
+                            ? `已看 ${work.currentEpisode} / ${work.totalEpisodes} 集`
+                            : work.currentEpisode !== null
+                              ? `已看 ${work.currentEpisode} 集`
+                              : work.totalEpisodes !== null
+                                ? `已看 0 / ${work.totalEpisodes} 集`
+                                : "未记录集数"}
+                        </span>
                         {percent !== null && (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-mono font-medium text-ink">
-                                {work.latestEpisode} / {work.totalEpisodes} 集
-                              </span>
-                              <span className="font-mono text-ink-muted">
-                                {percent}%
-                              </span>
-                            </div>
-                            <div
-                              className="ui-progress-track"
-                              role="progressbar"
-                              aria-valuenow={percent}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                            >
-                              <div
-                                className="ui-progress-bar"
-                                style={{ width: `${percent}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {percent === null && work.latestEpisode !== null && (
-                          <p className="text-xs font-mono text-accent font-medium">
-                            最新进度：第 {work.latestEpisode} 集
-                          </p>
-                        )}
-
-                        {percent === null &&
-                          work.latestEpisode === null &&
-                          work.totalEpisodes !== null && (
-                            <p className="text-xs font-mono text-ink-muted">
-                              共 {work.totalEpisodes} 集
-                            </p>
-                          )}
-
-                        {work.latestProgressNote && (
-                          <p className="text-xs text-accent font-medium leading-relaxed line-clamp-1">
-                            最新记录：{work.latestProgressNote}
-                          </p>
+                          <span className="font-mono text-ink-muted">
+                            {percent}%
+                          </span>
                         )}
                       </div>
-                    )}
+
+                      {percent !== null && (
+                        <div
+                          className="ui-progress-track"
+                          role="progressbar"
+                          aria-valuenow={percent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <div
+                            className="ui-progress-bar"
+                            style={{ width: `${percent}%` }}
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-1.5">
+                        <label
+                          htmlFor={`work-ep-inline-${work.id}`}
+                          className="text-xs text-ink-muted shrink-0"
+                        >
+                          已看集数
+                        </label>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={
+                              isEpisodeBusy ||
+                              isDeleting ||
+                              (work.currentEpisode ?? 0) <= 0
+                            }
+                            onClick={() => void handleStepEpisode(work, -1)}
+                            aria-label={`减少《${work.title}》已看集数`}
+                            className="ui-btn-secondary ui-btn-sm px-2"
+                          >
+                            -
+                          </button>
+                          <input
+                            id={`work-ep-inline-${work.id}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            placeholder="—"
+                            value={draftEp}
+                            disabled={isEpisodeBusy || isDeleting}
+                            onChange={(e) =>
+                              setEpisodeDrafts((prev) => ({
+                                ...prev,
+                                [work.id]: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleSaveInlineEpisode(work);
+                              }
+                            }}
+                            className="ui-input py-1 px-2 w-16 text-center text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={isEpisodeBusy || isDeleting}
+                            onClick={() => void handleStepEpisode(work, 1)}
+                            aria-label={`增加《${work.title}》已看集数`}
+                            className="ui-btn-secondary ui-btn-sm px-2"
+                          >
+                            +
+                          </button>
+                          {epChanged && (
+                            <button
+                              type="button"
+                              disabled={isEpisodeBusy || isDeleting}
+                              onClick={() => void handleSaveInlineEpisode(work)}
+                              className="ui-btn-primary ui-btn-sm"
+                            >
+                              {isEpisodeBusy ? "..." : "存"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* 底部栏：卡片内直接切状态 + 托管差异化操作 */}
-                  <div className="px-4 py-3 border-t border-line flex flex-wrap items-center justify-between gap-2">
+                  {/* 底部栏：卡片内直接切状态 + 换源/换图/改分类/删除 */}
+                  <div className="px-4 py-3 border-t border-line flex flex-wrap items-center justify-between gap-2 bg-surface-muted/40">
                     <div className="inline-flex items-center gap-1.5">
                       <label
                         htmlFor={`work-status-inline-${work.id}`}
@@ -691,18 +860,18 @@ export function WorksManager() {
                       </label>
                       <select
                         id={`work-status-inline-${work.id}`}
-                        aria-label={`切换《${work.title}》进度状态`}
-                        value={work.progressStatus}
+                        aria-label={`切换《${work.title}》追更状态`}
+                        value={work.status}
                         disabled={isStatusBusy || isDeleting}
                         onChange={(e) =>
                           void handleInlineStatusChange(
                             work,
-                            e.target.value as WorkProgressStatus,
+                            e.target.value as WorkStatus,
                           )
                         }
                         className="ui-select-compact"
                       >
-                        {WORK_PROGRESS_STATUSES.map((st) => (
+                        {WORK_STATUSES.map((st) => (
                           <option key={st} value={st}>
                             {siteConfig.workStatuses[st].label}
                           </option>
@@ -792,7 +961,7 @@ export function WorksManager() {
         open={createModalOpen}
         onClose={closeCreateModal}
         title="从作品目录批量建档"
-        subtitle="搜索 Bangumi / Steam / TMDB 目录直接勾选多部作品，一键批量加入作品库。"
+        subtitle="搜索 Bangumi / TMDB / Steam 目录直接勾选多部作品，一键批量加入作品库。"
         size="lg"
       >
         <WorkLookupPicker
@@ -805,12 +974,12 @@ export function WorksManager() {
         />
       </AdminModal>
 
-      {/* ==================== 弹窗 2：托管非游戏作品轻量「改分类」 ==================== */}
+      {/* ==================== 弹窗 2：托管作品轻量「改分类」 ==================== */}
       <AdminModal
         open={Boolean(reclassifyingWork)}
         onClose={closeReclassifyModal}
         title="微调作品分类与状态"
-        subtitle="该作品元数据由外部作品库只读托管，仅支持调整分类与进度状态。"
+        subtitle="该作品元数据由外部作品库托管，可快速调整 5 类分类与追更状态。"
         size="sm"
         footer={
           <>
@@ -845,7 +1014,6 @@ export function WorksManager() {
               </div>
             )}
 
-            {/* 只读元数据展示卡（并排展示当前横图与竖图） */}
             <div className="ui-panel p-3.5 space-y-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <WorkPosterThumb
@@ -908,17 +1076,17 @@ export function WorksManager() {
 
               <div>
                 <label htmlFor="reclassify-status" className="ui-label">
-                  进度状态
+                  追更状态
                 </label>
                 <select
                   id="reclassify-status"
                   value={reclassifyStatus}
                   onChange={(e) =>
-                    setReclassifyStatus(e.target.value as WorkProgressStatus)
+                    setReclassifyStatus(e.target.value as WorkStatus)
                   }
                   className="ui-select"
                 >
-                  {WORK_PROGRESS_STATUSES.map((st) => (
+                  {WORK_STATUSES.map((st) => (
                     <option key={st} value={st}>
                       {siteConfig.workStatuses[st].label}
                     </option>
@@ -935,7 +1103,7 @@ export function WorksManager() {
         open={Boolean(editingManualWork && manualEditForm)}
         onClose={closeManualEditModal}
         title="编辑手动录入作品"
-        subtitle="该条目为手动录入的冷门作品，可自由修改基础元数据。"
+        subtitle="该条目为手动录入的冷门作品，可自由修改基础元数据与集数进度。"
         size="md"
         footer={
           <>
@@ -1015,25 +1183,21 @@ export function WorksManager() {
 
               <div className="sm:col-span-3">
                 <label htmlFor="edit-manual-status" className="ui-label">
-                  进度状态
+                  追更状态
                 </label>
                 <select
                   id="edit-manual-status"
-                  value={manualEditForm.progressStatus}
+                  value={manualEditForm.status}
                   onChange={(e) =>
                     setManualEditForm((prev) =>
                       prev
-                        ? {
-                            ...prev,
-                            progressStatus: e.target
-                              .value as WorkProgressStatus,
-                          }
+                        ? { ...prev, status: e.target.value as WorkStatus }
                         : prev,
                     )
                   }
                   className="ui-select"
                 >
-                  {WORK_PROGRESS_STATUSES.map((st) => (
+                  {WORK_STATUSES.map((st) => (
                     <option key={st} value={st}>
                       {siteConfig.workStatuses[st].label}
                     </option>
@@ -1041,7 +1205,28 @@ export function WorksManager() {
                 </select>
               </div>
 
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-3">
+                <label htmlFor="edit-manual-cur" className="ui-label">
+                  已看集数
+                </label>
+                <input
+                  id="edit-manual-cur"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={manualEditForm.currentEpisode}
+                  onChange={(e) =>
+                    setManualEditForm((prev) =>
+                      prev
+                        ? { ...prev, currentEpisode: e.target.value }
+                        : prev,
+                    )
+                  }
+                  className="ui-input font-mono"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
                 <label htmlFor="edit-manual-ep" className="ui-label">
                   总集数（选填）
                 </label>
@@ -1060,7 +1245,7 @@ export function WorksManager() {
                 />
               </div>
 
-              <div className="sm:col-span-8">
+              <div className="sm:col-span-6">
                 <label htmlFor="edit-manual-aliases" className="ui-label">
                   别称 / 原名（逗号分隔）
                 </label>

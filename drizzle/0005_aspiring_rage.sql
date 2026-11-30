@@ -1,1 +1,0 @@
-ALTER TABLE `works` ADD `poster_url` text;

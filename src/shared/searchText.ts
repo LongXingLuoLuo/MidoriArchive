@@ -13,10 +13,10 @@ export function buildWorkSearchText(input: { title: string; aliases: string[] })
 
 export function buildStreamSearchText(input: {
   title: string; workTitles?: string[]; workAliases?: string[];
-  tagNames?: string[]; segmentTitles?: string[]; categoryNames?: string[];
+  quickTags?: string[];
 }): string {
   return normalizeSearchText([input.title, ...(input.workTitles ?? []), ...(input.workAliases ?? []),
-    ...(input.tagNames ?? []), ...(input.segmentTitles ?? []), ...(input.categoryNames ?? [])]);
+    ...(input.quickTags ?? [])]);
 }
 
 export function buildSlugBase(candidates: Array<string | null | undefined>, fallbackPrefix: string): string {

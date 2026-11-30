@@ -1,29 +1,26 @@
 import type {
   AdminUser,
   BilibiliVideoLookupResult,
+  BlocklistEntryDto,
+  BlocklistTargetType,
+  ChapterNotes,
+  ClipFilterConfig,
   ContributorDto,
-  ParsedTimelineSegment,
-  SegmentDto,
-  SegmentType,
-  SourceAvailability,
-  SourceType,
-  StreamCategory,
   StreamDetailDto,
   StreamStatus,
   StreamSummaryDto,
+  StreamVideoDto,
   StreamWorkDto,
-  TagDto,
-  TimelineParseResult,
-  TimelineParseWarning,
-  UploaderDto,
-  UploaderStatus,
-  VideoSourceDto,
-  VideoSourcePage,
+  TrackedUpDto,
+  TrackedUpRole,
+  VideoAvailability,
+  WorkAnchor,
   WorkArtworkLookupResult,
   WorkCategory,
   WorkDto,
   WorkLookupCandidate,
-  WorkProgressStatus,
+  WorkLookupConfig,
+  WorkStatus,
 } from "@/shared/types";
 
 export class AdminApiError extends Error {
@@ -38,12 +35,18 @@ export class AdminApiError extends Error {
   }
 }
 
-export interface AdminStreamListItem extends StreamSummaryDto {
-  sourceCount: number;
-  segmentCount: number;
-  coverUrl: string | null;
-  tags: TagDto[];
-  works: StreamWorkDto[];
+export interface SettingResponse<T> {
+  config: T;
+  customized: boolean;
+  updatedAt: string | null;
+}
+
+export interface BilibiliVideoCheckResult {
+  item: BilibiliVideoLookupResult;
+  blocked: {
+    bvid: boolean;
+    uid: boolean;
+  };
 }
 
 export interface WorkLookupResponse {
@@ -58,62 +61,79 @@ export interface BatchCreateWorksResult {
 }
 
 export interface CreateWorkInput {
-  title: string;
+  slug?: string;
   category: WorkCategory;
+  title: string;
   aliases?: string[];
-  progressStatus?: WorkProgressStatus;
+  status?: WorkStatus;
+  currentEpisode?: number | null;
   totalEpisodes?: number | null;
   externalRef?: string | null;
   coverUrl?: string | null;
   posterUrl?: string | null;
-  slug?: string;
 }
 
 export type UpdateWorkInput = Partial<CreateWorkInput>;
 
-export interface CreateTagInput {
-  name: string;
-}
-
-export type UpdateTagInput = Partial<CreateTagInput>;
-
-export interface StreamWorkLinkInput {
-  workId: string;
-  episodeEnd?: number | null;
-  progressNote?: string | null;
-}
-
 export interface UpsertStreamWorkInput {
   episodeEnd?: number | null;
   progressNote?: string | null;
+  sortOrder?: number;
+  syncCurrentEpisode?: boolean;
 }
 
-export interface UpsertStreamWorkResult {
-  item: StreamWorkDto;
-  suggestComplete: boolean;
+export interface StreamWorkLinkInput extends UpsertStreamWorkInput {
+  workId: string;
 }
 
 export interface CreateStreamInput {
-  streamDate: string;
+  title?: string;
+  streamDate?: string;
   startTime?: string | null;
-  title: string;
+  durationSec?: number | null;
+  quickTags?: string[];
   status?: StreamStatus;
-  categories?: StreamCategory[];
-  tagIds?: string[];
+  externalLiveId?: string | null;
   works?: StreamWorkLinkInput[];
+  bvid?: string;
 }
 
-export type UpdateStreamInput = Partial<CreateStreamInput>;
+export interface UpdateStreamInput {
+  title?: string;
+  streamDate?: string;
+  startTime?: string | null;
+  durationSec?: number | null;
+  quickTags?: string[];
+  status?: StreamStatus;
+  externalLiveId?: string | null;
+}
 
-export interface CreateUploaderInput {
+export interface CreateStreamVideoInput {
+  bvid: string;
+  workAnchors?: Record<string, WorkAnchor>;
+  chapterNotes?: ChapterNotes | null;
+}
+
+export interface UpdateStreamVideoInput {
+  availability?: VideoAvailability;
+  workAnchors?: Record<string, WorkAnchor>;
+  chapterNotes?: ChapterNotes | null;
+}
+
+export interface CreateTrackedUpInput {
   uid: string;
+  role: TrackedUpRole;
   name?: string;
-  defaultSourceType?: SourceType;
-  isTracked?: boolean;
-  status?: UploaderStatus;
+  isActive?: boolean;
+  showInThanks?: boolean;
 }
 
-export type UpdateUploaderInput = Partial<CreateUploaderInput>;
+export interface UpdateTrackedUpInput {
+  role?: TrackedUpRole;
+  name?: string;
+  isActive?: boolean;
+  showInThanks?: boolean;
+}
 
 export interface CreateContributorInput {
   uid?: string | null;
@@ -125,50 +145,35 @@ export interface CreateContributorInput {
 
 export type UpdateContributorInput = Partial<CreateContributorInput>;
 
-export interface CreateVideoSourceInput {
-  bvid: string;
-  title: string;
-  uploaderName: string;
-  uploaderUid?: string | null;
-  uploaderId?: string | null;
-  coverUrl?: string | null;
-  sourceType: SourceType;
-  availability?: SourceAvailability;
-  pages?: VideoSourcePage[];
+export interface AddBlocklistInput {
+  targetType: BlocklistTargetType;
+  targetValue: string;
+  reason?: string | null;
 }
 
-export type UpdateVideoSourceInput = Partial<CreateVideoSourceInput>;
-
-export interface CreateSegmentInput {
-  sourceId: string;
-  workId?: string | null;
-  segmentType?: SegmentType | null;
-  title: string;
-  pageNum?: number;
-  startSec: number;
-  endSec?: number | null;
+export interface BlocklistCleanupStats {
+  trackedUpsDisabled: number;
+  contributorsRemoved: number;
+  videosRemoved: number;
+  clipsRemoved: number;
+  chapterNotesCleared: number;
 }
 
-export type UpdateSegmentInput = Partial<CreateSegmentInput>;
-
-export interface ParseTimelineInput {
-  rawText: string;
-  defaultPageNum?: number;
-  defaultSegmentType?: SegmentType | null;
+export interface AddBlocklistResult {
+  item: BlocklistEntryDto;
+  cleaned: BlocklistCleanupStats;
 }
 
-export interface ImportSegmentsInput {
-  rawText: string;
-  sourceId: string;
-  defaultPageNum?: number;
-  defaultSegmentType?: SegmentType | null;
-  mode: "append" | "replace";
-}
-
-export interface ImportSegmentsResult {
-  importedCount: number;
-  items: SegmentDto[];
-  warnings: TimelineParseWarning[];
+export interface WorkLookupConfigPatch {
+  providers?: Partial<
+    Record<
+      keyof WorkLookupConfig["providers"],
+      Partial<WorkLookupConfig["providers"][keyof WorkLookupConfig["providers"]]>
+    >
+  >;
+  categoryProviders?: Partial<WorkLookupConfig["categoryProviders"]>;
+  enrichTmdbTvEpisodes?: boolean;
+  ranking?: Partial<WorkLookupConfig["ranking"]>;
 }
 
 interface ApiErrorPayload {
@@ -261,305 +266,206 @@ export async function getAdminMe(signal?: AbortSignal): Promise<AdminUser> {
 }
 
 // ============================================================================
-// Uploaders & Bilibili Lookup
+// Settings
 // ============================================================================
 
-export async function listUploaders(params?: {
-  status?: UploaderStatus | "";
-  q?: string;
-}): Promise<UploaderDto[]> {
-  const query = buildQuery({
-    status: params?.status,
-    q: params?.q,
+export async function getWorkLookupSettings(): Promise<
+  SettingResponse<WorkLookupConfig>
+> {
+  const data = await requestJson<
+    { ok: true } & SettingResponse<WorkLookupConfig>
+  >("/api/admin/settings/work-lookup", { method: "GET" });
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
+}
+
+export async function saveWorkLookupSettings(
+  patch: WorkLookupConfigPatch,
+): Promise<SettingResponse<WorkLookupConfig>> {
+  const data = await requestJson<
+    { ok: true } & SettingResponse<WorkLookupConfig>
+  >("/api/admin/settings/work-lookup", {
+    method: "PUT",
+    body: JSON.stringify(patch),
   });
-  const data = await requestJson<{ ok: true; items: UploaderDto[] }>(
-    `/api/admin/uploaders${query}`,
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
+}
+
+export async function resetWorkLookupSettings(): Promise<
+  SettingResponse<WorkLookupConfig>
+> {
+  const data = await requestJson<
+    { ok: true } & SettingResponse<WorkLookupConfig>
+  >("/api/admin/settings/work-lookup", { method: "DELETE" });
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
+}
+
+export async function getStreamQuickTags(): Promise<SettingResponse<string[]>> {
+  const data = await requestJson<{ ok: true } & SettingResponse<string[]>>(
+    "/api/admin/settings/stream-quick-tags",
     { method: "GET" },
   );
-  return data.items;
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
 }
 
-export async function createUploader(
-  input: CreateUploaderInput,
-): Promise<UploaderDto> {
-  const data = await requestJson<{ ok: true; item: UploaderDto }>(
-    "/api/admin/uploaders",
+export async function saveStreamQuickTags(
+  tags: string[],
+): Promise<SettingResponse<string[]>> {
+  const data = await requestJson<{ ok: true } & SettingResponse<string[]>>(
+    "/api/admin/settings/stream-quick-tags",
     {
-      method: "POST",
-      body: JSON.stringify(input),
+      method: "PUT",
+      body: JSON.stringify(tags),
     },
   );
-  return data.item;
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
 }
 
-export async function updateUploader(
-  id: string,
-  input: UpdateUploaderInput,
-): Promise<UploaderDto> {
-  const data = await requestJson<{ ok: true; item: UploaderDto }>(
-    `/api/admin/uploaders/${encodeURIComponent(id)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function deleteUploader(id: string): Promise<string> {
-  const data = await requestJson<{ ok: true; id: string }>(
-    `/api/admin/uploaders/${encodeURIComponent(id)}`,
+export async function resetStreamQuickTags(): Promise<
+  SettingResponse<string[]>
+> {
+  const data = await requestJson<{ ok: true } & SettingResponse<string[]>>(
+    "/api/admin/settings/stream-quick-tags",
     { method: "DELETE" },
   );
-  return data.id;
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
 }
 
-export async function syncUploader(id: string): Promise<UploaderDto> {
-  const data = await requestJson<{ ok: true; item: UploaderDto }>(
-    `/api/admin/uploaders/${encodeURIComponent(id)}/sync`,
-    { method: "POST" },
-  );
-  return data.item;
+export async function getClipFilterSettings(): Promise<
+  SettingResponse<ClipFilterConfig>
+> {
+  const data = await requestJson<
+    { ok: true } & SettingResponse<ClipFilterConfig>
+  >("/api/admin/settings/clip-filter", { method: "GET" });
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
+}
+
+export async function saveClipFilterSettings(
+  config: ClipFilterConfig,
+): Promise<SettingResponse<ClipFilterConfig>> {
+  const data = await requestJson<
+    { ok: true } & SettingResponse<ClipFilterConfig>
+  >("/api/admin/settings/clip-filter", {
+    method: "PUT",
+    body: JSON.stringify(config),
+  });
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
+}
+
+export async function resetClipFilterSettings(): Promise<
+  SettingResponse<ClipFilterConfig>
+> {
+  const data = await requestJson<
+    { ok: true } & SettingResponse<ClipFilterConfig>
+  >("/api/admin/settings/clip-filter", { method: "DELETE" });
+  return {
+    config: data.config,
+    customized: data.customized,
+    updatedAt: data.updatedAt,
+  };
 }
 
 // ============================================================================
-// Contributors (感谢名单)
+// Bilibili Lookup
 // ============================================================================
-
-export async function listContributors(q?: string): Promise<ContributorDto[]> {
-  const query = buildQuery({ q });
-  const data = await requestJson<{ ok: true; items: ContributorDto[] }>(
-    `/api/admin/contributors${query}`,
-    { method: "GET" },
-  );
-  return data.items;
-}
-
-export async function createContributor(
-  input: CreateContributorInput,
-): Promise<ContributorDto> {
-  const data = await requestJson<{ ok: true; item: ContributorDto }>(
-    "/api/admin/contributors",
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function updateContributor(
-  id: string,
-  input: UpdateContributorInput,
-): Promise<ContributorDto> {
-  const data = await requestJson<{ ok: true; item: ContributorDto }>(
-    `/api/admin/contributors/${encodeURIComponent(id)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function syncContributor(id: string): Promise<ContributorDto> {
-  const data = await requestJson<{ ok: true; item: ContributorDto }>(
-    `/api/admin/contributors/${encodeURIComponent(id)}/sync`,
-    { method: "POST" },
-  );
-  return data.item;
-}
-
-export async function deleteContributor(id: string): Promise<string> {
-  const data = await requestJson<{ ok: true; id: string }>(
-    `/api/admin/contributors/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
-  return data.id;
-}
 
 export async function lookupBilibiliVideo(
   bvid: string,
-): Promise<BilibiliVideoLookupResult> {
+): Promise<BilibiliVideoCheckResult> {
   const query = buildQuery({ bvid });
-  const data = await requestJson<{ ok: true; item: BilibiliVideoLookupResult }>(
-    `/api/admin/bilibili/video${query}`,
-    { method: "GET" },
-  );
-  return data.item;
-}
-
-// ============================================================================
-// Works & External Lookup
-// ============================================================================
-
-export async function lookupExternalWorks(params: {
-  q: string;
-  category?: WorkCategory | "all" | "";
-}): Promise<WorkLookupResponse> {
-  const query = buildQuery({
-    q: params.q,
-    category: params.category || "all",
-  });
   const data = await requestJson<{
     ok: true;
-    items: WorkLookupCandidate[];
-    tmdbConfigured: boolean;
-    warnings: string[];
-  }>(`/api/admin/works/lookup${query}`, { method: "GET" });
+    item: BilibiliVideoLookupResult;
+    blocked: { bvid: boolean; uid: boolean };
+  }>(`/api/admin/bilibili/video${query}`, { method: "GET" });
   return {
-    items: data.items,
-    tmdbConfigured: data.tmdbConfigured,
-    warnings: data.warnings,
+    item: data.item,
+    blocked: data.blocked,
   };
 }
 
-export async function batchCreateWorks(
-  items: CreateWorkInput[],
-): Promise<BatchCreateWorksResult> {
-  const data = await requestJson<{
-    ok: true;
-    created: WorkDto[];
-    existing: WorkDto[];
-  }>("/api/admin/works/batch", {
-    method: "POST",
-    body: JSON.stringify({ items }),
-  });
-  return {
-    created: data.created,
-    existing: data.existing,
-  };
-}
-
-export async function lookupWorkArtwork(
-  workId: string,
-  q?: string,
-): Promise<WorkArtworkLookupResult> {
-  const query = buildQuery({ q });
-  const data = await requestJson<{ ok: true; item: WorkArtworkLookupResult }>(
-    `/api/admin/works/${encodeURIComponent(workId)}/artwork${query}`,
-    { method: "GET" },
-  );
-  return data.item;
-}
-
-export async function listWorks(params?: {
-  category?: WorkCategory | "";
-  progressStatus?: WorkProgressStatus | "";
-  q?: string;
-}): Promise<WorkDto[]> {
-  const query = buildQuery({
-    category: params?.category,
-    progressStatus: params?.progressStatus,
-    q: params?.q,
-  });
-  const data = await requestJson<{ ok: true; items: WorkDto[] }>(
-    `/api/admin/works${query}`,
-    { method: "GET" },
-  );
-  return data.items;
-}
-
-export async function createWork(input: CreateWorkInput): Promise<WorkDto> {
-  const data = await requestJson<{ ok: true; item: WorkDto }>(
-    "/api/admin/works",
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function updateWork(
-  id: string,
-  input: UpdateWorkInput,
-): Promise<WorkDto> {
-  const data = await requestJson<{ ok: true; item: WorkDto }>(
-    `/api/admin/works/${encodeURIComponent(id)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function deleteWork(id: string): Promise<string> {
-  const data = await requestJson<{ ok: true; id: string }>(
-    `/api/admin/works/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
-  return data.id;
-}
-
 // ============================================================================
-// Tags (Flat)
-// ============================================================================
-
-export async function listTags(params?: { q?: string }): Promise<TagDto[]> {
-  const query = buildQuery({
-    q: params?.q,
-  });
-  const data = await requestJson<{ ok: true; items: TagDto[] }>(
-    `/api/admin/tags${query}`,
-    { method: "GET" },
-  );
-  return data.items;
-}
-
-export async function createTag(input: CreateTagInput): Promise<TagDto> {
-  const data = await requestJson<{ ok: true; item: TagDto }>(
-    "/api/admin/tags",
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function updateTag(
-  id: string,
-  input: UpdateTagInput,
-): Promise<TagDto> {
-  const data = await requestJson<{ ok: true; item: TagDto }>(
-    `/api/admin/tags/${encodeURIComponent(id)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    },
-  );
-  return data.item;
-}
-
-export async function deleteTag(id: string): Promise<string> {
-  const data = await requestJson<{ ok: true; id: string }>(
-    `/api/admin/tags/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
-  return data.id;
-}
-
-// ============================================================================
-// Streams & Stream Works
+// Streams, Stream Works & Stream Videos
 // ============================================================================
 
 export async function listStreams(params?: {
   status?: StreamStatus | "";
-  category?: StreamCategory | "";
   q?: string;
-}): Promise<AdminStreamListItem[]> {
+  quickTag?: string;
+}): Promise<StreamSummaryDto[]> {
   const query = buildQuery({
     status: params?.status,
-    category: params?.category,
     q: params?.q,
+    quickTag: params?.quickTag,
   });
-  const data = await requestJson<{ ok: true; items: AdminStreamListItem[] }>(
+  const data = await requestJson<{ ok: true; items: StreamSummaryDto[] }>(
     `/api/admin/streams${query}`,
     { method: "GET" },
   );
   return data.items;
+}
+
+export async function listStreamsWithDetail(params?: {
+  status?: StreamStatus | "";
+  q?: string;
+  quickTag?: string;
+}): Promise<StreamDetailDto[]> {
+  const query = buildQuery({
+    status: params?.status,
+    q: params?.q,
+    quickTag: params?.quickTag,
+    includeDetail: "1",
+  });
+  const data = await requestJson<{ ok: true; items: StreamDetailDto[] }>(
+    `/api/admin/streams${query}`,
+    { method: "GET" },
+  );
+  return data.items;
+}
+
+export async function batchUpdateStreamStatus(
+  ids: string[],
+  status: StreamStatus,
+): Promise<string[]> {
+  const data = await requestJson<{ ok: true; ids: string[] }>(
+    "/api/admin/streams/batch-status",
+    {
+      method: "POST",
+      body: JSON.stringify({ ids, status }),
+    },
+  );
+  return data.ids;
 }
 
 export async function createStream(
@@ -623,22 +529,15 @@ export async function upsertStreamWork(
   streamId: string,
   workId: string,
   input: UpsertStreamWorkInput,
-): Promise<UpsertStreamWorkResult> {
-  const data = await requestJson<{
-    ok: true;
-    item: StreamWorkDto;
-    suggestComplete: boolean;
-  }>(
+): Promise<StreamWorkDto> {
+  const data = await requestJson<{ ok: true; item: StreamWorkDto }>(
     `/api/admin/streams/${encodeURIComponent(streamId)}/works/${encodeURIComponent(workId)}`,
     {
       method: "PUT",
       body: JSON.stringify(input),
     },
   );
-  return {
-    item: data.item,
-    suggestComplete: data.suggestComplete,
-  };
+  return data.item;
 }
 
 export async function removeStreamWork(
@@ -652,16 +551,12 @@ export async function removeStreamWork(
   return data.workId;
 }
 
-// ============================================================================
-// Video Sources
-// ============================================================================
-
-export async function createSource(
+export async function addStreamVideo(
   streamId: string,
-  input: CreateVideoSourceInput,
-): Promise<VideoSourceDto> {
-  const data = await requestJson<{ ok: true; item: VideoSourceDto }>(
-    `/api/admin/streams/${encodeURIComponent(streamId)}/sources`,
+  input: CreateStreamVideoInput,
+): Promise<StreamVideoDto> {
+  const data = await requestJson<{ ok: true; item: StreamVideoDto }>(
+    `/api/admin/streams/${encodeURIComponent(streamId)}/videos`,
     {
       method: "POST",
       body: JSON.stringify(input),
@@ -670,12 +565,13 @@ export async function createSource(
   return data.item;
 }
 
-export async function updateSource(
-  id: string,
-  input: UpdateVideoSourceInput,
-): Promise<VideoSourceDto> {
-  const data = await requestJson<{ ok: true; item: VideoSourceDto }>(
-    `/api/admin/sources/${encodeURIComponent(id)}`,
+export async function updateStreamVideo(
+  streamId: string,
+  videoId: string,
+  input: UpdateStreamVideoInput,
+): Promise<StreamVideoDto> {
+  const data = await requestJson<{ ok: true; item: StreamVideoDto }>(
+    `/api/admin/streams/${encodeURIComponent(streamId)}/videos/${encodeURIComponent(videoId)}`,
     {
       method: "PATCH",
       body: JSON.stringify(input),
@@ -684,32 +580,92 @@ export async function updateSource(
   return data.item;
 }
 
-export async function deleteSource(id: string): Promise<string> {
-  const data = await requestJson<{ ok: true; id: string }>(
-    `/api/admin/sources/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
-  return data.id;
-}
-
-export async function syncSource(id: string): Promise<VideoSourceDto> {
-  const data = await requestJson<{ ok: true; item: VideoSourceDto }>(
-    `/api/admin/sources/${encodeURIComponent(id)}/sync`,
+export async function syncStreamVideo(
+  streamId: string,
+  videoId: string,
+): Promise<StreamVideoDto> {
+  const data = await requestJson<{ ok: true; item: StreamVideoDto }>(
+    `/api/admin/streams/${encodeURIComponent(streamId)}/videos/${encodeURIComponent(videoId)}/sync`,
     { method: "POST" },
   );
   return data.item;
 }
 
+export async function deleteStreamVideo(
+  streamId: string,
+  videoId: string,
+): Promise<string> {
+  const data = await requestJson<{ ok: true; id: string }>(
+    `/api/admin/streams/${encodeURIComponent(streamId)}/videos/${encodeURIComponent(videoId)}`,
+    { method: "DELETE" },
+  );
+  return data.id;
+}
+
 // ============================================================================
-// Segments & Timeline Parser
+// Works & External Lookup
 // ============================================================================
 
-export async function createSegment(
-  streamId: string,
-  input: CreateSegmentInput,
-): Promise<SegmentDto> {
-  const data = await requestJson<{ ok: true; item: SegmentDto }>(
-    `/api/admin/streams/${encodeURIComponent(streamId)}/segments`,
+export async function listWorks(params?: {
+  category?: WorkCategory | "";
+  status?: WorkStatus | "";
+  q?: string;
+  hasActiveVideo?: boolean;
+}): Promise<WorkDto[]> {
+  const query = buildQuery({
+    category: params?.category,
+    status: params?.status,
+    q: params?.q,
+    hasActiveVideo: params?.hasActiveVideo ? "1" : undefined,
+  });
+  const data = await requestJson<{ ok: true; items: WorkDto[] }>(
+    `/api/admin/works${query}`,
+    { method: "GET" },
+  );
+  return data.items;
+}
+
+export async function lookupExternalWorks(params: {
+  q: string;
+  category?: WorkCategory | "all" | "";
+}): Promise<WorkLookupResponse> {
+  const query = buildQuery({
+    q: params.q,
+    category: params.category || "all",
+  });
+  const data = await requestJson<{
+    ok: true;
+    items: WorkLookupCandidate[];
+    tmdbConfigured: boolean;
+    warnings: string[];
+  }>(`/api/admin/works/lookup${query}`, { method: "GET" });
+  return {
+    items: data.items,
+    tmdbConfigured: data.tmdbConfigured,
+    warnings: data.warnings,
+  };
+}
+
+export async function batchCreateWorks(
+  items: CreateWorkInput[],
+): Promise<BatchCreateWorksResult> {
+  const data = await requestJson<{
+    ok: true;
+    created: WorkDto[];
+    existing: WorkDto[];
+  }>("/api/admin/works/batch", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
+  return {
+    created: data.created,
+    existing: data.existing,
+  };
+}
+
+export async function createWork(input: CreateWorkInput): Promise<WorkDto> {
+  const data = await requestJson<{ ok: true; item: WorkDto }>(
+    "/api/admin/works",
     {
       method: "POST",
       body: JSON.stringify(input),
@@ -718,12 +674,20 @@ export async function createSegment(
   return data.item;
 }
 
-export async function updateSegment(
+export async function getWork(id: string): Promise<WorkDto> {
+  const data = await requestJson<{ ok: true; item: WorkDto }>(
+    `/api/admin/works/${encodeURIComponent(id)}`,
+    { method: "GET" },
+  );
+  return data.item;
+}
+
+export async function updateWork(
   id: string,
-  input: UpdateSegmentInput,
-): Promise<SegmentDto> {
-  const data = await requestJson<{ ok: true; item: SegmentDto }>(
-    `/api/admin/segments/${encodeURIComponent(id)}`,
+  input: UpdateWorkInput,
+): Promise<WorkDto> {
+  const data = await requestJson<{ ok: true; item: WorkDto }>(
+    `/api/admin/works/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
       body: JSON.stringify(input),
@@ -732,44 +696,195 @@ export async function updateSegment(
   return data.item;
 }
 
-export async function deleteSegment(id: string): Promise<string> {
+export async function deleteWork(id: string): Promise<string> {
   const data = await requestJson<{ ok: true; id: string }>(
-    `/api/admin/segments/${encodeURIComponent(id)}`,
+    `/api/admin/works/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   );
   return data.id;
 }
 
-export async function parseTimelineServer(
-  input: ParseTimelineInput,
-): Promise<TimelineParseResult> {
-  const data = await requestJson<{
-    ok: true;
-    segments: ParsedTimelineSegment[];
-    warnings: TimelineParseWarning[];
-  }>("/api/admin/segments/parse", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
-  return { segments: data.segments, warnings: data.warnings };
+export async function lookupWorkArtwork(
+  workId: string,
+  q?: string,
+): Promise<WorkArtworkLookupResult> {
+  const query = buildQuery({ q });
+  const data = await requestJson<{ ok: true; item: WorkArtworkLookupResult }>(
+    `/api/admin/works/${encodeURIComponent(workId)}/artwork${query}`,
+    { method: "GET" },
+  );
+  return data.item;
 }
 
-export async function importStreamSegments(
-  streamId: string,
-  input: ImportSegmentsInput,
-): Promise<ImportSegmentsResult> {
+// ============================================================================
+// Tracked UPs
+// ============================================================================
+
+export async function listTrackedUps(params?: {
+  role?: TrackedUpRole | "";
+  isActive?: boolean | "";
+}): Promise<TrackedUpDto[]> {
+  const query = buildQuery({
+    role: params?.role || undefined,
+    isActive:
+      params?.isActive === "" || params?.isActive === undefined
+        ? undefined
+        : params.isActive
+          ? "1"
+          : "0",
+  });
+  const data = await requestJson<{ ok: true; items: TrackedUpDto[] }>(
+    `/api/admin/tracked-ups${query}`,
+    { method: "GET" },
+  );
+  return data.items;
+}
+
+export async function createTrackedUp(
+  input: CreateTrackedUpInput,
+): Promise<TrackedUpDto> {
+  const data = await requestJson<{ ok: true; item: TrackedUpDto }>(
+    "/api/admin/tracked-ups",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+  return data.item;
+}
+
+export async function updateTrackedUp(
+  uid: string,
+  input: UpdateTrackedUpInput,
+): Promise<TrackedUpDto> {
+  const data = await requestJson<{ ok: true; item: TrackedUpDto }>(
+    `/api/admin/tracked-ups/${encodeURIComponent(uid)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+  return data.item;
+}
+
+export async function syncTrackedUp(uid: string): Promise<TrackedUpDto> {
+  const data = await requestJson<{ ok: true; item: TrackedUpDto }>(
+    `/api/admin/tracked-ups/${encodeURIComponent(uid)}/sync`,
+    { method: "POST" },
+  );
+  return data.item;
+}
+
+export async function deleteTrackedUp(uid: string): Promise<string> {
+  const data = await requestJson<{ ok: true; uid: string }>(
+    `/api/admin/tracked-ups/${encodeURIComponent(uid)}`,
+    { method: "DELETE" },
+  );
+  return data.uid;
+}
+
+// ============================================================================
+// Contributors
+// ============================================================================
+
+export async function listContributors(q?: string): Promise<ContributorDto[]> {
+  const query = buildQuery({ q });
+  const data = await requestJson<{ ok: true; items: ContributorDto[] }>(
+    `/api/admin/contributors${query}`,
+    { method: "GET" },
+  );
+  return data.items;
+}
+
+export async function createContributor(
+  input: CreateContributorInput,
+): Promise<ContributorDto> {
+  const data = await requestJson<{ ok: true; item: ContributorDto }>(
+    "/api/admin/contributors",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+  return data.item;
+}
+
+export async function updateContributor(
+  id: string,
+  input: UpdateContributorInput,
+): Promise<ContributorDto> {
+  const data = await requestJson<{ ok: true; item: ContributorDto }>(
+    `/api/admin/contributors/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+  return data.item;
+}
+
+export async function syncContributor(id: string): Promise<ContributorDto> {
+  const data = await requestJson<{ ok: true; item: ContributorDto }>(
+    `/api/admin/contributors/${encodeURIComponent(id)}/sync`,
+    { method: "POST" },
+  );
+  return data.item;
+}
+
+export async function deleteContributor(id: string): Promise<string> {
+  const data = await requestJson<{ ok: true; id: string }>(
+    `/api/admin/contributors/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+  return data.id;
+}
+
+// ============================================================================
+// Blocklist
+// ============================================================================
+
+export async function listBlocklist(
+  targetType?: BlocklistTargetType | "",
+): Promise<BlocklistEntryDto[]> {
+  const query = buildQuery({ targetType: targetType || undefined });
+  const data = await requestJson<{ ok: true; items: BlocklistEntryDto[] }>(
+    `/api/admin/blocklist${query}`,
+    { method: "GET" },
+  );
+  return data.items;
+}
+
+export async function addBlocklistEntry(
+  input: AddBlocklistInput,
+): Promise<AddBlocklistResult> {
   const data = await requestJson<{
     ok: true;
-    importedCount: number;
-    items: SegmentDto[];
-    warnings: TimelineParseWarning[];
-  }>(`/api/admin/streams/${encodeURIComponent(streamId)}/segments/import`, {
+    item: BlocklistEntryDto;
+    cleaned: BlocklistCleanupStats;
+  }>("/api/admin/blocklist", {
     method: "POST",
     body: JSON.stringify(input),
   });
   return {
-    importedCount: data.importedCount,
-    items: data.items,
-    warnings: data.warnings,
+    item: data.item,
+    cleaned: data.cleaned,
+  };
+}
+
+export async function removeBlocklistEntry(
+  targetType: BlocklistTargetType,
+  targetValue: string,
+): Promise<{ targetType: BlocklistTargetType; targetValue: string }> {
+  const data = await requestJson<{
+    ok: true;
+    targetType: BlocklistTargetType;
+    targetValue: string;
+  }>(
+    `/api/admin/blocklist/${encodeURIComponent(targetType)}/${encodeURIComponent(targetValue)}`,
+    { method: "DELETE" },
+  );
+  return {
+    targetType: data.targetType,
+    targetValue: data.targetValue,
   };
 }

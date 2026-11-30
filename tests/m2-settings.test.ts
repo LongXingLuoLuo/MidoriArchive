@@ -36,7 +36,23 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
     expect(artwork.data.item.portraits[0].url).toBe("https://images.example/a.jpg");
     expect(calls.every((url) => url.startsWith("https://proxy.example/"))).toBe(true);
     expect((await request("GET", "/settings/work-lookup")).data.customized).toBe(true);
+    const orders = { game: ["steam"], movie: ["tmdb"], series: ["bangumi"], anime: ["bangumi", "tmdb"], other: [] };
+    expect((await request("PUT", "/settings/work-lookup", { categoryProviders: orders })).data.config.categoryProviders).toMatchObject(orders);
+    expect((await request("GET", "/settings/work-lookup")).data.config.categoryProviders).toMatchObject(orders);
+    expect((await request("PUT", "/settings/work-lookup", { categoryProviders: { game: ["steam", "steam"] } })).status).toBe(400);
     const reset = await request("DELETE", "/settings/work-lookup");
     expect(reset.data).toMatchObject({ customized: false, updatedAt: null });
+    expect(reset.data.config.categoryProviders.game).not.toEqual(orders.game);
+    for (const [path, value, invalid] of [
+      ["/settings/stream-quick-tags", ["Chat", "Game"], ["same", "same"]],
+      ["/settings/clip-filter", { minDurationSec: 10, maxDurationSec: 60, minViews: 2, excludeKeywords: ["spoiler"] }, { minDurationSec: 60, maxDurationSec: 10 }],
+    ] as const) {
+      expect((await request("GET", path)).data.customized).toBe(false);
+      expect((await request("PUT", path, invalid)).status).toBe(400);
+      expect((await request("PUT", path, value)).data).toMatchObject({ config: value, customized: true });
+      expect((await request("GET", path)).data).toMatchObject({ config: value, customized: true });
+      expect((await request("DELETE", path)).data).toMatchObject({ customized: false, updatedAt: null });
+      expect((await request("GET", path)).data.customized).toBe(false);
+    }
   } finally { db.sqlite.close(); }
 });
