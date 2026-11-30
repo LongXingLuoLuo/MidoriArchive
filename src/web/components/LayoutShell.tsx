@@ -5,6 +5,7 @@ import { useTheme } from "@/web/hooks/useTheme";
 const NAV_ITEMS = [
   { to: "/", label: "档案首页", end: true },
   { to: "/works", label: "作品档案", end: false },
+  { to: "/about", label: "关于", end: false },
   { to: "/admin", label: "管理后台", end: false },
 ] as const;
 

@@ -103,3 +103,20 @@ it("updates a UID-matched uploader name", async () => {
   }
   expect((await request("GET", `/uploaders/${old.id}`)).item.name).toBe("New Name");
 });
+
+it("caches and synchronizes avatars and exposes them on video sources", async () => {
+  const { request } = setup();
+  let name = "First"; let face = "http://example.com/a.jpg";
+  setBilibiliFetcherForTest((async (input: RequestInfo | URL) => String(input).includes("/card?")
+    ? Response.json({ code: 0, data: { card: { name, face } } })
+    : Response.json({ code: 0, data: { title: "Video", owner: { name, mid: 22, face }, pages: [] } })) as typeof fetch);
+  const uploader = (await request("POST", "/uploaders", { uid: "22" }, 201)).item;
+  expect(uploader.avatarUrl).toBe("https://example.com/a.jpg");
+  name = "Synced"; face = "http://example.com/b.jpg";
+  expect((await request("POST", `/uploaders/${uploader.id}/sync`)).item).toMatchObject({ name, avatarUrl: "https://example.com/b.jpg" });
+  name = "From Video"; face = "http://example.com/c.jpg";
+  expect((await request("GET", "/bilibili/video?bvid=BV1234567890")).item).toMatchObject({ uploaderAvatarUrl: "https://example.com/c.jpg", matchedUploader: { name, avatarUrl: "https://example.com/c.jpg" } });
+  const stream = (await request("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
+  await request("POST", `/streams/${stream.id}/sources`, { bvid: "BV1234567890", title: "V", uploaderName: "Snapshot", sourceType: "official", uploaderId: uploader.id }, 201);
+  expect((await request("GET", `/streams/${stream.id}`)).item.sources[0].uploaderAvatarUrl).toBe("https://example.com/c.jpg");
+});

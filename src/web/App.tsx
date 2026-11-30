@@ -1,8 +1,10 @@
 import { Link, Navigate, Route, Routes } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
+import { AboutPage } from "@/web/pages/AboutPage";
 import { HomePlaceholder } from "@/web/pages/HomePlaceholder";
 import { WorksPlaceholder } from "@/web/pages/WorksPlaceholder";
 import { AdminStudio } from "@/web/pages/admin/AdminStudio";
+import { ContributorsManager } from "@/web/pages/admin/ContributorsManager";
 import { StreamEditor } from "@/web/pages/admin/StreamEditor";
 import { StreamsManager } from "@/web/pages/admin/StreamsManager";
 import { TagsManager } from "@/web/pages/admin/TagsManager";
@@ -36,12 +38,14 @@ export function App() {
       <Route element={<LayoutShell />}>
         <Route index element={<HomePlaceholder />} />
         <Route path="works" element={<WorksPlaceholder />} />
+        <Route path="about" element={<AboutPage />} />
         <Route path="admin" element={<AdminStudio />}>
           <Route index element={<StreamsManager />} />
           <Route path="streams/:id" element={<StreamEditor />} />
           <Route path="uploaders" element={<UploadersManager />} />
           <Route path="works" element={<WorksManager />} />
           <Route path="tags" element={<TagsManager />} />
+          <Route path="contributors" element={<ContributorsManager />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>
         <Route path="*" element={<NotFoundView />} />

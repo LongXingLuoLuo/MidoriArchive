@@ -1,6 +1,7 @@
 import type {
   AdminUser,
   BilibiliVideoLookupResult,
+  ContributorDto,
   ParsedTimelineSegment,
   SegmentDto,
   SegmentType,
@@ -112,6 +113,16 @@ export interface CreateUploaderInput {
 }
 
 export type UpdateUploaderInput = Partial<CreateUploaderInput>;
+
+export interface CreateContributorInput {
+  uid?: string | null;
+  name?: string;
+  role?: string;
+  contributionNote?: string | null;
+  linkUrl?: string | null;
+}
+
+export type UpdateContributorInput = Partial<CreateContributorInput>;
 
 export interface CreateVideoSourceInput {
   bvid: string;
@@ -296,6 +307,70 @@ export async function updateUploader(
 export async function deleteUploader(id: string): Promise<string> {
   const data = await requestJson<{ ok: true; id: string }>(
     `/api/admin/uploaders/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+  return data.id;
+}
+
+export async function syncUploader(id: string): Promise<UploaderDto> {
+  const data = await requestJson<{ ok: true; item: UploaderDto }>(
+    `/api/admin/uploaders/${encodeURIComponent(id)}/sync`,
+    { method: "POST" },
+  );
+  return data.item;
+}
+
+// ============================================================================
+// Contributors (感谢名单)
+// ============================================================================
+
+export async function listContributors(q?: string): Promise<ContributorDto[]> {
+  const query = buildQuery({ q });
+  const data = await requestJson<{ ok: true; items: ContributorDto[] }>(
+    `/api/admin/contributors${query}`,
+    { method: "GET" },
+  );
+  return data.items;
+}
+
+export async function createContributor(
+  input: CreateContributorInput,
+): Promise<ContributorDto> {
+  const data = await requestJson<{ ok: true; item: ContributorDto }>(
+    "/api/admin/contributors",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+  return data.item;
+}
+
+export async function updateContributor(
+  id: string,
+  input: UpdateContributorInput,
+): Promise<ContributorDto> {
+  const data = await requestJson<{ ok: true; item: ContributorDto }>(
+    `/api/admin/contributors/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+  return data.item;
+}
+
+export async function syncContributor(id: string): Promise<ContributorDto> {
+  const data = await requestJson<{ ok: true; item: ContributorDto }>(
+    `/api/admin/contributors/${encodeURIComponent(id)}/sync`,
+    { method: "POST" },
+  );
+  return data.item;
+}
+
+export async function deleteContributor(id: string): Promise<string> {
+  const data = await requestJson<{ ok: true; id: string }>(
+    `/api/admin/contributors/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   );
   return data.id;

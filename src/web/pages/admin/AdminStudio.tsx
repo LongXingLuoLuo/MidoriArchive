@@ -264,6 +264,19 @@ export function AdminStudio() {
           >
             标签
           </NavLink>
+          <NavLink
+            to="/admin/contributors"
+            className={({ isActive }) =>
+              [
+                "px-3 py-1.5 text-sm rounded-control border transition-colors duration-150 ui-focus-ring",
+                isActive
+                  ? "bg-accent-soft border-line-accent text-accent font-medium"
+                  : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-muted",
+              ].join(" ")
+            }
+          >
+            感谢名单
+          </NavLink>
         </nav>
       </header>
 

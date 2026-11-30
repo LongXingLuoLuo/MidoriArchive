@@ -26,20 +26,31 @@ export type IngestJobStatus = "running" | "succeeded" | "failed" | "skipped";
 export interface AdminUser { email: string; authMode: "cloudflare-access" | "dev-bypass" }
 export interface VideoSourcePage { page: number; part: string; durationSec: number }
 export interface UploaderDto {
-  id: string; uid: string; name: string; defaultSourceType: SourceType;
+  id: string; uid: string; name: string; avatarUrl: string | null; defaultSourceType: SourceType;
   isTracked: boolean; status: UploaderStatus;
   createdAt: string; updatedAt: string;
 }
 export interface BilibiliVideoLookupResult {
-  bvid: string; title: string; uploaderName: string; uploaderUid: string; pubDate: string | null;
+  bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; pubDate: string | null;
   pages: VideoSourcePage[]; matchedUploader: UploaderDto | null;
   suggestedSourceType: SourceType;
 }
 export interface VideoSourceDto {
   id: string; streamId: string; bvid: string; title: string; uploaderName: string; uploaderUid: string | null;
-  uploaderId: string | null;
+  uploaderId: string | null; uploaderAvatarUrl: string | null;
   sourceType: SourceType; availability: SourceAvailability; pages: VideoSourcePage[];
   lastCheckedAt: string | null; createdAt: string; updatedAt: string;
+}
+export interface ContributorDto {
+  id: string; uid: string | null; name: string; avatarUrl: string | null; role: string;
+  contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string;
+}
+export interface PublicUploaderDto {
+  id: string; uid: string; name: string; avatarUrl: string | null; defaultSourceType: SourceType; status: UploaderStatus;
+}
+export interface PublicAboutResponse {
+  site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] };
+  uploaders: PublicUploaderDto[]; contributors: ContributorDto[];
 }
 export interface WorkDto {
   id: string; slug: string; category: WorkCategory; title: string; aliases: string[];

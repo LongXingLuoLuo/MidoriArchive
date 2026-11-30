@@ -3,8 +3,8 @@ import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
 import { siteConfig } from "../../config/site.config";
 import { STREAM_CATEGORY_VALUES } from "../../shared/types";
 import type { DbClient } from "../db";
-import { segments, streams, streamCategories, streamTags, streamWorks, tags, works, videoSources, uploaders } from "../db/schema";
-import type { WorkDto, TagDto, SegmentDto, VideoSourceDto, StreamDetailDto, StreamSummaryDto, VideoSourcePage, UploaderDto } from "../../shared/types";
+import { contributors, segments, streams, streamCategories, streamTags, streamWorks, tags, works, videoSources, uploaders } from "../db/schema";
+import type { ContributorDto, WorkDto, TagDto, SegmentDto, VideoSourceDto, StreamDetailDto, StreamSummaryDto, VideoSourcePage, UploaderDto } from "../../shared/types";
 
 function array(value: string | null): unknown[] {
   try { const parsed: unknown = JSON.parse(value ?? "[]"); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
@@ -40,8 +40,9 @@ export async function getWorkDto(db: DbClient, id: string): Promise<WorkDto | nu
 export const toTagDto = (row: typeof tags.$inferSelect): TagDto => ({ id: row.id, slug: row.slug, name: row.name });
 export function toUploaderDto(row: typeof uploaders.$inferSelect): UploaderDto {
   return { ...row,
-    isTracked: Boolean(row.isTracked), defaultSourceType: row.defaultSourceType as UploaderDto["defaultSourceType"], status: row.status as UploaderDto["status"] };
+    avatarUrl: row.avatarUrl ?? null, isTracked: Boolean(row.isTracked), defaultSourceType: row.defaultSourceType as UploaderDto["defaultSourceType"], status: row.status as UploaderDto["status"] };
 }
+export const toContributorDto = (row: typeof contributors.$inferSelect): ContributorDto => ({ ...row, avatarUrl: row.avatarUrl ?? null });
 const sourceTypeOrder: Record<string, number> = { official: 0, archive_group: 1, wild_backup: 2, clip: 3 };
 export function sortUploaders(list: UploaderDto[]): UploaderDto[] {
   return [...list].sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active") ||
@@ -52,14 +53,14 @@ export function matchUploaderByUid(list: UploaderDto[], uid: string): UploaderDt
   const normalized = uid.trim();
   return normalized ? list.find((x) => x.uid.trim() === normalized) ?? null : null;
 }
-export function toVideoSourceDto(row: typeof videoSources.$inferSelect): VideoSourceDto {
+export function toVideoSourceDto(row: typeof videoSources.$inferSelect, uploaderAvatarUrl: string | null = null): VideoSourceDto {
   const pages = array(row.pagesJson).filter((x): x is VideoSourcePage => {
     if (!x || typeof x !== "object") return false;
     const page = x as Record<string, unknown>;
     return Number.isInteger(page.page) && typeof page.part === "string" && typeof page.durationSec === "number" && Number.isFinite(page.durationSec);
   });
   const { pagesJson: _pagesJson, ...rest } = row;
-  return { ...rest, uploaderId: row.uploaderId ?? null, pages, sourceType: row.sourceType as VideoSourceDto["sourceType"], availability: row.availability as VideoSourceDto["availability"] };
+  return { ...rest, uploaderId: row.uploaderId ?? null, uploaderAvatarUrl, pages, sourceType: row.sourceType as VideoSourceDto["sourceType"], availability: row.availability as VideoSourceDto["availability"] };
 }
 export const toSegmentDto = (row: typeof segments.$inferSelect): SegmentDto =>
   ({ ...row, segmentType: (row.segmentType as SegmentDto["segmentType"]) ?? null });
@@ -75,13 +76,13 @@ export function sortVideoSources<T extends { id: string; availability: string; s
 export async function getStreamDetail(db: DbClient, streamId: string): Promise<StreamDetailDto | null> {
   const [stream] = await db.select().from(streams).where(eq(streams.id, streamId));
   if (!stream) return null;
-  const sources = await db.select().from(videoSources).where(eq(videoSources.streamId, streamId));
+  const sources = await db.select({ source: videoSources, avatar: uploaders.avatarUrl }).from(videoSources).leftJoin(uploaders, eq(videoSources.uploaderId, uploaders.id)).where(eq(videoSources.streamId, streamId));
   const nodes = await db.select().from(segments).where(eq(segments.streamId, streamId)).orderBy(segments.pageNum, segments.startSec, segments.createdAt);
   const tagRows = await db.select({ tag: tags }).from(streamTags).innerJoin(tags, eq(tags.id, streamTags.tagId)).where(eq(streamTags.streamId, streamId)).orderBy(tags.name);
   const categoryRows = await db.select().from(streamCategories).where(eq(streamCategories.streamId, streamId));
   const linked = await db.select({ link: streamWorks, work: works }).from(streamWorks).innerJoin(works, eq(works.id, streamWorks.workId)).where(eq(streamWorks.streamId, streamId));
   const derived = await attachWorksProgress(db, linked.map((row) => row.work));
-  return { ...toStreamSummaryDto(stream, categoryRows.map((row) => row.category)), sources: sortVideoSources(sources).map(toVideoSourceDto), segments: nodes.map(toSegmentDto), tags: tagRows.map((row) => toTagDto(row.tag)),
+  return { ...toStreamSummaryDto(stream, categoryRows.map((row) => row.category)), sources: sortVideoSources(sources.map(({ source, avatar }) => toVideoSourceDto(source, avatar))), segments: nodes.map(toSegmentDto), tags: tagRows.map((row) => toTagDto(row.tag)),
     works: linked.map(({ link }, i) => ({ streamId: link.streamId, workId: link.workId, episodeEnd: link.episodeEnd, progressNote: link.progressNote, work: derived[i] })) };
 }
 export function isUniqueConstraintError(error: unknown): boolean {

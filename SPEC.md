@@ -68,15 +68,15 @@ Danmakus / B站巡检 (Phase 2)
 
 | 模块 | 职责范围 | 数据读权限 | 数据写权限 | 访问控制 |
 | --- | --- | --- | --- | --- |
-| **Public Web**（前台只读浏览） | 时间线/打卡日历视图（含无录播骨架场次提示与补档入口）、作品档案库与详情、多条件筛选 + 聚合搜索 + URL Query 同步、单场侧滑抽屉（多录播源切换、失效源降权保留、专属时间轴空降跳转、按需弹窗试看）、随机盲盒抽取 | `streamers`、`streams` (`published`)、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags` | 无 | 公开只读 |
+| **Public Web**（前台只读浏览） | 时间线/打卡日历视图（含无录播骨架场次提示与补档入口）、作品档案库与详情、多条件筛选 + 聚合搜索 + URL Query 同步、单场侧滑抽屉（多录播源切换、失效源降权保留、专属时间轴空降跳转、按需弹窗试看）、随机盲盒抽取、**关于与致谢页（`/about`：网站目的与合规说明、录播员致谢墙、贡献者感谢名单与开放数据鸣谢）** | `streamers`、`streams` (`published`)、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags`、`uploaders`（公开字段）、`contributors` | 无 | 公开只读 |
 | **Community Intake**（粉丝免登录轻互动） | 失效源上报、补档投稿、场次/时间轴/作品信息纠错（3 类精简投稿） | 公开目标场次/录播源基础信息 | 仅写入 `submissions`（初始状态 `pending`），**绝不直接改写线上主表** | Turnstile 校验 + IP 哈希限流 |
-| **Admin Studio**（后台录入与审核） | 主播档案与同步配置（`streamers`）、录播员（`uploaders`）、场次（含直播分类多选、贴 BV 一步建草稿与 `stream_works` 场次-作品自动进度联动及批量关联）、多源（默认仅贴 BV 号按需拉取 B 站公开元数据预览确认并按 UID 自动匹配 `uploaders`，异常或主动展开时手填兜底）、强绑定时间轴、作品（后端元数据检索服务 Bangumi / Steam / TMDB 与图库服务 TMDB `/images`、Steam 官方横竖资产、AniList、Bangumi 职责解耦；目录勾选弹窗采用信息优先单列列表，番剧默认按季建档，所有已勾选作品入库前后均支持自由修改分类并一步自动双图入库——横图入 `cover_url`、竖图入 `poster_url`；后台作品卡片支持直接切换进度、独立「换图」多源横/竖图墙弹窗 `GET /api/admin/works/:id/artwork` 及独立「换源」弹窗以保留关联场次/时间轴/进度与默认已选封面一键切换元数据来源，外部托管文字元数据零手改，冷门折叠手填兜底）、扁平标签 CRUD；规则化“课代表”时间轴文本解析导入（Phase 2 接入 AI 清洗与草稿批量审核）；粉丝提交队列审核并一键应用至主表 | 全表全状态（含 `draft` / `archived` / `pending`） | `streamers`、`uploaders`、`streams`、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags`、`stream_tags`、`submissions` 状态流转 | Cloudflare Access + Worker JWT 校验 |
+| **Admin Studio**（后台录入与审核） | 主播档案与同步配置（`streamers`）、录播员（`uploaders`）、贡献者感谢名单（`contributors`，支持录播员/贡献者一键同步 B 站头像昵称）、场次（含直播分类多选、贴 BV 一步建草稿与 `stream_works` 场次-作品自动进度联动及批量关联）、多源（默认仅贴 BV 号按需拉取 B 站公开元数据预览确认并按 UID 自动匹配 `uploaders`，异常或主动展开时手填兜底）、强绑定时间轴、作品（后端元数据检索服务 Bangumi / Steam / TMDB 与图库服务 TMDB `/images`、Steam 官方横竖资产、AniList、Bangumi 职责解耦；目录勾选弹窗采用信息优先单列列表，番剧默认按季建档，所有已勾选作品入库前后均支持自由修改分类并一步自动双图入库——横图入 `cover_url`、竖图入 `poster_url`；后台作品卡片支持直接切换进度、独立「换图」多源横/竖图墙弹窗 `GET /api/admin/works/:id/artwork` 及独立「换源」弹窗以保留关联场次/时间轴/进度与默认已选封面一键切换元数据来源，外部托管文字元数据零手改，冷门折叠手填兜底）、扁平标签 CRUD；规则化“课代表”时间轴文本解析导入（Phase 2 接入 AI 清洗与草稿批量审核）；粉丝提交队列审核并一键应用至主表 | 全表全状态（含 `draft` / `archived` / `pending`） | `streamers`、`uploaders`、`contributors`、`streams`、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags`、`stream_tags`、`submissions` 状态流转 | Cloudflare Access + Worker JWT 校验 |
 | **Ingest Pipeline**（采集与回溯流水线，Phase 2） | ① 基于 `streamers`（`sync_enabled = 1`）从 Danmakus 执行历史场次全量回溯与日常增量同步；② 低频巡检 `uploaders`（`status = 'active' AND is_tracked = 1`）新稿件更新 `uploader_videos`，按通用规则自动匹配挂载 `video_sources` 与分 P；③ 定期低频巡检已录入 `video_sources.bvid` 自动检测失效并刷新只读元数据缓存；④ 弱依赖可选抓取评论区“课代表”时间轴（可开关，失败静默跳过）；Phase 2B 扩展 LLM 清洗与 B 站 AI 总结/字幕兜底 | `streamers`、`uploaders`、`streams`、`works`、`video_sources`、`ingest_jobs` | `uploader_videos`、`streams` / `stream_categories` / `video_sources` / `segments` 及 `ingest_jobs` 日志（日常巡检仅写 `draft`，历史回溯可按显式参数设置初始状态） | 独立 `INGEST_TOKEN` 鉴权 |
 | **Theme & Config Layer**（换肤与站点配置层） | 维护语义级 CSS Design Tokens、站点未初始化时的静态兜底配置（默认站名、外链声明、主题默认项）与核心枚举展示文案（明确区分 11 类 `streamCategories` 直播分类、7 类 `workCategories` 作品体裁与 7 类 `segmentTypes` 流程段落）；主播信息（`streamers`）与录播员（`uploaders`）均归属后台数据库维护，不再硬编码具体 UID 或业务采集参数 | 构建期/运行期配置读取 | 无 | 独立配置文件，便于后期换肤与开源复用 |
 
 ### 3.1 API 路由分组约定
 - `/api/health`：健康检查，返回运行状态与 D1 连通性。
-- `/api/public/*`：前台只读接口（站点/主播基础信息、场次列表/日历聚合、单场详情、作品列表/详情、标签、随机盲盒），强制过滤 `streams.status = 'published'`；若 `streamers` 表尚为空，则回退 `site.config.ts` 默认文案。
+- `/api/public/*`：前台只读接口（站点/主播基础信息、场次列表/日历聚合、单场详情、作品列表/详情、标签、随机盲盒及 `/api/public/about` 免鉴权返回站点说明、录播员公开致谢列表与贡献者列表），强制过滤 `streams.status = 'published'`；若 `streamers` 表尚为空，则回退 `site.config.ts` 默认文案。
 - `/api/intake/*`：粉丝提交接口，强制校验 Turnstile Token 并执行 `ip_hash` 滑动窗口限流，仅插入 `submissions`。
 - `/api/admin/*`：后台管理接口，由 Cloudflare Access + Worker JWT 中间件保护，覆盖主播/录播员/场次等 CRUD、规则解析导入、草稿批量发布及提交审核。
 - `/api/ingest/*`（Phase 2）：巡检与回溯写入接口，校验独立 `INGEST_TOKEN`；日常增量巡检强制仅创建/更新 `draft` 数据，历史场次一次性回溯模式允许通过显式参数 `initial_status`（`draft` \| `published`）控制初始发布状态，并统一记录 `ingest_jobs`。
@@ -133,10 +133,23 @@ Danmakus / B站巡检 (Phase 2)
 | --- | --- | --- |
 | `id` | TEXT | **PK**，录播员唯一标识 |
 | `uid` | TEXT | `NOT NULL UNIQUE`，B 站 UP 主 UID，用于 BV 自动匹配与 Phase 2 巡检 |
-| `name` | TEXT | `NOT NULL`，后端按 UID 自动拉取并缓存的 B 站原名（新建录播员默认仅填 UID，异常时才兜底手填；拉取 BV 命中改名时由后端静默刷新） |
+| `name` | TEXT | `NOT NULL`，后端按 UID 自动拉取并缓存的 B 站原名（新建录播员默认仅填 UID，异常时才兜底手填；拉取 BV 命中改名或手动同步时自动刷新） |
+| `avatar_url` | TEXT | 可空，后端按 UID 自动拉取并缓存的 B 站头像 `https://` URL（拉取 BV 命中或手动同步时自动刷新；前端渲染强制 `referrerPolicy="no-referrer"` 防 `hdslb.com` 403 防盗链） |
 | `default_source_type` | TEXT | `NOT NULL DEFAULT 'archive_group'`，默认来源类型，枚举：`official`（官方录播）\| `archive_group`（民间录播）\| `wild_backup`（补档）\| `clip`（切片） |
 | `is_tracked` | INTEGER | `NOT NULL DEFAULT 1`，布尔标记（`0`/`1`），Phase 2 巡检开关 |
 | `status` | TEXT | `NOT NULL DEFAULT 'active'`，枚举：`active` \| `retired` |
+| `created_at` / `updated_at` | TEXT | `NOT NULL` |
+
+#### `contributors`（贡献者与感谢名单）
+| 字段 | 类型 | 约束/说明 |
+| --- | --- | --- |
+| `id` | TEXT | **PK**，贡献者唯一标识 |
+| `uid` | TEXT | `UNIQUE`，可空，B 站用户 UID（填写 UID 时自动拉取并缓存 B 站昵称与头像 `https://` URL，支持一键同步刷新） |
+| `name` | TEXT | `NOT NULL`，贡献者显示名称 |
+| `avatar_url` | TEXT | 可空，头像 `https://` URL（前端渲染强制 `referrerPolicy="no-referrer"` 防盗链） |
+| `role` | TEXT | `NOT NULL`，贡献角色定位（如课代表 / 补档 / 校对 / 开发 / 视觉 / 特别鸣谢） |
+| `contribution_note` | TEXT | 可空，具体贡献说明 |
+| `link_url` | TEXT | 可空，个人主页或关联外链 |
 | `created_at` / `updated_at` | TEXT | `NOT NULL` |
 
 #### `video_sources`（多录播源）
@@ -236,6 +249,7 @@ Danmakus / B站巡检 (Phase 2)
 | `stream_categories` | `(category, stream_id)` | 按 11 类直播分类（`streamCategories`）筛选关联场次 |
 | `stream_works` | `(work_id)` | 按作品反查关联场次并自动聚合派生作品进度 |
 | `uploaders` | `(status)` / `(is_tracked)` / `(uid)` UNIQUE | 后台活跃录播员筛选、Phase 2 巡检过滤与 BV UID 自动匹配 |
+| `contributors` | `(created_at)` / `(uid)` UNIQUE | 感谢名单按时间排序展示与 B 站 UID 唯一防重 |
 | `video_sources` | `(stream_id, availability, source_type)` / `(bvid)` / `(uploader_id)` | 场次内多源客观排序与容灾、BV 去重与巡检校验、按录播员反查归档源 |
 | `segments` | `(source_id, page_num, start_sec)` / `(stream_id, source_id, page_num, start_sec)` / `(work_id)` | 单源专属时间轴渲染与自动排序、场次内跨源参考目录、作品详情反向关联 |
 | `works` | `(category, progress_status)` / `(slug)` / `(external_ref)` UNIQUE | 作品库分类筛选、详情页路由定位与外部作品库防重复建档 |
@@ -282,11 +296,12 @@ Danmakus / B站巡检 (Phase 2)
 #### M2：D1 数据模型与后台手工录入闭环
 - 使用 Drizzle ORM 定义完整 D1 Schema 并生成 SQL 迁移脚本；配置 Cloudflare Access JWT 服务端校验中间件保护 `/admin/*` 与 `/api/admin/*`。
 - 实现 Admin Studio 核心界面与 API（**弹窗化编辑体验**）：
-  - 录播员（`uploaders`）管理 CRUD：新建录播员默认仅填 UID，由后端按 UID 自动拉取并缓存 B 站原名（接口异常时兜底手填）。
-  - 场次与多录播源管理：支持绑定多选 `stream_categories` 直播分类、**贴 BV 号一步建草稿**及 `stream_works` 场次-作品关联、批量关联与自动进度联动；多录播源按客观规则排序（不设人为优先级），添加录播源弹窗默认**仅贴 BV 号**按需拉取 B 站公开稿件元数据（标题 / UP 主 / UID / 分 P）并只读预览确认，自动按 UID 匹配 `uploaders`（命中改名时由后端静默刷新 `uploaders.name`；仅接口异常或主动展开时才手填兜底）。
+  - 录播员（`uploaders`）管理 CRUD 与贡献者感谢名单（`contributors`）管理 CRUD：新建录播员默认仅填 UID，由后端按 UID 自动拉取并缓存 B 站原名与头像 `avatar_url`（接口异常时兜底手填），支持一键同步刷新 B 站头像与昵称；贡献者填 UID 时同样自动拉取并缓存昵称与头像并支持一键同步刷新。
+  - 场次与多录播源管理：支持绑定多选 `stream_categories` 直播分类、**贴 BV 号一步建草稿**及 `stream_works` 场次-作品关联、批量关联与自动进度联动；多录播源按客观规则排序（不设人为优先级），添加录播源弹窗默认**仅贴 BV 号**按需拉取 B 站公开稿件元数据（标题 / UP 主 / UID / 分 P）并只读预览确认，自动按 UID 匹配 `uploaders`（命中改名或头像变更时由后端自动刷新 `uploaders.name` 与 `avatar_url`；仅接口异常或主动展开时才手填兜底）。
   - 强绑定时间轴节点 CRUD（`source_id NOT NULL`，按 `(page_num, start_sec)` 自动排序，支持 7 类 `segmentTypes` 流程段落标记）与“课代表”时间轴文本的**纯规则解析导入器**（支持常见 `HH:MM:SS` / `MM:SS` / 分 P 标记格式批量转为绑定具体 `source_id` 的时间轴节点），并维护 `search_text` 冗余字段更新逻辑（含场次已绑定的直播分类名称与 `stream_works` 关联作品名）。
   - 作品档案 CRUD（**元数据服务与图库服务架构解耦**：后端元数据检索 Bangumi / Steam / TMDB 与图库服务 TMDB `/images`、Steam 官方横竖资产、AniList、Bangumi 职责分离；番剧默认**按季建档**；支持**多源分流检索**展示真实内容分类徽章、清洗无效日期，添加新作品的目录勾选弹窗采用**信息优先单列列表**，突出完整标题、原名、发行日期、总集数与双图状态，所有已勾选作品在入库前及入库后均支持自由修改作品分类；支持**批量勾选一键建档（`POST /api/admin/works/batch`）及场次批量关联**，建档一步自动双图入库——16:9 横图入 `cover_url`、2:3 竖图入 `poster_url`；后台作品卡片支持直接切换进度状态，并提供独立的 **「换图」** 选图弹窗（`GET /api/admin/works/:id/artwork`）随时从多源候选横图墙与竖图墙点选切换，以及独立的 **「换源」** 弹窗保留已关联场次、时间轴、进度状态与默认已选封面，一键切换为 Bangumi / Steam / TMDB 的另一条元数据来源并可选同步替换封面或分类；外部托管文字元数据保持零手改，仅保留冷门折叠手填兜底；`slug` 自动生成、`external_ref` 防重、`total_episodes` 自动带入，进度由 `stream_works` 自动聚合派生）与扁平标签 CRUD（`name` 唯一、`slug` 自动生成）。
-- **验收标准**：本地/预览环境通过 Access 验证可进入后台；管理员可维护录播员档案、通过外部多源分流检索批量勾选建档 1 个作品、通过贴 BV 一步创建 1 场直播（含多选直播分类与 `stream_works` 进度联动）、贴 BV 预览挂载 2 个录播源及对应强绑定时间轴，并支持草稿转发布。
+  - 前台公开 `/about` 关于与致谢页面及 `/api/public/about` 接口：免鉴权展示网站目的与合规说明、录播员致谢墙（`referrerPolicy="no-referrer"` 渲染缓存头像）、贡献者感谢名单与开放数据鸣谢。
+- **验收标准**：本地/预览环境通过 Access 验证可进入后台；管理员可维护录播员档案与贡献者感谢名单（支持一键同步 B 站头像昵称）、通过外部多源分流检索批量勾选建档 1 个作品、通过贴 BV 一步创建 1 场直播（含多选直播分类与 `stream_works` 进度联动）、贴 BV 预览挂载 2 个录播源及对应强绑定时间轴，并支持草稿转发布；前台 `/about` 可公开访问并正常展示录播员致谢墙与贡献者名单。
 
 #### M3：前台核心浏览与空降体验（含主播模型前置补齐）
 - **前置 Schema 与后台小补齐（避免后续返工）**：新增 `streamers` 表及后台主播配置管理界面，为 `streams` 补充 `streamer_id`、`stop_time`、`duration_sec`、`external_source`、`external_live_id` 字段与 SQL 迁移；前台与公共接口优先读取 `streamers`（库空时回退 `site.config.ts` 兜底值）。

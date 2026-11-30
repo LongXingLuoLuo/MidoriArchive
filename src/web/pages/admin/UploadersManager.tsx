@@ -14,8 +14,10 @@ import {
   createUploader,
   deleteUploader,
   listUploaders,
+  syncUploader,
   updateUploader,
 } from "@/web/api/admin";
+import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import {
   SOURCE_TYPES,
@@ -76,7 +78,8 @@ export function UploadersManager() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // 删除状态
+  // 同步 & 删除状态
+  const [syncingId, setSyncingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -202,6 +205,25 @@ export function UploadersManager() {
       setFormError(extractErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSync = async (uploader: UploaderDto) => {
+    setSyncingId(uploader.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await syncUploader(uploader.id);
+      setUploaders((prev) =>
+        sortUploadersList(
+          prev.map((item) => (item.id === updated.id ? updated : item)),
+        ),
+      );
+      setNotice(`已同步录播员「${updated.name}」的最新 B 站头像与昵称。`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSyncingId(null);
     }
   };
 
@@ -384,7 +406,9 @@ export function UploadersManager() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {uploaders.map((uploader) => {
               const statusMeta = UPLOADER_STATUS_META[uploader.status];
+              const isSyncing = syncingId === uploader.id;
               const isDeleting = deletingId === uploader.id;
+              const isBusy = isSyncing || isDeleting;
               const isConfirming = confirmDeleteId === uploader.id;
 
               return (
@@ -410,11 +434,18 @@ export function UploadersManager() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-semibold text-ink break-words leading-snug">
-                        {uploader.name}
-                      </h3>
-                      <span className="ui-timestamp">UID {uploader.uid}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <UploaderAvatar
+                        url={uploader.avatarUrl}
+                        name={uploader.name}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <h3 className="text-base font-semibold text-ink break-words leading-snug">
+                          {uploader.name}
+                        </h3>
+                        <span className="ui-timestamp">UID {uploader.uid}</span>
+                      </div>
                     </div>
 
                     {isConfirming && (
@@ -442,10 +473,19 @@ export function UploadersManager() {
                       B 站主页 ↗
                     </a>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={isDeleting}
+                        disabled={isBusy}
+                        onClick={() => void handleSync(uploader)}
+                        className="ui-btn-secondary ui-btn-sm"
+                      >
+                        {isSyncing ? "同步中..." : "同步"}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
                         onClick={() => openEdit(uploader)}
                         className="ui-btn-secondary ui-btn-sm"
                       >
@@ -456,7 +496,7 @@ export function UploadersManager() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={isDeleting}
+                            disabled={isBusy}
                             onClick={() => void handleDelete(uploader)}
                             className="ui-btn-danger ui-btn-sm"
                           >
@@ -464,7 +504,7 @@ export function UploadersManager() {
                           </button>
                           <button
                             type="button"
-                            disabled={isDeleting}
+                            disabled={isBusy}
                             onClick={() => setConfirmDeleteId(null)}
                             className="ui-btn-ghost ui-btn-sm"
                           >
@@ -474,7 +514,7 @@ export function UploadersManager() {
                       ) : (
                         <button
                           type="button"
-                          disabled={isDeleting}
+                          disabled={isBusy}
                           onClick={() => setConfirmDeleteId(uploader.id)}
                           className="ui-btn-ghost ui-btn-sm text-status-danger"
                         >

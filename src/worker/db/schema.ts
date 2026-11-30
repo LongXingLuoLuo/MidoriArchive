@@ -16,11 +16,17 @@ export const streamCategories = sqliteTable("stream_categories", {
 ]);
 
 export const uploaders = sqliteTable("uploaders", {
-  id: text("id").primaryKey(), uid: text("uid").notNull().unique(), name: text("name").notNull(),
+  id: text("id").primaryKey(), uid: text("uid").notNull().unique(), name: text("name").notNull(), avatarUrl: text("avatar_url"),
   defaultSourceType: text("default_source_type").notNull().default("archive_group"), isTracked: integer("is_tracked").notNull().default(1),
   status: text("status").notNull().default("active"),
   createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, (t) => [index("idx_uploaders_status").on(t.status), index("idx_uploaders_tracked").on(t.isTracked)]);
+
+export const contributors = sqliteTable("contributors", {
+  id: text("id").primaryKey(), uid: text("uid").unique(), name: text("name").notNull(), avatarUrl: text("avatar_url"),
+  role: text("role").notNull().default("特别鸣谢"), contributionNote: text("contribution_note"), linkUrl: text("link_url"),
+  createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
+}, (t) => [index("idx_contributors_created").on(t.createdAt)]);
 
 export const videoSources = sqliteTable("video_sources", {
   id: text("id").primaryKey(), streamId: text("stream_id").notNull().references(() => streams.id, { onDelete: "cascade" }),

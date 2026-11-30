@@ -11,6 +11,9 @@ export const siteConfig = {
   phase: "Phase 1 · M2",
   repositoryUrl: "",
   disclaimer: "本站为粉丝维护的非官方开源直播档案索引站，绝不存储或分发任何音视频内容；点击时间轴将直接跳转 B 站原稿件观看。",
+  aboutPurpose: "面向粉丝开源归档明前奶绿的过往直播记录，提供精确时间轴空降和跨场作品进度追踪。",
+  aboutPrinciples: ["绝不存储或分发音视频", "录播外链跳转 B 站原稿件", "多录播源客观平等展示", "元数据与社区共创透明可追溯"] as const,
+  contributorRolePresets: ["课代表", "补档", "校对", "开发", "视觉", "特别鸣谢"] as const,
   defaultTheme: "neutral-mint" as ThemeId,
   themes: [
     { id: "neutral-mint", label: "中性薄荷", description: "清爽的中性薄荷主题" },

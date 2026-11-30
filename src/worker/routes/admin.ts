@@ -6,12 +6,12 @@ import { buildSlugBase, buildWorkSearchText, normalizeSearchText } from "../../s
 import { parseTimelineText } from "../../shared/timelineParser";
 import { SEGMENT_TYPE_VALUES, STREAM_CATEGORY_VALUES, WORK_CATEGORY_VALUES } from "../../shared/types";
 import { createDb } from "../db";
-import { segments, streams, streamCategories, streamTags, streamWorks, tags, videoSources, works, uploaders } from "../db/schema";
+import { contributors, segments, streams, streamCategories, streamTags, streamWorks, tags, videoSources, works, uploaders } from "../db/schema";
 import type { AppEnv } from "../env";
-import { attachWorksProgress, ensureUniqueSlug, getWorkDto, getStreamDetail, isUniqueConstraintError, rebuildStreamSearchText, rebuildStreamsForTag, rebuildStreamsForWork, toSegmentDto, toStreamSummaryDto, toTagDto, toVideoSourceDto, toWorkDto, toUploaderDto, sortUploaders, matchUploaderByUid } from "../services/admin";
+import { attachWorksProgress, ensureUniqueSlug, getWorkDto, getStreamDetail, isUniqueConstraintError, rebuildStreamSearchText, rebuildStreamsForTag, rebuildStreamsForWork, toContributorDto, toSegmentDto, toStreamSummaryDto, toTagDto, toVideoSourceDto, toWorkDto, toUploaderDto, sortUploaders, matchUploaderByUid } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
-import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUploaderName } from "../services/bilibili";
+import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfile } from "../services/bilibili";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => createDb(c.env.DB!);
@@ -31,6 +31,11 @@ const uploaderSchema = z.object({
   defaultSourceType: z.enum(["official", "archive_group", "wild_backup", "clip"]).optional(),
   isTracked: z.boolean().optional(),
   status: z.enum(["active", "retired"]).optional(),
+}).strict();
+const contributorSchema = z.object({
+  uid: z.string().trim().refine((s) => !s || normalizeBilibiliUid(s) !== null).transform((s) => s ? normalizeBilibiliUid(s) : null).nullable().optional(),
+  name: z.string().trim().optional(), role: nonempty.optional(), contributionNote: nullable,
+  linkUrl: z.string().trim().refine((s) => { if (!s) return true; try { return /^https?:\/\//i.test(s) && ["http:", "https:"].includes(new URL(s).protocol); } catch { return false; } }).transform((s) => s || null).nullable().optional(),
 }).strict();
 const status = z.enum(["draft", "published", "archived"]);
 const streamCategoryEnum = z.enum(STREAM_CATEGORY_VALUES);
@@ -87,12 +92,18 @@ adminRoutes.get("/uploaders", async (c) => {
 });
 adminRoutes.post("/uploaders", async (c) => {
   const data = await body(c, uploaderSchema); const { uid, isTracked, name: inputName, ...rest } = data;
-  const name = inputName || await fetchBilibiliUploaderName(uid);
+  const profile = inputName ? { name: inputName, avatarUrl: null } : await fetchBilibiliUserProfile(uid);
   const id = crypto.randomUUID(); const timestamp = now();
-  await db(c).insert(uploaders).values({ ...rest, name, uid,
+  await db(c).insert(uploaders).values({ ...rest, ...profile, uid,
     ...(isTracked === undefined ? {} : { isTracked: Number(isTracked) }), id, createdAt: timestamp, updatedAt: timestamp });
   const [row] = await db(c).select().from(uploaders).where(eq(uploaders.id, id));
   return c.json({ ok: true, item: toUploaderDto(row) }, 201);
+});
+adminRoutes.post("/uploaders/:id/sync", async (c) => {
+  const database = db(c); const id = c.req.param("id"); const [row] = await database.select().from(uploaders).where(eq(uploaders.id, id)); if (!row) missing();
+  const profile = await fetchBilibiliUserProfile(row.uid);
+  await database.update(uploaders).set({ ...profile, updatedAt: now() }).where(eq(uploaders.id, id));
+  const [updated] = await database.select().from(uploaders).where(eq(uploaders.id, id)); return c.json({ ok: true, item: toUploaderDto(updated) });
 });
 adminRoutes.get("/uploaders/:id", async (c) => {
   const [row] = await db(c).select().from(uploaders).where(eq(uploaders.id, c.req.param("id")));
@@ -116,12 +127,42 @@ adminRoutes.get("/bilibili/video", async (c) => {
   const metadata = await fetchBilibiliVideoMetadata(bvid);
   let matchedUploader = matchUploaderByUid((await db(c).select().from(uploaders)).map(toUploaderDto), metadata.uploaderUid);
   const newName = metadata.uploaderName.trim();
-  if (matchedUploader && newName && newName !== matchedUploader.name.trim()) {
-    await db(c).update(uploaders).set({ name: newName, updatedAt: now() }).where(eq(uploaders.id, matchedUploader.id));
+  if (matchedUploader && ((newName && newName !== matchedUploader.name.trim()) || metadata.uploaderAvatarUrl !== matchedUploader.avatarUrl)) {
+    await db(c).update(uploaders).set({ name: newName || matchedUploader.name, avatarUrl: metadata.uploaderAvatarUrl, updatedAt: now() }).where(eq(uploaders.id, matchedUploader.id));
     const [updated] = await db(c).select().from(uploaders).where(eq(uploaders.id, matchedUploader.id));
     matchedUploader = toUploaderDto(updated);
   }
   return c.json({ ok: true, item: { ...metadata, matchedUploader, suggestedSourceType: matchedUploader?.defaultSourceType ?? "wild_backup" } });
+});
+
+adminRoutes.get("/contributors", async (c) => {
+  const q = c.req.query("q")?.trim().toLowerCase();
+  const rows = await db(c).select().from(contributors).orderBy(contributors.createdAt, contributors.id);
+  return c.json({ ok: true, items: rows.filter((row) => !q || [row.name, row.uid, row.role, row.contributionNote].some((value) => value?.toLowerCase().includes(q))).map(toContributorDto) });
+});
+adminRoutes.post("/contributors", async (c) => {
+  const data = await body(c, contributorSchema); if (!data.uid && !data.name) invalid("请至少填写 B 站 UID 或贡献者名称");
+  const profile = data.name ? { name: data.name, avatarUrl: null } : await fetchBilibiliUserProfile(data.uid!);
+  const id = crypto.randomUUID(); const timestamp = now();
+  await db(c).insert(contributors).values({ ...data, ...profile, uid: data.uid ?? null, id, createdAt: timestamp, updatedAt: timestamp });
+  const [row] = await db(c).select().from(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, item: toContributorDto(row) }, 201);
+});
+adminRoutes.patch("/contributors/:id", async (c) => {
+  const data = await body(c, contributorSchema); if (data.name === "") invalid("贡献者名称不能为空");
+  const database = db(c); const id = c.req.param("id"); const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); if (!row) missing();
+  await database.update(contributors).set({ ...data, updatedAt: now() }).where(eq(contributors.id, id));
+  const [updated] = await database.select().from(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, item: toContributorDto(updated) });
+});
+adminRoutes.post("/contributors/:id/sync", async (c) => {
+  const database = db(c); const id = c.req.param("id"); const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); if (!row) missing();
+  if (!row.uid) invalid("该贡献者未绑定 B 站 UID，无法自动同步");
+  const profile = await fetchBilibiliUserProfile(row.uid);
+  await database.update(contributors).set({ ...profile, updatedAt: now() }).where(eq(contributors.id, id));
+  const [updated] = await database.select().from(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, item: toContributorDto(updated) });
+});
+adminRoutes.delete("/contributors/:id", async (c) => {
+  const database = db(c); const id = c.req.param("id"); const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); if (!row) missing();
+  await database.delete(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, id });
 });
 
 adminRoutes.get("/works", async (c) => {

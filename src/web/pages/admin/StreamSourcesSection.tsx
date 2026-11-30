@@ -24,6 +24,7 @@ import {
   lookupBilibiliVideo,
   updateSource,
 } from "@/web/api/admin";
+import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import {
   AVAILABILITY_META,
@@ -157,6 +158,7 @@ export function StreamSourcesSection({
 
   // BV 自动拉取与一键建档状态
   const [lookingUp, setLookingUp] = useState(false);
+  const [fetchedAvatarUrl, setFetchedAvatarUrl] = useState<string | null>(null);
   const [lookupFeedback, setLookupFeedback] = useState<LookupFeedback | null>(
     null,
   );
@@ -212,6 +214,7 @@ export function StreamSourcesSection({
     setForm(EMPTY_FORM);
     setShowManualFields(false);
     setHasFetchedMetadata(false);
+    setFetchedAvatarUrl(null);
     setFormError(null);
     setLookupFeedback(null);
     setQuickCreateError(null);
@@ -229,6 +232,7 @@ export function StreamSourcesSection({
     setForm(toFormState(source));
     setShowManualFields(true);
     setHasFetchedMetadata(false);
+    setFetchedAvatarUrl(source.uploaderAvatarUrl);
     setFormError(null);
     setLookupFeedback(null);
     setQuickCreateError(null);
@@ -275,6 +279,9 @@ export function StreamSourcesSection({
       sourceType: result.suggestedSourceType,
     }));
     setHasFetchedMetadata(true);
+    setFetchedAvatarUrl(
+      result.uploaderAvatarUrl ?? result.matchedUploader?.avatarUrl ?? null,
+    );
 
     if (result.matchedUploader) {
       setLocalUploaders((prev) =>
@@ -722,8 +729,16 @@ export function StreamSourcesSection({
                   >
                     {source.title}
                   </span>
-                  <span className="text-ink-muted shrink-0">
-                    UP 主：
+                  <span className="inline-flex items-center gap-1.5 text-ink-muted shrink-0">
+                    <UploaderAvatar
+                      url={
+                        source.uploaderAvatarUrl ??
+                        linkedUploader?.avatarUrl ??
+                        null
+                      }
+                      name={source.uploaderName}
+                      size="xs"
+                    />
                     <span className="text-ink-secondary">
                       {source.uploaderName}
                     </span>
@@ -910,13 +925,22 @@ export function StreamSourcesSection({
                     {form.title}
                   </p>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
-                    <span>UP 主：{form.uploaderName}</span>
-                    {form.uploaderUid && (
-                      <span className="font-mono text-ink-muted">
-                        UID {form.uploaderUid}
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-ink-secondary">
+                    <UploaderAvatar
+                      url={fetchedAvatarUrl}
+                      name={form.uploaderName}
+                      size="sm"
+                    />
+                    <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="font-medium text-ink">
+                        {form.uploaderName}
                       </span>
-                    )}
+                      {form.uploaderUid && (
+                        <span className="font-mono text-ink-muted">
+                          UID {form.uploaderUid}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {form.pages.length > 0 && (

@@ -58,15 +58,20 @@ it("upgrades legacy orphan segments and duplicate tags with intact foreign keys"
   } finally { database.close(); }
 });
 
-it("applies 0000 through 0005 and preserves existing work data", () => {
+it("applies 0000 through 0006 and preserves existing work and uploader data", () => {
   const database = new DatabaseSync(":memory:");
   try {
     database.exec("PRAGMA foreign_keys=ON");
     const files = readdirSync("drizzle").filter((name) => name.endsWith(".sql")).sort();
     for (const file of files.filter((name) => name < "0005")) database.exec(readFileSync(`drizzle/${file}`, "utf8"));
     database.exec("INSERT INTO works(id,slug,category,title,cover_url,created_at,updated_at) VALUES ('w','w','anime','Work','landscape','t','t')");
+    database.exec("INSERT INTO uploaders(id,uid,name,created_at,updated_at) VALUES ('u','123','Old','t','t')");
     database.exec(readFileSync(`drizzle/${files.find((name) => name.startsWith("0005"))!}`, "utf8"));
+    database.exec(readFileSync(`drizzle/${files.find((name) => name.startsWith("0006"))!}`, "utf8"));
     expect(database.prepare("SELECT title,cover_url,poster_url FROM works").get()).toMatchObject({ title: "Work", cover_url: "landscape", poster_url: null });
+    expect(database.prepare("SELECT name,avatar_url FROM uploaders").get()).toMatchObject({ name: "Old", avatar_url: null });
+    database.exec("INSERT INTO contributors(id,name,created_at,updated_at) VALUES ('c1','One','t','t'),('c2','Two','t','t')");
+    expect(database.prepare("SELECT COUNT(*) AS n FROM contributors").get()?.n).toBe(2);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toHaveLength(0);
   } finally { database.close(); }
 });
