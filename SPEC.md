@@ -313,6 +313,8 @@ Danmakus / B站巡检 (Phase 2)
   - 前台公开 `/about` 关于与致谢页面及 `/api/public/about` 接口：免鉴权展示网站目的与合规说明、录播员致谢墙（`referrerPolicy="no-referrer"` 渲染缓存头像）、贡献者感谢名单与开放数据鸣谢。
 - **验收标准**：本地/预览环境通过 Access 验证可进入后台；管理员可维护录播员档案与贡献者感谢名单（支持一键同步 B 站头像昵称）、通过外部多源分流检索批量勾选建档 1 个作品、通过贴 BV 一步创建 1 场直播（含多选直播分类与 `stream_works` 进度联动）、贴 BV 预览挂载 2 个录播源及对应强绑定时间轴，并支持草稿转发布；前台 `/about` 可公开访问并正常展示录播员致谢墙与贡献者名单。
 
+> **临时辅助工具说明（非最终方案）**：仓库现包含临时脚本 `scripts/ingest-recent.ts`（`pnpm ingest:recent`），用于在开发与预览阶段通过本地 Admin API 快速导入最近 N 天（默认 30 天）直播草稿（`draft`）、挂载官方/民间录播与公开切片、匹配作品并弱依赖探测评论区课代表时间轴（支持 `--dry-run`，采用匿名 WBI 检索与公开合集方式，并在导入评论区时间轴时自动将课代表作者 UID 幂等记入 `contributors` 感谢名单）。**该工具仅为当前开发与展示阶段的临时辅助脚本，不作为 Phase 2 正式采集流水线（`/api/ingest/*` + `ingest_jobs` + `uploader_videos`）及最终生产使用的参考实现。**
+
 #### M3：前台核心浏览与空降体验（含主播模型前置补齐）
 - **前置 Schema 与后台小补齐（避免后续返工）**：新增 `streamers` 表及后台主播配置管理界面，为 `streams` 补充 `streamer_id`、`stop_time`、`duration_sec`、`external_source`、`external_live_id` 字段与 SQL 迁移；前台与公共接口优先读取 `streamers`（库空时回退 `site.config.ts` 兜底值）。
 - 实现 Public Web 核心页面与只读 API：
