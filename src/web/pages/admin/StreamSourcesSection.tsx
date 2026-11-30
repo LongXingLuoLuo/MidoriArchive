@@ -22,10 +22,12 @@ import {
   deleteSource,
   listUploaders,
   lookupBilibiliVideo,
+  syncSource,
   updateSource,
 } from "@/web/api/admin";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
+import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import {
   AVAILABILITY_META,
   SOURCE_AVAILABILITIES,
@@ -53,6 +55,7 @@ interface SourceFormState {
   uploaderId: string | null;
   uploaderName: string;
   uploaderUid: string;
+  coverUrl: string;
   sourceType: SourceType;
   availability: SourceAvailability;
   pages: VideoSourcePage[];
@@ -94,6 +97,7 @@ const EMPTY_FORM: SourceFormState = {
   uploaderId: null,
   uploaderName: "",
   uploaderUid: "",
+  coverUrl: "",
   sourceType: "archive_group",
   availability: "active",
   pages: [],
@@ -106,6 +110,7 @@ function toFormState(source: VideoSourceDto): SourceFormState {
     uploaderId: source.uploaderId ?? null,
     uploaderName: source.uploaderName,
     uploaderUid: source.uploaderUid ?? "",
+    coverUrl: source.coverUrl ?? "",
     sourceType: source.sourceType,
     availability: source.availability,
     pages: source.pages,
@@ -166,6 +171,7 @@ export function StreamSourcesSection({
   const [quickCreateError, setQuickCreateError] = useState<string | null>(null);
 
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [sectionError, setSectionError] = useState<string | null>(null);
   const [sectionNotice, setSectionNotice] = useState<string | null>(null);
@@ -274,6 +280,7 @@ export function StreamSourcesSection({
       title: result.title,
       uploaderName: result.uploaderName,
       uploaderUid: result.uploaderUid,
+      coverUrl: result.coverUrl ?? "",
       pages: result.pages,
       uploaderId: result.matchedUploader ? result.matchedUploader.id : null,
       sourceType: result.suggestedSourceType,
@@ -419,6 +426,16 @@ export function StreamSourcesSection({
       return;
     }
 
+    const trimmedCover = form.coverUrl.trim();
+    if (
+      trimmedCover &&
+      !/^https?:\/\//i.test(trimmedCover) &&
+      !trimmedCover.startsWith("/")
+    ) {
+      setFormError("视频封面 URL 需为 http(s) 链接或站内相对路径");
+      return;
+    }
+
     setSaving(true);
     setFormError(null);
     setSectionNotice(null);
@@ -429,6 +446,7 @@ export function StreamSourcesSection({
         uploaderName: trimmedUploader,
         uploaderUid: form.uploaderUid.trim() || null,
         uploaderId: form.uploaderId || null,
+        coverUrl: trimmedCover || null,
         sourceType: form.sourceType,
         availability: form.availability,
         pages: form.pages,
@@ -489,6 +507,23 @@ export function StreamSourcesSection({
       setSectionError(extractErrorMessage(err));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleSyncSource = async (source: VideoSourceDto) => {
+    setSyncingId(source.id);
+    setSectionError(null);
+    setSectionNotice(null);
+    try {
+      const updated = await syncSource(source.id);
+      setSectionNotice(
+        `已刷新录播源「${updated.bvid}」的视频封面与元数据（共 ${updated.pages.length} P）。`,
+      );
+      await onSourcesChange(updated.id);
+    } catch (err) {
+      setSectionError(extractErrorMessage(err));
+    } finally {
+      setSyncingId(null);
     }
   };
 
@@ -582,7 +617,8 @@ export function StreamSourcesSection({
           {sortedSources.map((source) => {
             const availMeta = AVAILABILITY_META[source.availability];
             const isSelected = source.id === activeSourceId;
-            const isBusy = busyId === source.id;
+            const isSyncing = syncingId === source.id;
+            const isBusy = busyId === source.id || isSyncing;
             const isConfirming = confirmDeleteId === source.id;
             const segCount = segmentCountsBySource.get(source.id) ?? 0;
             const linkedUploader = source.uploaderId
@@ -611,156 +647,179 @@ export function StreamSourcesSection({
                   }
                 }}
                 className={[
-                  "ui-source-selectable px-3.5 py-2.5 pl-4 space-y-1.5 text-left cursor-pointer ui-focus-ring",
+                  "ui-source-selectable px-3.5 py-2.5 pl-4 flex flex-col gap-2.5 sm:flex-row sm:items-center text-left cursor-pointer ui-focus-ring",
                   source.availability === "broken" ? "opacity-80" : "",
                 ].join(" ")}
               >
-                {/* 第 1 行：来源类型 + 可用态 + BV 号 + 分 P + 节点数 + 操作按钮 */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    {isSelected && (
-                      <span className="ui-badge ui-badge-ok">当前时间轴</span>
-                    )}
-                    <span className="ui-badge ui-badge-accent">
-                      {siteConfig.sourceTypes[source.sourceType].label}
-                    </span>
-                    <span className={availMeta.badgeClass}>
-                      {availMeta.label}
-                    </span>
-                    <span className="ui-timestamp">{source.bvid}</span>
-                    {source.pages.length > 0 && (
-                      <span className="ui-badge font-mono">
-                        共 {source.pages.length} P
-                      </span>
-                    )}
-                    <span className="ui-badge font-mono">{segCount} 条节点</span>
-                  </div>
+                {/* 左侧：紧凑 16:9 视频封面缩略图 */}
+                <WorkPosterThumb
+                  coverUrl={source.coverUrl}
+                  title={source.title}
+                  categoryLabel={siteConfig.sourceTypes[source.sourceType].label}
+                  size="sm"
+                  className="sm:w-28"
+                />
 
-                  <div
-                    className="flex flex-wrap items-center gap-1 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {bilibiliHref && (
-                      <a
-                        href={bilibiliHref}
-                        target="_blank"
-                        rel="noreferrer"
+                {/* 右侧：两行紧凑信息与操作区 */}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {/* 第 1 行：来源类型 + 可用态 + BV 号 + 分 P + 节点数 + 操作按钮 */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      {isSelected && (
+                        <span className="ui-badge ui-badge-ok">当前时间轴</span>
+                      )}
+                      <span className="ui-badge ui-badge-accent">
+                        {siteConfig.sourceTypes[source.sourceType].label}
+                      </span>
+                      <span className={availMeta.badgeClass}>
+                        {availMeta.label}
+                      </span>
+                      <span className="ui-timestamp">{source.bvid}</span>
+                      {source.pages.length > 0 && (
+                        <span className="ui-badge font-mono">
+                          共 {source.pages.length} P
+                        </span>
+                      )}
+                      <span className="ui-badge font-mono">
+                        {segCount} 条节点
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {bilibiliHref && (
+                        <a
+                          href={bilibiliHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ui-btn-secondary ui-btn-sm"
+                        >
+                          打开 B 站 ↗
+                        </a>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleSyncSource(source)}
                         className="ui-btn-secondary ui-btn-sm"
                       >
-                        打开 B 站 ↗
-                      </a>
-                    )}
-
-                    {source.availability !== "active" ? (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleQuickAvailability(source, "active")
-                        }
-                        className="ui-btn-ghost ui-btn-sm"
-                      >
-                        标为可用
+                        {isSyncing ? "刷新中..." : "刷新"}
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleQuickAvailability(source, "broken")
-                        }
-                        className="ui-btn-ghost ui-btn-sm"
-                      >
-                        标为失效
-                      </button>
-                    )}
 
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => openEdit(source)}
-                      className="ui-btn-secondary ui-btn-sm"
-                    >
-                      编辑
-                    </button>
-
-                    {isConfirming ? (
-                      <div className="inline-flex items-center gap-1">
+                      {source.availability !== "active" ? (
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleDelete(source)}
-                          className="ui-btn-danger ui-btn-sm"
-                        >
-                          {isBusy ? "..." : "确认"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteId(null)}
+                          onClick={() =>
+                            void handleQuickAvailability(source, "active")
+                          }
                           className="ui-btn-ghost ui-btn-sm"
                         >
-                          取消
+                          标为可用
                         </button>
-                      </div>
-                    ) : (
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleQuickAvailability(source, "broken")
+                          }
+                          className="ui-btn-ghost ui-btn-sm"
+                        >
+                          标为失效
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => setConfirmDeleteId(source.id)}
-                        className="ui-btn-ghost ui-btn-sm text-status-danger"
+                        onClick={() => openEdit(source)}
+                        className="ui-btn-secondary ui-btn-sm"
                       >
-                        删除
+                        编辑
                       </button>
+
+                      {isConfirming ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDelete(source)}
+                            className="ui-btn-danger ui-btn-sm"
+                          >
+                            {busyId === source.id ? "..." : "确认"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="ui-btn-ghost ui-btn-sm"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteId(source.id)}
+                          className="ui-btn-ghost ui-btn-sm text-status-danger"
+                        >
+                          删除
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 第 2 行：稿件标题 + UP 主头像与空间链接 */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
+                    <span
+                      className={[
+                        "text-sm font-medium text-ink truncate max-w-full sm:max-w-[58%]",
+                        source.availability === "broken"
+                          ? "line-through text-ink-muted"
+                          : "",
+                      ].join(" ")}
+                      title={source.title}
+                    >
+                      {source.title}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-ink-muted shrink-0">
+                      <UploaderAvatar
+                        url={
+                          source.uploaderAvatarUrl ??
+                          linkedUploader?.avatarUrl ??
+                          null
+                        }
+                        name={source.uploaderName}
+                        size="xs"
+                      />
+                      <span className="text-ink-secondary">
+                        {source.uploaderName}
+                      </span>
+                    </span>
+                    {linkedUploader && (
+                      <span className="text-[11px] text-accent shrink-0">
+                        {linkedUploader.name === source.uploaderName
+                          ? "· 已归档录播员"
+                          : `· 录播员库：${linkedUploader.name}`}
+                      </span>
+                    )}
+                    {spaceUid && (
+                      <a
+                        href={buildBilibiliSpaceUrl(spaceUid)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-mono text-ink-secondary hover:text-accent hover:underline shrink-0"
+                      >
+                        UID {spaceUid} ↗
+                      </a>
                     )}
                   </div>
-                </div>
-
-                {/* 第 2 行：稿件标题 + UP 主与空间链接 */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
-                  <span
-                    className={[
-                      "text-sm font-medium text-ink truncate max-w-full sm:max-w-[60%]",
-                      source.availability === "broken"
-                        ? "line-through text-ink-muted"
-                        : "",
-                    ].join(" ")}
-                    title={source.title}
-                  >
-                    {source.title}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-ink-muted shrink-0">
-                    <UploaderAvatar
-                      url={
-                        source.uploaderAvatarUrl ??
-                        linkedUploader?.avatarUrl ??
-                        null
-                      }
-                      name={source.uploaderName}
-                      size="xs"
-                    />
-                    <span className="text-ink-secondary">
-                      {source.uploaderName}
-                    </span>
-                  </span>
-                  {linkedUploader && (
-                    <span className="text-[11px] text-accent shrink-0">
-                      {linkedUploader.name === source.uploaderName
-                        ? "· 已归档录播员"
-                        : `· 录播员库：${linkedUploader.name}`}
-                    </span>
-                  )}
-                  {spaceUid && (
-                    <a
-                      href={buildBilibiliSpaceUrl(spaceUid)}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="font-mono text-ink-secondary hover:text-accent hover:underline shrink-0"
-                    >
-                      UID {spaceUid} ↗
-                    </a>
-                  )}
                 </div>
               </div>
             );
@@ -921,25 +980,39 @@ export function StreamSourcesSection({
                     </button>
                   </div>
 
-                  <p className="text-sm font-semibold text-ink leading-snug break-words">
-                    {form.title}
-                  </p>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                    {form.coverUrl.trim() && (
+                      <WorkPosterThumb
+                        coverUrl={form.coverUrl}
+                        title={form.title}
+                        categoryLabel={
+                          siteConfig.sourceTypes[form.sourceType].label
+                        }
+                        size="md"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="text-sm font-semibold text-ink leading-snug break-words">
+                        {form.title}
+                      </p>
 
-                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-ink-secondary">
-                    <UploaderAvatar
-                      url={fetchedAvatarUrl}
-                      name={form.uploaderName}
-                      size="sm"
-                    />
-                    <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span className="font-medium text-ink">
-                        {form.uploaderName}
-                      </span>
-                      {form.uploaderUid && (
-                        <span className="font-mono text-ink-muted">
-                          UID {form.uploaderUid}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2.5 text-xs text-ink-secondary">
+                        <UploaderAvatar
+                          url={fetchedAvatarUrl}
+                          name={form.uploaderName}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="font-medium text-ink">
+                            {form.uploaderName}
+                          </span>
+                          {form.uploaderUid && (
+                            <span className="font-mono text-ink-muted">
+                              UID {form.uploaderUid}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -1162,6 +1235,36 @@ export function StreamSourcesSection({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="sm:col-span-12">
+                <div className="ui-panel p-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <WorkPosterThumb
+                    coverUrl={form.coverUrl}
+                    title={form.title}
+                    categoryLabel="视频封面"
+                    size="sm"
+                    className="sm:w-28"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <label htmlFor="modal-src-cover" className="ui-label">
+                      视频封面 URL（选填，16:9，拉取 BV 时自动填充）
+                    </label>
+                    <input
+                      id="modal-src-cover"
+                      type="url"
+                      placeholder="https://..."
+                      value={form.coverUrl}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          coverUrl: e.target.value,
+                        }))
+                      }
+                      className="ui-input font-mono text-xs"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           )}

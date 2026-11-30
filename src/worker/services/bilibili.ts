@@ -41,7 +41,7 @@ export async function fetchBilibiliUploaderName(uid: string, fetcher?: typeof fe
 }
 
 export async function fetchBilibiliVideoMetadata(bvid: string, fetcher: typeof fetch = testFetcher ?? fetch): Promise<{
-  bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; pubDate: string | null; pages: VideoSourcePage[];
+  bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null; pages: VideoSourcePage[];
 }> {
   try {
     const response = await fetcher(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
@@ -50,7 +50,7 @@ export async function fetchBilibiliVideoMetadata(bvid: string, fetcher: typeof f
     });
     if (response.status === 412) throw risk();
     if (!response.ok) throw failed();
-    const json = await response.json() as { code?: number; data?: { bvid?: unknown; title?: unknown; owner?: { name?: unknown; mid?: unknown; face?: unknown }; pubdate?: unknown; pages?: unknown } };
+    const json = await response.json() as { code?: number; data?: { bvid?: unknown; title?: unknown; pic?: unknown; owner?: { name?: unknown; mid?: unknown; face?: unknown }; pubdate?: unknown; pages?: unknown } };
     if ([-352, -412, -401].includes(json.code!)) throw risk();
     if ([-404, 62002, 62004].includes(json.code!)) throw new BilibiliLookupError(404, "未找到对应的 B 站稿件，请检查 BV 号是否正确或稿件是否已失效");
     const data = json.data;
@@ -60,7 +60,7 @@ export async function fetchBilibiliVideoMetadata(bvid: string, fetcher: typeof f
       page: page.page, part: page.part, durationSec: Math.max(0, Math.round(page.duration)),
     })) : [];
     return { bvid: typeof data.bvid === "string" ? data.bvid : bvid, title: data.title, uploaderName: data.owner.name,
-      uploaderUid: data.owner.mid == null ? "" : String(data.owner.mid), uploaderAvatarUrl: normalizeHttpsUrl(data.owner.face), pubDate, pages };
+      uploaderUid: data.owner.mid == null ? "" : String(data.owner.mid), uploaderAvatarUrl: normalizeHttpsUrl(data.owner.face), coverUrl: normalizeHttpsUrl(data.pic), pubDate, pages };
   } catch (error) {
     if (error instanceof BilibiliLookupError) throw error;
     throw failed();

@@ -36,7 +36,7 @@ export const videoSources = sqliteTable("video_sources", {
   bvid: text("bvid").notNull(), title: text("title").notNull(), uploaderName: text("uploader_name").notNull(),
   uploaderUid: text("uploader_uid"), uploaderId: text("uploader_id").references(() => uploaders.id, { onDelete: "set null" }), sourceType: text("source_type").notNull(),
   availability: text("availability").notNull().default("active"),
-  pagesJson: text("pages_json"), lastCheckedAt: text("last_checked_at"),
+  pagesJson: text("pages_json"), lastCheckedAt: text("last_checked_at"), coverUrl: text("cover_url"),
   createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, (t) => [
   index("idx_video_sources_stream_avail_type").on(t.streamId, t.availability, t.sourceType),

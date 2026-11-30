@@ -58,7 +58,7 @@ it("upgrades legacy orphan segments and duplicate tags with intact foreign keys"
   } finally { database.close(); }
 });
 
-it("applies 0000 through 0007 and preserves existing work and uploader data", () => {
+it("applies 0000 through 0008 and preserves existing work, source and uploader data", () => {
   const database = new DatabaseSync(":memory:");
   try {
     database.exec("PRAGMA foreign_keys=ON");
@@ -69,6 +69,10 @@ it("applies 0000 through 0007 and preserves existing work and uploader data", ()
     database.exec(readFileSync(`drizzle/${files.find((name) => name.startsWith("0005"))!}`, "utf8"));
     database.exec(readFileSync(`drizzle/${files.find((name) => name.startsWith("0006"))!}`, "utf8"));
     database.exec(readFileSync(`drizzle/${files.find((name) => name.startsWith("0007"))!}`, "utf8"));
+    database.exec("INSERT INTO streams(id,stream_date,title,created_at,updated_at) VALUES ('s','2020-01-01','Stream','t','t')");
+    database.exec("INSERT INTO video_sources(id,stream_id,bvid,title,uploader_name,source_type,created_at,updated_at) VALUES ('v','s','BV1234567890','Old video','Old','official','t','t')");
+    database.exec(readFileSync(`drizzle/${files.find((name) => name.startsWith("0008"))!}`, "utf8"));
+    expect(database.prepare("SELECT title,cover_url FROM video_sources").get()).toMatchObject({ title: "Old video", cover_url: null });
     database.exec("INSERT INTO site_settings(key,value_json,updated_at) VALUES ('test','{}','t')");
     expect(database.prepare("SELECT key FROM site_settings").get()?.key).toBe("test");
     expect(database.prepare("SELECT title,cover_url,poster_url FROM works").get()).toMatchObject({ title: "Work", cover_url: "landscape", poster_url: null });

@@ -40,13 +40,13 @@ export interface UploaderDto {
   createdAt: string; updatedAt: string;
 }
 export interface BilibiliVideoLookupResult {
-  bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; pubDate: string | null;
+  bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null;
   pages: VideoSourcePage[]; matchedUploader: UploaderDto | null;
   suggestedSourceType: SourceType;
 }
 export interface VideoSourceDto {
   id: string; streamId: string; bvid: string; title: string; uploaderName: string; uploaderUid: string | null;
-  uploaderId: string | null; uploaderAvatarUrl: string | null;
+  uploaderId: string | null; uploaderAvatarUrl: string | null; coverUrl: string | null;
   sourceType: SourceType; availability: SourceAvailability; pages: VideoSourcePage[];
   lastCheckedAt: string | null; createdAt: string; updatedAt: string;
 }

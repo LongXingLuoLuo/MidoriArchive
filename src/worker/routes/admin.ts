@@ -19,6 +19,10 @@ const db = (c: Context<AppEnv>) => createDb(c.env.DB!);
 const now = () => new Date().toISOString();
 const nonempty = z.string().trim().min(1);
 const nullable = z.string().nullable().optional();
+const optionalUrl = z.string().trim().refine((s) => {
+  if (!s) return true;
+  try { return /^https?:\/\//i.test(s) && ["http:", "https:"].includes(new URL(s).protocol); } catch { return false; }
+}).transform((s) => s || null).nullable().optional();
 const nullableId = nonempty.nullable().optional();
 const workSchema = z.object({
   slug: nonempty.optional(), category: z.enum(WORK_CATEGORY_VALUES), title: nonempty,
@@ -54,7 +58,7 @@ const sourceSchema = z.object({
   sourceType: z.enum(["official", "archive_group", "wild_backup", "clip"]),
   availability: z.enum(["active", "reported", "broken"]).optional(),
   pages: z.array(z.object({ page: z.number().int().positive(), part: z.string(), durationSec: z.number().nonnegative() }).strict()).optional(),
-  lastCheckedAt: nullable,
+  lastCheckedAt: nullable, coverUrl: optionalUrl,
 }).strict();
 const segmentType = z.enum(SEGMENT_TYPE_VALUES);
 const segmentSchema = z.object({
@@ -286,7 +290,8 @@ adminRoutes.get("/streams", async (c) => {
   const rows = await database.select().from(streams).orderBy(desc(streams.streamDate), desc(streams.startTime), desc(streams.createdAt));
   const items = await Promise.all(rows.filter((x) => (!filter || x.status === filter) && (!q || x.searchText.includes(normalizeSearchText([q])))).map(async (row) => {
     const detail = (await getStreamDetail(database, row.id))!;
-    return { ...toStreamSummaryDto(row, detail.categories), sourceCount: detail.sources.length, segmentCount: detail.segments.length, tags: detail.tags, works: detail.works };
+    return { ...toStreamSummaryDto(row, detail.categories), sourceCount: detail.sources.length, segmentCount: detail.segments.length, tags: detail.tags, works: detail.works,
+      coverUrl: detail.sources.find((source) => source.coverUrl)?.coverUrl ?? null };
   }));
   return c.json({ ok: true, items: items.filter((item) => !category || item.categories.some((value) => value === category)) });
 });
@@ -354,6 +359,21 @@ adminRoutes.patch("/sources/:id", async (c) => {
   const { pages, bvid, ...rest } = data;
   await database.update(videoSources).set({ ...rest, ...(bvid === undefined ? {} : { bvid: normalizeBvid(bvid)! }), ...(pages === undefined ? {} : { pagesJson: JSON.stringify(pages) }), updatedAt: now() }).where(eq(videoSources.id, id));
   const [row] = await database.select().from(videoSources).where(eq(videoSources.id, id)); return c.json({ ok: true, item: toVideoSourceDto(row) });
+});
+adminRoutes.post("/sources/:id/sync", async (c) => {
+  const database = db(c); const id = c.req.param("id");
+  const [old] = await database.select().from(videoSources).where(eq(videoSources.id, id)); if (!old) missing();
+  const metadata = await fetchBilibiliVideoMetadata(old.bvid); const timestamp = now();
+  await database.update(videoSources).set({ title: metadata.title, coverUrl: metadata.coverUrl,
+    pagesJson: JSON.stringify(metadata.pages), uploaderName: metadata.uploaderName,
+    uploaderUid: metadata.uploaderUid || null, lastCheckedAt: timestamp, updatedAt: timestamp }).where(eq(videoSources.id, id));
+  const [linked] = old.uploaderId ? await database.select().from(uploaders).where(eq(uploaders.id, old.uploaderId)) : [];
+  const [matched] = !linked && metadata.uploaderUid ? await database.select().from(uploaders).where(eq(uploaders.uid, metadata.uploaderUid)) : [];
+  const uploader = linked ?? matched;
+  if (uploader) await database.update(uploaders).set({ name: metadata.uploaderName.trim() || uploader.name,
+    avatarUrl: metadata.uploaderAvatarUrl, updatedAt: timestamp }).where(eq(uploaders.id, uploader.id));
+  const [row] = await database.select().from(videoSources).where(eq(videoSources.id, id));
+  return c.json({ ok: true, item: toVideoSourceDto(row, linked ? metadata.uploaderAvatarUrl : null) });
 });
 adminRoutes.delete("/sources/:id", async (c) => {
   const database = db(c); const id = c.req.param("id"); const [old] = await database.select().from(videoSources).where(eq(videoSources.id, id)); if (!old) missing();

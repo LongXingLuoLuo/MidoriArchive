@@ -120,3 +120,41 @@ it("caches and synchronizes avatars and exposes them on video sources", async ()
   await request("POST", `/streams/${stream.id}/sources`, { bvid: "BV1234567890", title: "V", uploaderName: "Snapshot", sourceType: "official", uploaderId: uploader.id }, 201);
   expect((await request("GET", `/streams/${stream.id}`)).item.sources[0].uploaderAvatarUrl).toBe("https://example.com/c.jpg");
 });
+
+it("extracts video covers and synchronizes source metadata, pages and linked uploader", async () => {
+  const { request } = setup();
+  setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: {
+    title: "Updated title", pic: "http://example.com/cover.jpg",
+    owner: { name: "Refreshed", mid: 42, face: "http://example.com/avatar.jpg" },
+    pages: [{ page: 1, part: "Part one", duration: 11.6 }, { page: 2, part: "Part two", duration: 30 }],
+  } })) as typeof fetch);
+  expect((await request("GET", "/bilibili/video?bvid=BV1234567890")).item.coverUrl).toBe("https://example.com/cover.jpg");
+  const uploader = (await request("POST", "/uploaders", { uid: "42", name: "Original" }, 201)).item;
+  const stream = (await request("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
+  const source = (await request("POST", `/streams/${stream.id}/sources`, { bvid: "BV1234567890", title: "Old", uploaderName: "Old",
+    uploaderId: uploader.id, sourceType: "official", coverUrl: "http://example.com/old.jpg" }, 201)).item;
+  expect(source.coverUrl).toBe("http://example.com/old.jpg");
+  expect((await request("PATCH", `/sources/${source.id}`, { coverUrl: "https://example.com/edit.jpg" })).item.coverUrl).toBe("https://example.com/edit.jpg");
+  await request("PATCH", `/sources/${source.id}`, { coverUrl: "javascript:alert(1)" }, 400);
+  const synced = (await request("POST", `/sources/${source.id}/sync`)).item;
+  expect(synced).toMatchObject({ title: "Updated title", coverUrl: "https://example.com/cover.jpg", uploaderName: "Refreshed", uploaderUid: "42",
+    uploaderAvatarUrl: "https://example.com/avatar.jpg", lastCheckedAt: expect.any(String), pages: [
+      { page: 1, part: "Part one", durationSec: 12 }, { page: 2, part: "Part two", durationSec: 30 },
+    ] });
+  expect((await request("GET", `/uploaders/${uploader.id}`)).item).toMatchObject({ name: "Refreshed", avatarUrl: "https://example.com/avatar.jpg" });
+  await request("POST", `/streams/${stream.id}/sources`, { bvid: "BV1234567891", title: "Backup", uploaderName: "U", sourceType: "clip", coverUrl: "https://example.com/backup.jpg" }, 201);
+  expect((await request("GET", "/streams")).items[0].coverUrl).toBe("https://example.com/cover.jpg");
+  await request("POST", "/sources/not-found/sync", undefined, 404);
+  expect((await request("PATCH", `/sources/${source.id}`, { coverUrl: "" })).item.coverUrl).toBeNull();
+  expect((await request("GET", "/streams")).items[0].coverUrl).toBe("https://example.com/backup.jpg");
+});
+
+it("synchronizes an unlinked source's matching uploader without changing the source link", async () => {
+  const { request } = setup();
+  const uploader = (await request("POST", "/uploaders", { uid: "7", name: "Old" }, 201)).item;
+  const stream = (await request("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
+  const source = (await request("POST", `/streams/${stream.id}/sources`, { bvid: "BV1234567890", title: "Old", uploaderName: "Old", sourceType: "official" }, 201)).item;
+  setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "V", pic: "javascript:bad", owner: { name: "Updated", mid: 7 }, pages: [] } })) as typeof fetch);
+  expect((await request("POST", `/sources/${source.id}/sync`)).item).toMatchObject({ uploaderId: null, coverUrl: null, uploaderAvatarUrl: null });
+  expect((await request("GET", `/uploaders/${uploader.id}`)).item.name).toBe("Updated");
+});

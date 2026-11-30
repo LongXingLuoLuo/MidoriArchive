@@ -60,7 +60,7 @@ export function toVideoSourceDto(row: typeof videoSources.$inferSelect, uploader
     return Number.isInteger(page.page) && typeof page.part === "string" && typeof page.durationSec === "number" && Number.isFinite(page.durationSec);
   });
   const { pagesJson: _pagesJson, ...rest } = row;
-  return { ...rest, uploaderId: row.uploaderId ?? null, uploaderAvatarUrl, pages, sourceType: row.sourceType as VideoSourceDto["sourceType"], availability: row.availability as VideoSourceDto["availability"] };
+  return { ...rest, coverUrl: row.coverUrl ?? null, uploaderId: row.uploaderId ?? null, uploaderAvatarUrl, pages, sourceType: row.sourceType as VideoSourceDto["sourceType"], availability: row.availability as VideoSourceDto["availability"] };
 }
 export const toSegmentDto = (row: typeof segments.$inferSelect): SegmentDto =>
   ({ ...row, segmentType: (row.segmentType as SegmentDto["segmentType"]) ?? null });

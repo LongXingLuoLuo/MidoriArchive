@@ -19,6 +19,7 @@ import {
   type AdminStreamListItem,
 } from "@/web/api/admin";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
+import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import {
   STREAM_CATEGORIES,
   STREAM_STATUS_META,
@@ -225,6 +226,7 @@ export function StreamsManager() {
             uploaderName: stagedSource.uploaderName,
             uploaderUid: stagedSource.uploaderUid || null,
             uploaderId: stagedSource.matchedUploader?.id ?? null,
+            coverUrl: stagedSource.coverUrl,
             sourceType: stagedSource.suggestedSourceType,
             pages: stagedSource.pages,
           });
@@ -463,69 +465,88 @@ export function StreamsManager() {
                   key={stream.id}
                   className="ui-card p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
                 >
-                  <div className="space-y-2.5 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="ui-timestamp">
-                        {stream.streamDate}
-                        {stream.startTime ? ` ${stream.startTime}` : ""}
-                      </span>
-                      <span className={statusMeta.badgeClass}>
-                        {statusMeta.label}
-                      </span>
-                      <span className="ui-badge font-mono">
-                        {stream.sourceCount} 个录播源
-                      </span>
-                      <span className="ui-badge font-mono">
-                        {stream.segmentCount} 条时间轴
-                      </span>
-                    </div>
-
-                    <h3 className="text-base font-semibold text-ink leading-snug break-words">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start min-w-0 flex-1">
+                    {stream.coverUrl && (
                       <Link
                         to={`/admin/streams/${stream.id}`}
-                        className="hover:text-accent transition-colors ui-focus-ring rounded-control"
+                        className="shrink-0 block rounded-control ui-focus-ring"
                       >
-                        {stream.title}
+                        <WorkPosterThumb
+                          coverUrl={stream.coverUrl}
+                          title={stream.title}
+                          categoryLabel="直播录播"
+                          size="md"
+                        />
                       </Link>
-                    </h3>
-
-                    {(stream.categories.length > 0 ||
-                      stream.works.length > 0 ||
-                      stream.tags.length > 0) && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {stream.categories.map((cat) => (
-                          <span key={cat} className="ui-badge ui-badge-accent">
-                            {getStreamCategoryLabel(cat)}
-                          </span>
-                        ))}
-
-                        {stream.works.map((sw) => {
-                          const progressText = formatStreamWorkBadge(
-                            sw.episodeEnd,
-                            sw.progressNote,
-                          );
-                          return (
-                            <span
-                              key={sw.workId}
-                              className="ui-badge ui-badge-ok"
-                            >
-                              <span>《{sw.work.title}》</span>
-                              {progressText && (
-                                <span className="font-mono opacity-85">
-                                  · {progressText}
-                                </span>
-                              )}
-                            </span>
-                          );
-                        })}
-
-                        {stream.tags.map((tag) => (
-                          <span key={tag.id} className="ui-badge">
-                            #{tag.name}
-                          </span>
-                        ))}
-                      </div>
                     )}
+
+                    <div className="space-y-2.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="ui-timestamp">
+                          {stream.streamDate}
+                          {stream.startTime ? ` ${stream.startTime}` : ""}
+                        </span>
+                        <span className={statusMeta.badgeClass}>
+                          {statusMeta.label}
+                        </span>
+                        <span className="ui-badge font-mono">
+                          {stream.sourceCount} 个录播源
+                        </span>
+                        <span className="ui-badge font-mono">
+                          {stream.segmentCount} 条时间轴
+                        </span>
+                      </div>
+
+                      <h3 className="text-base font-semibold text-ink leading-snug break-words">
+                        <Link
+                          to={`/admin/streams/${stream.id}`}
+                          className="hover:text-accent transition-colors ui-focus-ring rounded-control"
+                        >
+                          {stream.title}
+                        </Link>
+                      </h3>
+
+                      {(stream.categories.length > 0 ||
+                        stream.works.length > 0 ||
+                        stream.tags.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {stream.categories.map((cat) => (
+                            <span
+                              key={cat}
+                              className="ui-badge ui-badge-accent"
+                            >
+                              {getStreamCategoryLabel(cat)}
+                            </span>
+                          ))}
+
+                          {stream.works.map((sw) => {
+                            const progressText = formatStreamWorkBadge(
+                              sw.episodeEnd,
+                              sw.progressNote,
+                            );
+                            return (
+                              <span
+                                key={sw.workId}
+                                className="ui-badge ui-badge-ok"
+                              >
+                                <span>《{sw.work.title}》</span>
+                                {progressText && (
+                                  <span className="font-mono opacity-85">
+                                    · {progressText}
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })}
+
+                          {stream.tags.map((tag) => (
+                            <span key={tag.id} className="ui-badge">
+                              #{tag.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* 右侧操作按钮区 */}
@@ -690,20 +711,36 @@ export function StreamsManager() {
             {stagedSource && (
               <div
                 role="status"
-                className="ui-alert-ok text-xs flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                className="ui-alert-ok text-xs flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="space-y-0.5 min-w-0">
-                  <p className="font-medium">
-                    已暂存首条录播源：{stagedSource.bvid}（
-                    {siteConfig.sourceTypes[stagedSource.suggestedSourceType].label}
-                    ，含 {stagedSource.pages.length} P）
-                  </p>
-                  <p className="opacity-90 truncate">
-                    UP 主：{stagedSource.uploaderName}
-                    {stagedSource.matchedUploader
-                      ? ` · 已命中录播员库「${stagedSource.matchedUploader.name}」`
-                      : ""}
-                  </p>
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {stagedSource.coverUrl && (
+                    <WorkPosterThumb
+                      coverUrl={stagedSource.coverUrl}
+                      title={stagedSource.title}
+                      categoryLabel={
+                        siteConfig.sourceTypes[stagedSource.suggestedSourceType]
+                          .label
+                      }
+                      size="sm"
+                    />
+                  )}
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-medium">
+                      已暂存首条录播源：{stagedSource.bvid}（
+                      {
+                        siteConfig.sourceTypes[stagedSource.suggestedSourceType]
+                          .label
+                      }
+                      ，含 {stagedSource.pages.length} P）
+                    </p>
+                    <p className="opacity-90 truncate">
+                      UP 主：{stagedSource.uploaderName}
+                      {stagedSource.matchedUploader
+                        ? ` · 已命中录播员库「${stagedSource.matchedUploader.name}」`
+                        : ""}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

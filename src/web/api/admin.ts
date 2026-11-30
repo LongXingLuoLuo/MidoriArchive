@@ -41,6 +41,7 @@ export class AdminApiError extends Error {
 export interface AdminStreamListItem extends StreamSummaryDto {
   sourceCount: number;
   segmentCount: number;
+  coverUrl: string | null;
   tags: TagDto[];
   works: StreamWorkDto[];
 }
@@ -130,6 +131,7 @@ export interface CreateVideoSourceInput {
   uploaderName: string;
   uploaderUid?: string | null;
   uploaderId?: string | null;
+  coverUrl?: string | null;
   sourceType: SourceType;
   availability?: SourceAvailability;
   pages?: VideoSourcePage[];
@@ -688,6 +690,14 @@ export async function deleteSource(id: string): Promise<string> {
     { method: "DELETE" },
   );
   return data.id;
+}
+
+export async function syncSource(id: string): Promise<VideoSourceDto> {
+  const data = await requestJson<{ ok: true; item: VideoSourceDto }>(
+    `/api/admin/sources/${encodeURIComponent(id)}/sync`,
+    { method: "POST" },
+  );
+  return data.item;
 }
 
 // ============================================================================
