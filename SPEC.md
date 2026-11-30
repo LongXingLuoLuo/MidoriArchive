@@ -70,7 +70,7 @@ Danmakus / B站巡检 (Phase 2)
 | --- | --- | --- | --- | --- |
 | **Public Web**（前台只读浏览） | 时间线/打卡日历视图（含无录播骨架场次提示与补档入口）、作品档案库与详情、多条件筛选 + 聚合搜索 + URL Query 同步、单场侧滑抽屉（多录播源切换、失效源降权保留、专属时间轴空降跳转、按需弹窗试看）、随机盲盒抽取 | `streamers`、`streams` (`published`)、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags` | 无 | 公开只读 |
 | **Community Intake**（粉丝免登录轻互动） | 失效源上报、补档投稿、场次/时间轴/作品信息纠错（3 类精简投稿） | 公开目标场次/录播源基础信息 | 仅写入 `submissions`（初始状态 `pending`），**绝不直接改写线上主表** | Turnstile 校验 + IP 哈希限流 |
-| **Admin Studio**（后台录入与审核） | 主播档案与同步配置（`streamers`）、录播员（`uploaders`）、场次（含直播分类多选、贴 BV 一步建草稿与 `stream_works` 场次-作品自动进度联动及批量关联）、多源（默认仅贴 BV 号按需拉取 B 站公开元数据预览确认并按 UID 自动匹配 `uploaders`，异常或主动展开时手填兜底）、强绑定时间轴、作品（Bangumi / Steam / TMDB 多源分流检索、番剧默认按季建档、批量勾选一键建档与场次批量关联；外部托管作品元数据只读化，卡片支持直接切换进度，冷门折叠手填兜底）、扁平标签 CRUD；规则化“课代表”时间轴文本解析导入（Phase 2 接入 AI 清洗与草稿批量审核）；粉丝提交队列审核并一键应用至主表 | 全表全状态（含 `draft` / `archived` / `pending`） | `streamers`、`uploaders`、`streams`、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags`、`stream_tags`、`submissions` 状态流转 | Cloudflare Access + Worker JWT 校验 |
+| **Admin Studio**（后台录入与审核） | 主播档案与同步配置（`streamers`）、录播员（`uploaders`）、场次（含直播分类多选、贴 BV 一步建草稿与 `stream_works` 场次-作品自动进度联动及批量关联）、多源（默认仅贴 BV 号按需拉取 B 站公开元数据预览确认并按 UID 自动匹配 `uploaders`，异常或主动展开时手填兜底）、强绑定时间轴、作品（后端元数据检索服务 Bangumi / Steam / TMDB 与图库服务 TMDB `/images`、Steam 官方横竖资产、AniList、Bangumi 职责解耦；目录勾选弹窗采用信息优先单列列表，番剧默认按季建档，所有已勾选作品入库前后均支持自由修改分类并一步自动双图入库——横图入 `cover_url`、竖图入 `poster_url`；后台作品卡片支持直接切换进度、独立「换图」多源横/竖图墙弹窗 `GET /api/admin/works/:id/artwork` 及独立「换源」弹窗以保留关联场次/时间轴/进度与默认已选封面一键切换元数据来源，外部托管文字元数据零手改，冷门折叠手填兜底）、扁平标签 CRUD；规则化“课代表”时间轴文本解析导入（Phase 2 接入 AI 清洗与草稿批量审核）；粉丝提交队列审核并一键应用至主表 | 全表全状态（含 `draft` / `archived` / `pending`） | `streamers`、`uploaders`、`streams`、`stream_categories`、`stream_works`、`video_sources`、`works`、`segments`、`tags`、`stream_tags`、`submissions` 状态流转 | Cloudflare Access + Worker JWT 校验 |
 | **Ingest Pipeline**（采集与回溯流水线，Phase 2） | ① 基于 `streamers`（`sync_enabled = 1`）从 Danmakus 执行历史场次全量回溯与日常增量同步；② 低频巡检 `uploaders`（`status = 'active' AND is_tracked = 1`）新稿件更新 `uploader_videos`，按通用规则自动匹配挂载 `video_sources` 与分 P；③ 定期低频巡检已录入 `video_sources.bvid` 自动检测失效并刷新只读元数据缓存；④ 弱依赖可选抓取评论区“课代表”时间轴（可开关，失败静默跳过）；Phase 2B 扩展 LLM 清洗与 B 站 AI 总结/字幕兜底 | `streamers`、`uploaders`、`streams`、`works`、`video_sources`、`ingest_jobs` | `uploader_videos`、`streams` / `stream_categories` / `video_sources` / `segments` 及 `ingest_jobs` 日志（日常巡检仅写 `draft`，历史回溯可按显式参数设置初始状态） | 独立 `INGEST_TOKEN` 鉴权 |
 | **Theme & Config Layer**（换肤与站点配置层） | 维护语义级 CSS Design Tokens、站点未初始化时的静态兜底配置（默认站名、外链声明、主题默认项）与核心枚举展示文案（明确区分 11 类 `streamCategories` 直播分类、7 类 `workCategories` 作品体裁与 7 类 `segmentTypes` 流程段落）；主播信息（`streamers`）与录播员（`uploaders`）均归属后台数据库维护，不再硬编码具体 UID 或业务采集参数 | 构建期/运行期配置读取 | 无 | 独立配置文件，便于后期换肤与开源复用 |
 
@@ -166,7 +166,8 @@ Danmakus / B站巡检 (Phase 2)
 | `progress_status` | TEXT | `NOT NULL DEFAULT 'in_progress'`，进度状态，枚举：`planned`（计划中）\| `in_progress`（正在看）\| `completed`（已看完）\| `paused`（断章中）\| `dropped`（已弃坑）；由 `stream_works` 自动聚合派生或按人工终态覆写 |
 | `total_episodes` | INTEGER | 可空，总集数/总话数（由 Bangumi / TMDB 等外部源一键建档自动带入） |
 | `external_ref` | TEXT | `UNIQUE`，可空，外部作品库唯一来源标识（如 `bgm:400602`、`steam:374320`、`tmdb:movie:120`），防重复建档 |
-| `cover_url` | TEXT | 可空，封面图 URL（外部源带入或外链静态资产，前台统一按 2:3 竖版海报规范渲染） |
+| `cover_url` | TEXT | 可空，**16:9 横版封面 / 剧照** URL（由图库服务自动带入或换图弹窗选定，与 `poster_url` 横竖分离、互不污染，供前后台按横版场景优先选用） |
+| `poster_url` | TEXT | 可空，**2:3 竖版海报 / 书封** URL（由图库服务自动带入或换图弹窗选定，与 `cover_url` 横竖分离、互不污染，供前后台按竖版海报场景选用及横版缺图兜底） |
 | `search_text` | TEXT | `NOT NULL DEFAULT ''`，冗余聚合字段（主名称+别称） |
 | `created_at` / `updated_at` | TEXT | `NOT NULL` |
 
@@ -257,7 +258,7 @@ Danmakus / B站巡检 (Phase 2)
 
 3. **跨零点直播日期口径与封面规范**：
    - 直播日期 `stream_date` 统一按北京时间（`Asia/Shanghai`）**开播当天**记录，跨零点场次不拆分日期（如 23:30 开播至次日 02:00 仍归属开播当日）。
-   - `works.cover_url` 为可选项；前端统一按 **2:3 竖版海报规范**渲染封面并默认附带 `referrerPolicy="no-referrer"`，配合加载失败兜底或无图占位卡片以防止外链防盗链导致破图。
+   - `works.cover_url` 为可选项；前端统一按 **16:9 横版封面规范**渲染并保持与 B 站视频封面比例一致：游戏优先采用 Steam 16:9 横版图（`capsule_616x353.jpg`，缺省回退 `header.jpg`）；电影 / 剧集 / 特摄优先采用 TMDB 16:9 官方横版剧照（`backdrop_path`，缺省回退 `poster_path`）；番剧（按季）由 Bangumi 获取简体中文季名与总集数，并自动通过 AniList GraphQL 匹配独立季横版 `bannerImage`；书籍 / 漫画或暂无横图的冷门条目，在 16:9 横框内以“同图虚化铺底 + 居中完整展示原图”兜底；同时默认附带 `referrerPolicy="no-referrer"` 与无图占位卡以防止外链防盗链导致破图。
 
 4. **外部场次数据源、骨架场次展示与采集弱依赖约定**：
    - **场次锚点与录播解耦**：Danmakus 仅提供直播场次骨架（`external_live_id`、精确开播/下播时间、时长、原标题），录播源仍由后台维护的 `uploaders`（`is_tracked = 1`）通用巡检或人工/社区补档挂载；系统代码不硬编码任何粉丝个人 UID 或个人专属命名解析规则。
@@ -284,14 +285,14 @@ Danmakus / B站巡检 (Phase 2)
   - 录播员（`uploaders`）管理 CRUD：新建录播员默认仅填 UID，由后端按 UID 自动拉取并缓存 B 站原名（接口异常时兜底手填）。
   - 场次与多录播源管理：支持绑定多选 `stream_categories` 直播分类、**贴 BV 号一步建草稿**及 `stream_works` 场次-作品关联、批量关联与自动进度联动；多录播源按客观规则排序（不设人为优先级），添加录播源弹窗默认**仅贴 BV 号**按需拉取 B 站公开稿件元数据（标题 / UP 主 / UID / 分 P）并只读预览确认，自动按 UID 匹配 `uploaders`（命中改名时由后端静默刷新 `uploaders.name`；仅接口异常或主动展开时才手填兜底）。
   - 强绑定时间轴节点 CRUD（`source_id NOT NULL`，按 `(page_num, start_sec)` 自动排序，支持 7 类 `segmentTypes` 流程段落标记）与“课代表”时间轴文本的**纯规则解析导入器**（支持常见 `HH:MM:SS` / `MM:SS` / 分 P 标记格式批量转为绑定具体 `source_id` 的时间轴节点），并维护 `search_text` 冗余字段更新逻辑（含场次已绑定的直播分类名称与 `stream_works` 关联作品名）。
-  - 作品档案 CRUD（番剧默认**按季建档**；支持 Bangumi / Steam / TMDB **多源分流检索**，展示真实内容分类徽章、清洗无效日期，支持**批量勾选一键建档（`POST /api/admin/works/batch`）及场次批量关联**；外部托管作品元数据只读化——游戏类不提供人为元数据编辑入口，非游戏托管作品仅提供轻量分类微调，作品卡片支持直接切换进度状态，仅保留冷门折叠手填兜底；`slug` 自动生成、`external_ref` 防重、2:3 竖版封面与 `total_episodes`，进度由 `stream_works` 自动聚合派生）与扁平标签 CRUD（`name` 唯一、`slug` 自动生成）。
+  - 作品档案 CRUD（**元数据服务与图库服务架构解耦**：后端元数据检索 Bangumi / Steam / TMDB 与图库服务 TMDB `/images`、Steam 官方横竖资产、AniList、Bangumi 职责分离；番剧默认**按季建档**；支持**多源分流检索**展示真实内容分类徽章、清洗无效日期，添加新作品的目录勾选弹窗采用**信息优先单列列表**，突出完整标题、原名、发行日期、总集数与双图状态，所有已勾选作品在入库前及入库后均支持自由修改作品分类；支持**批量勾选一键建档（`POST /api/admin/works/batch`）及场次批量关联**，建档一步自动双图入库——16:9 横图入 `cover_url`、2:3 竖图入 `poster_url`；后台作品卡片支持直接切换进度状态，并提供独立的 **「换图」** 选图弹窗（`GET /api/admin/works/:id/artwork`）随时从多源候选横图墙与竖图墙点选切换，以及独立的 **「换源」** 弹窗保留已关联场次、时间轴、进度状态与默认已选封面，一键切换为 Bangumi / Steam / TMDB 的另一条元数据来源并可选同步替换封面或分类；外部托管文字元数据保持零手改，仅保留冷门折叠手填兜底；`slug` 自动生成、`external_ref` 防重、`total_episodes` 自动带入，进度由 `stream_works` 自动聚合派生）与扁平标签 CRUD（`name` 唯一、`slug` 自动生成）。
 - **验收标准**：本地/预览环境通过 Access 验证可进入后台；管理员可维护录播员档案、通过外部多源分流检索批量勾选建档 1 个作品、通过贴 BV 一步创建 1 场直播（含多选直播分类与 `stream_works` 进度联动）、贴 BV 预览挂载 2 个录播源及对应强绑定时间轴，并支持草稿转发布。
 
 #### M3：前台核心浏览与空降体验（含主播模型前置补齐）
 - **前置 Schema 与后台小补齐（避免后续返工）**：新增 `streamers` 表及后台主播配置管理界面，为 `streams` 补充 `streamer_id`、`stop_time`、`duration_sec`、`external_source`、`external_live_id` 字段与 SQL 迁移；前台与公共接口优先读取 `streamers`（库空时回退 `site.config.ts` 兜底值）。
 - 实现 Public Web 核心页面与只读 API：
   - 直播记录首页：支持**时间线列表 / 打卡日历**双视图切换、多条件筛选（11 类 `streamCategories` 直播分类、扁平标签、时间范围）、聚合搜索（基于 `search_text`），并与 **URL Query 双向同步**；兼容展示尚未挂载录播源的骨架场次。
-  - 作品档案库与详情页：按 7 类 `workCategories`（游戏/番剧/电影/特摄/剧集纪录片/书籍漫画/其他）与 2:3 竖版海报展示派生进度状态（最新进度短文与 `MAX(episode_end) / total_episodes`）及关联直播场次列表。
+  - 作品档案库与详情页：按 7 类 `workCategories`（游戏/番剧/电影/特摄/剧集纪录片/书籍漫画/其他）与 16:9 横版封面（与 B 站视频封面比例一致，无横图或书籍/漫画条目在 16:9 横框内采用同图虚化铺底居中完整展示兜底）展示派生进度状态（最新进度短文与 `MAX(episode_end) / total_episodes`）及关联直播场次列表。
   - 单场侧滑抽屉：展示直播时长、多录播源切换器（含 `broken` 源折叠与客观维度排序；无源时展示“暂缺录播/去补档”提示）、当前录播源专属时间轴精确空降（切换至暂无独立时间轴的备用源时折叠参考其他源目录并禁用错误 `p`/`t` 拼接）、**按需弹窗的 B 站外链 `iframe` 试看**。
   - 随机盲盒抽取：支持按**直播分类或作品**条件随机抽取 1 场并打开抽屉。
 - **验收标准**：刷新/分享带筛选参数的 URL 可准确还原视图状态；后台修改主播配置后前台无需重新部署即生效；点击当前源专属时间轴新开标签页准确跳转对应 `bvid`、`p` 与 `t`；切换至无独立时间轴备用源时禁用错误时间参数拼接；所有查询仅返回 `published` 场次。
@@ -341,8 +342,10 @@ Danmakus / B站巡检 (Phase 2)
 4. **时间轴强绑定与场次-作品进度联动决策**：
    - `segments.source_id` 设为 `NOT NULL ON DELETE CASCADE`，时间轴节点强归属某一个具体录播源且严格按 `(page_num, start_sec)` 自动排序（移除 `is_highlight` 与 `sort_order`），消除无源孤儿节点与跨源空降歧义。
    - 场次与作品通过 `stream_works`（含 `episode_end`、`progress_note`）建立多对多关联，作品 `progress_status` / 最新进度短文 / `MAX(episode_end) / total_episodes` 由关联场次自动聚合派生。
-5. **外部作品库 2:3 海报与 B 站元数据只读缓存决策**：
-   - 作品建档优先对接 Bangumi / Steam / TMDB **多源分流检索**（番剧默认**按季建档**，展示真实分类徽章并清洗无效日期，支持**批量勾选一键建档**并通过 `external_ref` 防重，自动带入 `total_episodes` 与封面）；外部托管作品元数据以只读方式托管（游戏类零元数据编辑入口，非游戏托管作品仅保留轻量分类微调，卡片支持直接切换进度状态），仅保留冷门折叠手填兜底；前台统一采用 **2:3 竖版海报**规范渲染并保留 `no-referrer` 与占位图兜底。
+5. **外部作品库元数据与图库解耦、横竖双图与 B 站元数据只读缓存决策**：
+   - **元数据与图库服务职责解耦**：后端元数据检索服务（Bangumi / Steam / TMDB）与图库服务（TMDB `/images`、Steam 官方横竖资产、AniList、Bangumi）职责分离；番剧默认**按季建档**，多源分流检索展示真实分类徽章并清洗无效日期；添加新作品的目录勾选弹窗采用**信息优先单列列表**（突出完整标题、原名、发行日期、总集数与双图状态），支持**批量勾选一键建档**并通过 `external_ref` 防重，建档时一步自动双图入库（16:9 横版封面/剧照入 `cover_url`、2:3 竖版海报/书封入 `poster_url`，横竖分离、互不污染）。
+   - **文字元数据零手改 + 自由改分类 + 独立「换图」「换源」入口**：外部托管作品文字元数据以只读方式托管（零手改），但所有已勾选或已入库作品在入库前及入库后均支持自由修改作品分类（不再限制仅三次元可改分类），卡片支持直接切换进度状态，仅保留冷门折叠手填兜底；同时后台作品卡片提供独立的 **「换图」** 选图弹窗（`GET /api/admin/works/:id/artwork`，随时从多源候选横图墙与竖图墙点选切换）与 **「换源」** 弹窗（保留已关联场次、时间轴、进度状态与默认已选封面，一键切换为 Bangumi / Steam / TMDB 的另一条元数据来源并可选同步替换封面或分类）。
+   - **前后台双图按需选用与 16:9 主卡片兜底**：前后台按横版/竖版场景按需选用 `cover_url` 与 `poster_url`；全站视频/作品关联主卡片统一采用 **16:9 横版封面规范**渲染（游戏优先 Steam `capsule_616x353.jpg` / 回退 `header.jpg`；电影 / 剧集 / 特摄优先 TMDB `backdrop_path` / 回退 `poster_path`；番剧由 Bangumi 获取简体中文季名与总集数并自动通过 AniList GraphQL 匹配独立季横版 `bannerImage`；书籍 / 漫画或暂无横图的冷门条目在 16:9 横框内以 `poster_url` “同图虚化铺底 + 居中完整展示原图”兜底），保证卡片与 B 站视频封面比例一致，并保留 `no-referrer` 与无图占位卡兜底。
    - `video_sources` 中保存的 B 站稿件标题、UP 主与 `pages_json` 定位为**只读本地缓存**，M2 手工阶段仅在贴 BV 录入时按需拉取确认，不反复高频拉取，由 Phase 2 低频巡检统一检测 `bvid` 失效状态并静默刷新缓存。
 6. **Phase 1 文本导入边界**：Phase 1 严格采用纯规则解析“课代表”时间轴文本（时间轴导入零自动巡检与 LLM 依赖，单 BV 公开元数据与外部作品目录仅由管理员在后台操作时按需触发拉取，优先跑通手工闭环），LLM 草稿清洗与自动巡检按计划在 Phase 2 接入。
 7. **站内 `iframe` 试看定位**：明确定位为轻量快速确认画面，弹窗顶部常驻“去 B 站高清空降”主按钮，并在 UI 清晰提示外链播放器可能存在画质受限或不支持精准分 P / 时间戳直达的限制。

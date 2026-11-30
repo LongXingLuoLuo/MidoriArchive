@@ -14,7 +14,10 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
       if (url.includes("storesearch")) return Response.json({ items: [{ id: 1, name: "One" }, { id: 2, name: "Two" }] });
       if (init?.method === "HEAD") return new Response(null, { status: url.includes("/1/") ? 200 : 404 });
       if (url.includes("api.bgm.tv")) return Response.json({ list: [{ id: 42, name_cn: "作品", name: "Original", images: { common: "http://lain.bgm.tv/a.jpg" } }] });
-      if (url.includes("themoviedb")) return Response.json({ results: [{ id: 7, title: "Movie", original_title: "Original", poster_path: "/p.jpg" }] });
+      if (url.includes("themoviedb")) return Response.json({ results: [
+        { id: 7, title: "Movie", original_title: "Original", backdrop_path: "/b.jpg", poster_path: "/p.jpg" },
+        { id: 8, title: "Fallback", poster_path: "/p.jpg" },
+      ] });
       throw new Error("unexpected");
     }) as typeof fetch);
     const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
@@ -24,11 +27,17 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
     const lookup = async (path: string, bindings = env) => (await app.request(`/api/admin/works/lookup?${path}`, {}, bindings)).json() as Promise<any>;
     const game = await lookup("q=test&category=game");
     expect(game.items.map((x: any) => x.provider)).toEqual(["steam", "steam", "bangumi"]);
-    expect(game.items[0].coverUrl).toContain("library_600x900.jpg");
+    expect(game.items[0].coverUrl).toContain("capsule_616x353.jpg");
     expect(game.items[1].coverUrl).toContain("header.jpg");
-    expect(game.items[2]).toMatchObject({ existingWorkId: saved.item.id, coverUrl: "https://lain.bgm.tv/a.jpg" });
+    expect(game.items[2]).toMatchObject({ existingWorkId: saved.item.id, coverUrl: null, posterUrl: "https://lain.bgm.tv/a.jpg" });
+    expect(game.items[0].posterUrl).toContain("library_600x900.jpg");
+    expect(game.items[1].posterUrl).toBeNull();
     const movie = await lookup("q=test&category=movie");
     expect(movie.items[0].externalRef).toBe("tmdb:movie:7");
+    expect(movie.items[0].coverUrl).toBe("https://image.tmdb.org/t/p/w780/b.jpg");
+    expect(movie.items[0].posterUrl).toBe("https://image.tmdb.org/t/p/w500/p.jpg");
+    expect(movie.items[1].coverUrl).toBeNull();
+    expect(movie.items[1].posterUrl).toBe("https://image.tmdb.org/t/p/w500/p.jpg");
     const without = await lookup("q=test&category=movie", { ...env, TMDB_API_TOKEN: "" });
     expect(without.tmdbConfigured).toBe(false); expect(without.items[0].provider).toBe("bangumi");
     setWorkLookupFetcherForTest((async (input: RequestInfo | URL) => {
@@ -41,6 +50,48 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
   } finally { test.sqlite.close(); }
 });
 
+it("enriches up to eight Bangumi anime in a single optional AniList request", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input); calls.push({ url, init });
+    if (url.includes("api.bgm.tv")) return Response.json({ list: Array.from({ length: 10 }, (_, id) => ({
+      id, type: 2, name_cn: `中文${id}`, name: `Japanese ${id}`, images: { common: `http://lain.bgm.tv/${id}.jpg` },
+    })) });
+    return Response.json({ data: { m0: { bannerImage: "https://img.example/banner.jpg" },
+      m1: null, m2: { bannerImage: "http://insecure.example/a.jpg" } }, errors: [{ message: "partial" }] });
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "anime", category: "anime", fetcher });
+  const requests = calls.filter((call) => call.url === "https://graphql.anilist.co");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].init?.method).toBe("POST");
+  expect(new Headers(requests[0].init?.headers).get("content-type")).toBe("application/json");
+  expect(new Headers(requests[0].init?.headers).get("accept")).toBe("application/json");
+  expect(requests[0].init?.signal).toBeInstanceOf(AbortSignal);
+  const body = JSON.parse(String(requests[0].init?.body));
+  expect(body.variables).toEqual(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`q${i}`, `Japanese ${i}`])));
+  expect(body.query).toContain("m7: Media(search: $q7, type: ANIME)");
+  expect(result.items[0].coverUrl).toBe("https://img.example/banner.jpg");
+  expect(result.items[1].coverUrl).toBeNull();
+  expect(result.items[2].coverUrl).toBeNull();
+  expect(result.items[8].coverUrl).toBeNull();
+  expect(result.items[1].posterUrl).toBe("https://lain.bgm.tv/1.jpg");
+  expect(result.warnings).toEqual([]);
+});
+
+it.each(["error", "timeout", "http500"])("silently retains Bangumi covers when AniList has %s", async (failure) => {
+  const fetcher = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("api.bgm.tv")) return Response.json({ list: [
+      { id: 1, type: 2, name: "Anime", images: { common: "http://lain.bgm.tv/cover.jpg" } },
+    ] });
+    if (failure === "http500") return new Response(null, { status: 500 });
+    throw new DOMException("failed", failure === "timeout" ? "TimeoutError" : "NetworkError");
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "anime", category: "anime", fetcher });
+  expect(result.items[0].coverUrl).toBeNull();
+  expect(result.items[0].posterUrl).toBe("https://lain.bgm.tv/cover.jpg");
+  expect(result.warnings).toEqual([]);
+});
+
 it("routes all-category searches across providers and preserves real types", async () => {
   const urls: string[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,7 +101,7 @@ it("routes all-category searches across providers and preserves real types", asy
     if (url.hostname === "api.themoviedb.org") return Response.json({ results: [
       { id: 1, media_type: "person", name: "Person" },
       { id: 2, media_type: "movie", title: "Film", release_date: "2025-02-30" },
-      { id: 3, media_type: "tv", name: "TV", first_air_date: "2025-02-28" },
+      { id: 3, media_type: "tv", name: "TV", genre_ids: [16], first_air_date: "2025-02-28" },
     ] });
     const type = Number(url.searchParams.get("type"));
     return Response.json({ list: [
@@ -64,12 +115,51 @@ it("routes all-category searches across providers and preserves real types", asy
     const params = new URL(url).searchParams; return [params.get("type"), params.get("max_results")];
   })).toEqual([["2", "10"], ["6", "6"], ["4", "5"]]);
   expect(result.items.map((item) => [item.externalRef, item.category, item.categoryEditable])).toEqual([
-    ["bgm:2", "anime", false], ["steam:9", "game", false], ["bgm:6", "drama", true],
-    ["bgm:4", "game", false], ["tmdb:movie:2", "movie", false], ["tmdb:tv:3", "drama", true],
+    ["tmdb:movie:2", "movie", false], ["tmdb:tv:3", "anime", false], ["steam:9", "game", false],
+    ["bgm:2", "anime", false], ["bgm:6", "drama", true], ["bgm:4", "game", false],
   ]);
   expect(result.items[0].releaseDate).toBeNull();
-  expect(result.items[4].releaseDate).toBeNull();
-  expect(result.items[5].releaseDate).toBe("2025-02-28");
+  expect(result.items[3].releaseDate).toBeNull();
+  expect(result.items[1].releaseDate).toBe("2025-02-28");
+});
+
+it("prioritizes matching TMDB backdrops for Bangumi seasons before AniList fallback", async () => {
+  const bodies: any[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("api.bgm.tv")) return Response.json({ list: [
+      { id: 1, type: 2, name_cn: "美好世界 第一季", name: "Wonderful World Season 1", images: { common: "http://lain.bgm.tv/1.jpg" } },
+      { id: 2, type: 2, name_cn: "美好世界 第四季", name: "Wonderful World Season 4", images: { common: "http://lain.bgm.tv/2.jpg" } },
+      { id: 3, type: 2, name_cn: "其他番剧", images: { common: "http://lain.bgm.tv/3.jpg" } },
+    ] });
+    if (url.includes("themoviedb")) return Response.json({ results: [
+      { id: 1, name: "美好世界", original_name: "Wonderful World", backdrop_path: "/wide.jpg" },
+    ] });
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ data: { m0: { bannerImage: "https://example.com/backup.jpg" } } });
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "test", category: "anime", tmdbToken: "token", fetcher });
+  expect(result.items.map((item) => item.provider)).toEqual(["bangumi", "bangumi", "bangumi", "tmdb"]);
+  expect(result.items[0].coverUrl).toBe("https://image.tmdb.org/t/p/w780/wide.jpg");
+  expect(result.items[1].coverUrl).toBe("https://image.tmdb.org/t/p/w780/wide.jpg");
+  expect(result.items[1].posterUrl).toBe("https://lain.bgm.tv/2.jpg");
+  expect(result.items[2].coverUrl).toBe("https://example.com/backup.jpg");
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].variables).toEqual({ q0: "其他番剧" });
+});
+
+it.each(["movie", "drama", "tokusatsu"] as const)("places TMDB before Bangumi and upgrades matching %s covers", async (category) => {
+  const fetcher = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("api.bgm.tv")) return Response.json({ list: [
+      { id: 1, type: 6, name_cn: "假面骑士 第四部", images: { common: "http://lain.bgm.tv/1.jpg" } },
+    ] });
+    return Response.json({ results: [category === "movie" ?
+      { id: 7, title: "假面骑士", backdrop_path: "/wide.jpg" } :
+      { id: 7, name: "假面骑士", backdrop_path: "/wide.jpg" }] });
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "rider", category, tmdbToken: "token", fetcher });
+  expect(result.items.map((item) => item.provider)).toEqual(["tmdb", "bangumi"]);
+  expect(result.items[1].coverUrl).toBe("https://image.tmdb.org/t/p/w780/wide.jpg");
 });
 
 it("returns more than eight results for a specific Bangumi category", async () => {

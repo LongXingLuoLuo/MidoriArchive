@@ -18,6 +18,7 @@ import type {
   UploaderStatus,
   VideoSourceDto,
   VideoSourcePage,
+  WorkArtworkLookupResult,
   WorkCategory,
   WorkDto,
   WorkLookupCandidate,
@@ -62,6 +63,7 @@ export interface CreateWorkInput {
   totalEpisodes?: number | null;
   externalRef?: string | null;
   coverUrl?: string | null;
+  posterUrl?: string | null;
   slug?: string;
 }
 
@@ -350,6 +352,18 @@ export async function batchCreateWorks(
     created: data.created,
     existing: data.existing,
   };
+}
+
+export async function lookupWorkArtwork(
+  workId: string,
+  q?: string,
+): Promise<WorkArtworkLookupResult> {
+  const query = buildQuery({ q });
+  const data = await requestJson<{ ok: true; item: WorkArtworkLookupResult }>(
+    `/api/admin/works/${encodeURIComponent(workId)}/artwork${query}`,
+    { method: "GET" },
+  );
+  return data.item;
 }
 
 export async function listWorks(params?: {

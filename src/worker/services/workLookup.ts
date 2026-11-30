@@ -1,4 +1,5 @@
 import type { WorkCategory, WorkLookupCandidate } from "../../shared/types";
+import { enrichCandidatesArtwork } from "./workArtwork";
 
 type Fetcher = typeof fetch;
 let testFetcher: Fetcher | undefined;
@@ -18,9 +19,9 @@ function mapBangumiType(type: unknown, requested: WorkCategory | "all"): WorkCat
 }
 const candidate = (provider: WorkLookupCandidate["provider"], externalRef: string, category: WorkCategory,
   title: string, originalTitle: string | null, releaseDate: string | null,
-  totalEpisodes: number | null, coverUrl: string | null): WorkLookupCandidate => ({
+  totalEpisodes: number | null, coverUrl: string | null, posterUrl: string | null = null): WorkLookupCandidate => ({
   provider, externalRef, category, title, originalTitle, aliases: originalTitle ? [originalTitle] : [],
-  releaseDate, totalEpisodes, coverUrl, existingWorkId: null,
+  releaseDate, totalEpisodes, coverUrl, posterUrl, existingWorkId: null,
 });
 
 async function json(fetcher: Fetcher, url: string, headers?: HeadersInit): Promise<Item> {
@@ -40,7 +41,7 @@ async function bangumi(query: string, category: WorkCategory | "all", fetcher: F
     const original = text(item.name);
     const cover = text(item.images?.common) ?? text(item.images?.medium) ?? text(item.images?.large);
     return [{ ...candidate("bangumi", `bgm:${item.id}`, mapBangumiType(item.type, category), title, original !== title ? original : null,
-      cleanDate(item.air_date), item.eps_count || item.eps || null, cover?.replace(/^http:\/\/lain\.bgm\.tv\//i, "https://lain.bgm.tv/") ?? null),
+      cleanDate(item.air_date), item.eps_count || item.eps || null, null, cover?.replace(/^http:\/\/lain\.bgm\.tv\//i, "https://lain.bgm.tv/") ?? null),
       categoryEditable: item.type === 6 }];
   });
 }
@@ -48,17 +49,11 @@ async function bangumi(query: string, category: WorkCategory | "all", fetcher: F
 async function steam(query: string, fetcher: Fetcher): Promise<WorkLookupCandidate[]> {
   const result = await json(fetcher, `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(query)}&l=schinese&cc=CN`);
   const items: Item[] = Array.isArray(result.items) ? result.items.slice(0, 6) : [];
-  const mapped = await Promise.all(items.map(async (item): Promise<WorkLookupCandidate | null> => {
+  const mapped = items.map((item): WorkLookupCandidate | null => {
     const title = text(item.name);
     if (!title || item.id == null) return null;
-    const base = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${item.id}`;
-    let cover = `${base}/header.jpg`;
-    try {
-      const response = await fetcher(`${base}/library_600x900.jpg`, { method: "HEAD", signal: AbortSignal.timeout(3000) });
-      if (response.status === 200) cover = `${base}/library_600x900.jpg`;
-    } catch { /* use the standard header when probing fails */ }
-    return { ...candidate("steam", `steam:${item.id}`, "game", title, null, null, null, cover || text(item.tiny_image)), categoryEditable: false };
-  }));
+    return { ...candidate("steam", `steam:${item.id}`, "game", title, null, null, null, null), categoryEditable: false };
+  });
   return mapped.filter((item): item is WorkLookupCandidate => item !== null);
 }
 
@@ -73,9 +68,11 @@ async function tmdb(query: string, category: WorkCategory | "all", token: string
     const title = text(itemKind === "movie" ? item.title : item.name);
     if (!title || item.id == null) return [];
     const original = text(itemKind === "movie" ? item.original_title : item.original_name);
-    return [{ ...candidate("tmdb", `tmdb:${itemKind}:${item.id}`, category === "all" ? (itemKind === "movie" ? "movie" : "drama") : category, title, original !== title ? original : null,
+    const animated = category === "all" && itemKind === "tv" && Array.isArray(item.genre_ids) && item.genre_ids.includes(16);
+    return [{ ...candidate("tmdb", `tmdb:${itemKind}:${item.id}`, category === "all" ? (itemKind === "movie" ? "movie" : animated ? "anime" : "drama") : category, title, original !== title ? original : null,
       cleanDate(itemKind === "movie" ? item.release_date : item.first_air_date), null,
-      text(item.poster_path) ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : null), categoryEditable: itemKind === "tv" }];
+      text(item.backdrop_path) ? `https://image.tmdb.org/t/p/w780${item.backdrop_path}` : null,
+      text(item.poster_path) ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : null), categoryEditable: itemKind === "tv" && !animated }];
   }).slice(0, kind === "multi" ? 6 : 8);
 }
 
@@ -87,17 +84,17 @@ export async function lookupExternalWorks(input: {
   const jobs: Array<{ name: string; run: () => Promise<WorkLookupCandidate[]> }> = [];
   const token = input.tmdbToken?.trim();
   if (category === "all") {
-    jobs.push({ name: "bangumi-anime", run: () => bangumi(query, "all", fetcher, 2, 10) },
-      { name: "steam", run: () => steam(query, fetcher) },
+    if (token) jobs.push({ name: "tmdb", run: () => tmdb(query, "all", token, fetcher) });
+    jobs.push({ name: "steam", run: () => steam(query, fetcher) },
+      { name: "bangumi-anime", run: () => bangumi(query, "all", fetcher, 2, 10) },
       { name: "bangumi-live", run: () => bangumi(query, "all", fetcher, 6, 6) },
       { name: "bangumi-game", run: () => bangumi(query, "all", fetcher, 4, 5) });
-    if (token) jobs.push({ name: "tmdb", run: () => tmdb(query, "all", token, fetcher) });
   } else {
   if (category === "game") jobs.push({ name: "steam", run: () => steam(query, fetcher) });
   const useTmdb = !!token && (category === "movie" || category === "drama" || category === "anime" || category === "tokusatsu");
-  if (useTmdb && (category === "movie" || category === "drama")) jobs.push({ name: "tmdb", run: () => tmdb(query, category, token!, fetcher) });
+  if (useTmdb && (category === "movie" || category === "drama" || category === "tokusatsu")) jobs.push({ name: "tmdb", run: () => tmdb(query, category, token!, fetcher) });
   jobs.push({ name: "bangumi", run: () => bangumi(query, category, fetcher) });
-  if (useTmdb && (category === "anime" || category === "tokusatsu")) jobs.push({ name: "tmdb", run: () => tmdb(query, category, token!, fetcher) });
+  if (useTmdb && category === "anime") jobs.push({ name: "tmdb", run: () => tmdb(query, category, token!, fetcher) });
   }
   const results = await Promise.all(jobs.map(async (job) => {
     try { return { items: await job.run(), warning: null }; }
@@ -108,5 +105,6 @@ export async function lookupExternalWorks(input: {
     if (seen.has(item.externalRef)) return false;
     seen.add(item.externalRef); return true;
   });
+  await enrichCandidatesArtwork(items, { tmdbToken: token, fetcher });
   return { items, warnings: results.flatMap((result) => result.warning ? [result.warning] : []) };
 }

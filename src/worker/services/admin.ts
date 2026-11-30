@@ -11,7 +11,7 @@ function array(value: string | null): unknown[] {
 }
 export function toWorkDto(row: typeof works.$inferSelect): WorkDto {
   const { aliasesJson, searchText: _searchText, ...rest } = row;
-  return { ...rest, aliases: array(aliasesJson).filter((x): x is string => typeof x === "string"), category: row.category as WorkDto["category"], progressStatus: row.progressStatus as WorkDto["progressStatus"], latestEpisode: null, latestProgressNote: null, streamCount: 0 };
+  return { ...rest, posterUrl: row.posterUrl ?? null, aliases: array(aliasesJson).filter((x): x is string => typeof x === "string"), category: row.category as WorkDto["category"], progressStatus: row.progressStatus as WorkDto["progressStatus"], latestEpisode: null, latestProgressNote: null, streamCount: 0 };
 }
 export async function ensureUniqueSlug(db: DbClient, table: typeof works | typeof tags, value: string, excludeId?: string): Promise<string> {
   const base = buildSlugBase([value], table === works ? "work" : "tag");

@@ -532,6 +532,15 @@
     cursor: not-allowed;
   }
 
+  .ui-poster-veil {
+    background-color: color-mix(in srgb, var(--bg-surface) 38%, transparent);
+  }
+
+  .ui-poster-overlay {
+    background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
   .ui-btn-primary:focus-visible,
   .ui-btn-secondary:focus-visible,
   .ui-btn-ghost:focus-visible,

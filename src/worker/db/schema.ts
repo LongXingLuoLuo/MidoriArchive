@@ -39,7 +39,7 @@ export const works = sqliteTable("works", {
   id: text("id").primaryKey(), slug: text("slug").notNull().unique(), category: text("category").notNull(),
   title: text("title").notNull(), aliasesJson: text("aliases_json").notNull().default("[]"),
   progressStatus: text("progress_status").notNull().default("in_progress"), totalEpisodes: integer("total_episodes"),
-  externalRef: text("external_ref").unique(), coverUrl: text("cover_url"), searchText: text("search_text").notNull().default(""),
+  externalRef: text("external_ref").unique(), coverUrl: text("cover_url"), posterUrl: text("poster_url"), searchText: text("search_text").notNull().default(""),
   createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, (t) => [index("idx_works_category_progress").on(t.category, t.progressStatus)]);
 

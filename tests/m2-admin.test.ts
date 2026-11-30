@@ -12,7 +12,7 @@ describe("admin CRUD with real SQLite constraints", () => {
     const post = (items: unknown[]) => app.request("/api/admin/works/batch", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }),
     }, env);
-    const season = (n: number) => ({ title: `Season ${n}`, category: "anime", externalRef: `bgm:${n}` });
+    const season = (n: number) => ({ title: `Season ${n}`, category: "anime", externalRef: `bgm:${n}`, coverUrl: "landscape", posterUrl: "portrait" });
     const first = await post([season(1), season(2), season(1)]);
     expect(first.status).toBe(201);
     const firstResult = await first.json() as any;
@@ -20,6 +20,7 @@ describe("admin CRUD with real SQLite constraints", () => {
     expect(firstResult.existing).toHaveLength(1);
     expect(firstResult.existing[0].id).toBe(firstResult.created[0].id);
     expect(firstResult.created[0]).toMatchObject({ streamCount: 0, latestEpisode: null, latestProgressNote: null });
+    expect(firstResult.created[0]).toMatchObject({ coverUrl: "landscape", posterUrl: "portrait" });
     const second = await post([season(2), season(3)]);
     expect(second.status).toBe(201);
     const secondResult = await second.json() as any;

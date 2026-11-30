@@ -19,17 +19,27 @@ import {
   parseAliasesInput,
 } from "@/web/pages/admin/adminUtils";
 
-const EDITABLE_LIVE_ACTION_CATEGORIES: readonly WorkCategory[] = [
-  "movie",
-  "tokusatsu",
-  "drama",
-  "anime",
-  "other",
-];
-
 export interface SingleStreamProgressInput {
   episodeEnd: number | null;
   progressNote: string | null;
+}
+
+function getArtworkStatusMeta(
+  coverUrl: string | null,
+  posterUrl: string | null,
+): { label: string; badgeClass: string } {
+  const hasCover = Boolean(coverUrl?.trim());
+  const hasPoster = Boolean(posterUrl?.trim());
+  if (hasCover && hasPoster) {
+    return { label: "含横图+竖图", badgeClass: "ui-badge ui-badge-ok" };
+  }
+  if (hasCover) {
+    return { label: "仅横图", badgeClass: "ui-badge" };
+  }
+  if (hasPoster) {
+    return { label: "仅竖图", badgeClass: "ui-badge" };
+  }
+  return { label: "无默认图", badgeClass: "ui-badge" };
 }
 
 export interface WorkLookupPickerSelection {
@@ -64,6 +74,7 @@ interface ManualFormState {
   totalEpisodes: string;
   aliasesText: string;
   coverUrl: string;
+  posterUrl: string;
   streamEpisodeEnd: string;
   streamProgressNote: string;
 }
@@ -75,6 +86,7 @@ const EMPTY_MANUAL_FORM: ManualFormState = {
   totalEpisodes: "",
   aliasesText: "",
   coverUrl: "",
+  posterUrl: "",
   streamEpisodeEnd: "",
   streamProgressNote: "",
 };
@@ -261,6 +273,7 @@ export function WorkLookupPicker({
           totalEpisodes: candidate.totalEpisodes,
           externalRef: candidate.externalRef,
           coverUrl: candidate.coverUrl,
+          posterUrl: candidate.posterUrl,
         });
       }
     }
@@ -295,7 +308,17 @@ export function WorkLookupPicker({
       !/^https?:\/\//i.test(trimmedCover) &&
       !trimmedCover.startsWith("/")
     ) {
-      setManualError("封面 URL 需为 http(s) 链接或站内相对路径");
+      setManualError("横版封面 URL 需为 http(s) 链接或站内相对路径");
+      return;
+    }
+
+    const trimmedPoster = manualForm.posterUrl.trim();
+    if (
+      trimmedPoster &&
+      !/^https?:\/\//i.test(trimmedPoster) &&
+      !trimmedPoster.startsWith("/")
+    ) {
+      setManualError("竖版海报 URL 需为 http(s) 链接或站内相对路径");
       return;
     }
 
@@ -325,6 +348,7 @@ export function WorkLookupPicker({
         totalEpisodes: totalEpParsed.value,
         externalRef: null,
         coverUrl: trimmedCover || null,
+        posterUrl: trimmedPoster || null,
       },
       streamProgress,
     );
@@ -469,30 +493,63 @@ export function WorkLookupPicker({
             </div>
           </div>
 
-          <div className="ui-panel p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <WorkPosterThumb
-              url={manualForm.coverUrl}
-              title={manualForm.title}
-              categoryLabel={getWorkCategoryLabel(manualForm.category)}
-              size="sm"
-            />
-            <div className="flex-1 min-w-0">
-              <label htmlFor="manual-work-cover" className="ui-label">
-                封面图 URL（选填，建议 2:3 竖版）
-              </label>
-              <input
-                id="manual-work-cover"
-                type="url"
-                placeholder="https://..."
-                value={manualForm.coverUrl}
-                onChange={(e) =>
-                  setManualForm((prev) => ({
-                    ...prev,
-                    coverUrl: e.target.value,
-                  }))
-                }
-                className="ui-input font-mono text-xs"
+          <div className="ui-panel p-3.5 space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <WorkPosterThumb
+                orientation="landscape"
+                coverUrl={manualForm.coverUrl}
+                posterUrl={null}
+                title={manualForm.title}
+                categoryLabel="16:9 横图"
+                size="md"
               />
+              <div className="flex-1 min-w-0">
+                <label htmlFor="manual-work-cover" className="ui-label">
+                  横版封面 URL（16:9，选填）
+                </label>
+                <input
+                  id="manual-work-cover"
+                  type="url"
+                  placeholder="https://..."
+                  value={manualForm.coverUrl}
+                  onChange={(e) =>
+                    setManualForm((prev) => ({
+                      ...prev,
+                      coverUrl: e.target.value,
+                    }))
+                  }
+                  className="ui-input font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center pt-3 border-t border-line">
+              <WorkPosterThumb
+                orientation="portrait"
+                posterUrl={manualForm.posterUrl}
+                coverUrl={null}
+                title={manualForm.title}
+                categoryLabel="2:3 竖图"
+                size="sm"
+              />
+              <div className="flex-1 min-w-0">
+                <label htmlFor="manual-work-poster" className="ui-label">
+                  竖版海报 URL（2:3，选填）
+                </label>
+                <input
+                  id="manual-work-poster"
+                  type="url"
+                  placeholder="https://..."
+                  value={manualForm.posterUrl}
+                  onChange={(e) =>
+                    setManualForm((prev) => ({
+                      ...prev,
+                      posterUrl: e.target.value,
+                    }))
+                  }
+                  className="ui-input font-mono text-xs"
+                />
+              </div>
             </div>
           </div>
 
@@ -672,18 +729,18 @@ export function WorkLookupPicker({
         )}
 
         {!searching && results.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-2">
             {results.map((item) => {
               const disabled = isCandidateDisabled(item);
               const selectedEntry = selectedMap.get(item.externalRef);
               const isSelected = Boolean(selectedEntry);
               const effectiveCategory =
                 selectedEntry?.category ?? item.category;
-              const year = item.releaseDate?.slice(0, 4);
-              const canEditCategory =
-                isSelected &&
-                !item.existingWorkId &&
-                item.categoryEditable === true;
+              const canEditCategory = isSelected && !item.existingWorkId;
+              const artworkMeta = getArtworkStatusMeta(
+                item.coverUrl,
+                item.posterUrl,
+              );
 
               const isAlreadyLinkedStream =
                 mode === "stream" &&
@@ -714,85 +771,69 @@ export function WorkLookupPicker({
                     }
                   }}
                   className={[
-                    "ui-source-selectable p-3 flex items-start gap-3 text-left ui-focus-ring",
+                    "ui-source-selectable p-3 pl-3.5 flex items-start gap-3 text-left ui-focus-ring",
                     disabled ? "" : "cursor-pointer",
                   ].join(" ")}
                 >
+                  {/* 左侧：小巧 16:9 参考缩略图 */}
                   <WorkPosterThumb
-                    url={item.coverUrl}
+                    coverUrl={item.coverUrl}
+                    posterUrl={item.posterUrl}
                     title={item.title}
                     categoryLabel={getWorkCategoryLabel(effectiveCategory)}
                     size="sm"
                   />
 
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1 min-w-0">
-                        <span className="ui-badge ui-badge-accent">
-                          {getWorkCategoryLabel(effectiveCategory)}
-                        </span>
-                        <span className="ui-badge">
-                          {WORK_LOOKUP_PROVIDER_LABEL[item.provider]}
-                        </span>
-                      </div>
-
-                      <div className="shrink-0">
-                        {mode === "works" && item.existingWorkId ? (
-                          <span className="ui-badge ui-badge-warn">
-                            已在库中
-                          </span>
-                        ) : isAlreadyLinkedStream ? (
-                          <span className="ui-badge ui-badge-ok">
-                            本场已关联
-                          </span>
-                        ) : isSelected ? (
-                          <span
-                            aria-hidden="true"
-                            className="inline-flex h-5 w-5 items-center justify-center rounded-pill bg-accent text-accent-ink text-xs font-bold"
-                          >
-                            ✓
-                          </span>
-                        ) : isInLibAvailableForStream ? (
-                          <span className="ui-badge">
-                            已在库中 · 勾选即关联
-                          </span>
-                        ) : (
-                          <span
-                            aria-hidden="true"
-                            className="inline-block h-5 w-5 rounded-pill border border-line-strong bg-surface"
-                          />
-                        )}
-                      </div>
+                  {/* 中间：信息优先主内容区 */}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {/* 第一行：完整中文主标题 + 分类徽章 + 来源徽章 */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold text-ink break-words leading-snug">
+                        {item.title}
+                      </span>
+                      <span className="ui-badge ui-badge-accent shrink-0">
+                        {getWorkCategoryLabel(effectiveCategory)}
+                      </span>
+                      <span className="ui-badge shrink-0">
+                        {WORK_LOOKUP_PROVIDER_LABEL[item.provider]}
+                      </span>
                     </div>
 
-                    <p className="text-sm font-semibold text-ink line-clamp-2 leading-snug">
-                      {item.title}
-                    </p>
-
+                    {/* 第二行：完整原名（便于辨认版本） */}
                     {item.originalTitle && item.originalTitle !== item.title && (
-                      <p className="text-[11px] text-ink-muted truncate">
+                      <p className="text-xs text-ink-secondary break-words leading-snug">
                         {item.originalTitle}
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-ink-muted">
-                      {year && <span>{year}</span>}
-                      {item.totalEpisodes !== null && (
-                        <span>共 {item.totalEpisodes} 集</span>
+                    {/* 第三行：结构化元数据条（完整发行日期、总集数、双图就绪标记） */}
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-ink-muted pt-0.5">
+                      {item.releaseDate && (
+                        <span className="font-mono">
+                          发行/首播：{item.releaseDate}
+                        </span>
                       )}
+                      {item.totalEpisodes !== null && (
+                        <span className="font-mono">
+                          共 {item.totalEpisodes} 集
+                        </span>
+                      )}
+                      <span className={artworkMeta.badgeClass}>
+                        {artworkMeta.label}
+                      </span>
                     </div>
 
-                    {/* 仅三次元等 categoryEditable=true 且已勾选未入库时显示紧凑分类微调 */}
+                    {/* 任意已勾选且未入库条目均支持自由修改为 7 类之一 */}
                     {canEditCategory && (
                       <div
-                        className="flex items-center gap-2 pt-1.5 mt-1 border-t border-line"
+                        className="flex flex-wrap items-center gap-2 pt-2 mt-1.5 border-t border-line"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <span className="text-[11px] text-ink-muted shrink-0">
-                          细化分类：
+                          入库分类：
                         </span>
                         <select
-                          aria-label={`微调《${item.title}》分类`}
+                          aria-label={`修改《${item.title}》入库分类`}
                           value={effectiveCategory}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => {
@@ -804,13 +845,36 @@ export function WorkLookupPicker({
                           }}
                           className="ui-select-compact"
                         >
-                          {EDITABLE_LIVE_ACTION_CATEGORIES.map((cat) => (
+                          {WORK_CATEGORIES.map((cat) => (
                             <option key={cat} value={cat}>
                               {getWorkCategoryLabel(cat)}
                             </option>
                           ))}
                         </select>
                       </div>
+                    )}
+                  </div>
+
+                  {/* 右侧：勾选 / 状态指示区 */}
+                  <div className="shrink-0 pt-0.5">
+                    {mode === "works" && item.existingWorkId ? (
+                      <span className="ui-badge ui-badge-warn">已在库中</span>
+                    ) : isAlreadyLinkedStream ? (
+                      <span className="ui-badge ui-badge-ok">本场已关联</span>
+                    ) : isSelected ? (
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-pill bg-accent text-accent-ink text-xs font-bold shadow-card"
+                      >
+                        ✓
+                      </span>
+                    ) : isInLibAvailableForStream ? (
+                      <span className="ui-badge">已在库中 · 勾选即关联</span>
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-6 w-6 rounded-pill border border-line-strong bg-surface"
+                      />
                     )}
                   </div>
                 </div>

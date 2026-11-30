@@ -851,10 +851,11 @@ export function StreamEditor() {
                     className="ui-panel px-2.5 py-2 flex items-center gap-2.5 max-w-full"
                   >
                     <WorkPosterThumb
-                      url={sw.work.coverUrl}
+                      coverUrl={sw.work.coverUrl}
+                      posterUrl={sw.work.posterUrl}
                       title={sw.work.title}
                       categoryLabel={getWorkCategoryLabel(sw.work.category)}
-                      size="xs"
+                      size="sm"
                     />
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -1262,10 +1263,11 @@ export function StreamEditor() {
                         className="ui-source-selectable p-2.5 flex items-start gap-3 text-left cursor-pointer ui-focus-ring"
                       >
                         <WorkPosterThumb
-                          url={work.coverUrl}
+                          coverUrl={work.coverUrl}
+                          posterUrl={work.posterUrl}
                           title={work.title}
                           categoryLabel={getWorkCategoryLabel(work.category)}
-                          size="xs"
+                          size="sm"
                         />
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1">

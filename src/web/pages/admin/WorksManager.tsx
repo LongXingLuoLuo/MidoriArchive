@@ -14,11 +14,13 @@ import {
   type CreateWorkInput,
 } from "@/web/api/admin";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
+import { WorkArtworkModal } from "@/web/pages/admin/WorkArtworkModal";
 import {
   WorkLookupPicker,
   type WorkLookupPickerSelection,
 } from "@/web/pages/admin/WorkLookupPicker";
 import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
+import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
   WORK_CATEGORIES,
   WORK_PROGRESS_BADGE,
@@ -36,6 +38,7 @@ interface ManualEditFormState {
   progressStatus: WorkProgressStatus;
   totalEpisodes: string;
   coverUrl: string;
+  posterUrl: string;
 }
 
 function workToManualEditForm(work: WorkDto): ManualEditFormState {
@@ -47,6 +50,7 @@ function workToManualEditForm(work: WorkDto): ManualEditFormState {
     totalEpisodes:
       work.totalEpisodes !== null ? String(work.totalEpisodes) : "",
     coverUrl: work.coverUrl ?? "",
+    posterUrl: work.posterUrl ?? "",
   };
 }
 
@@ -87,6 +91,10 @@ export function WorksManager() {
     useState<ManualEditFormState | null>(null);
   const [savingManualEdit, setSavingManualEdit] = useState(false);
   const [manualEditError, setManualEditError] = useState<string | null>(null);
+
+  // 独立「换图」与「换源」弹窗状态
+  const [artworkWork, setArtworkWork] = useState<WorkDto | null>(null);
+  const [rebindWork, setRebindWork] = useState<WorkDto | null>(null);
 
   // 卡片内直接切状态 & 删除状态
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
@@ -300,7 +308,17 @@ export function WorksManager() {
       !/^https?:\/\//i.test(trimmedCover) &&
       !trimmedCover.startsWith("/")
     ) {
-      setManualEditError("封面 URL 需为 http(s) 链接或站内相对路径");
+      setManualEditError("横图封面 URL 需为 http(s) 链接或站内相对路径");
+      return;
+    }
+
+    const trimmedPoster = manualEditForm.posterUrl.trim();
+    if (
+      trimmedPoster &&
+      !/^https?:\/\//i.test(trimmedPoster) &&
+      !trimmedPoster.startsWith("/")
+    ) {
+      setManualEditError("竖版海报 URL 需为 http(s) 链接或站内相对路径");
       return;
     }
 
@@ -315,6 +333,7 @@ export function WorksManager() {
         progressStatus: manualEditForm.progressStatus,
         totalEpisodes: totalEpisodesNum,
         coverUrl: trimmedCover || null,
+        posterUrl: trimmedPoster || null,
       });
       setNotice(`已更新作品档案「${updated.title}」。`);
       setEditingManualWork(null);
@@ -339,6 +358,12 @@ export function WorksManager() {
       }
       if (reclassifyingWork?.id === work.id) {
         closeReclassifyModal();
+      }
+      if (artworkWork?.id === work.id) {
+        setArtworkWork(null);
+      }
+      if (rebindWork?.id === work.id) {
+        setRebindWork(null);
       }
       setNotice(`已删除作品档案「${work.title}」。`);
       setWorks((prev) => prev.filter((item) => item.id !== work.id));
@@ -532,14 +557,12 @@ export function WorksManager() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {works.map((work) => {
               const isDeleting = deletingId === work.id;
               const isConfirming = confirmDeleteId === work.id;
               const isStatusBusy = statusBusyId === work.id;
               const isManaged = work.externalRef !== null;
-              const isManagedGame = isManaged && work.category === "game";
-              const isManagedNonGame = isManaged && work.category !== "game";
               const percent = computeEpisodePercent(
                 work.latestEpisode,
                 work.totalEpisodes,
@@ -548,109 +571,117 @@ export function WorksManager() {
               return (
                 <article
                   key={work.id}
-                  className="ui-card p-4 sm:p-5 flex flex-col justify-between gap-4"
+                  className="ui-card overflow-hidden flex flex-col justify-between"
                 >
-                  <div className="flex items-start gap-4 min-w-0">
+                  {/* 上半部：全宽 16:9 横版封面 + 分类/状态浮标 */}
+                  <div className="relative border-b border-line">
                     <WorkPosterThumb
-                      url={work.coverUrl}
+                      coverUrl={work.coverUrl}
+                      posterUrl={work.posterUrl}
                       title={work.title}
                       categoryLabel={getWorkCategoryLabel(work.category)}
-                      size="md"
+                      size="fluid"
+                      framed={false}
                     />
-
-                    <div className="min-w-0 flex-1 space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="ui-badge ui-badge-accent">
-                          {getWorkCategoryLabel(work.category)}
-                        </span>
-                        <span className={WORK_PROGRESS_BADGE[work.progressStatus]}>
-                          {siteConfig.workStatuses[work.progressStatus].label}
-                        </span>
-                        <span className="ui-badge font-mono">
-                          关联 {work.streamCount} 场
-                        </span>
-                      </div>
-
-                      <div>
-                        <h3 className="text-base font-semibold text-ink break-words leading-snug">
-                          {work.title}
-                        </h3>
-                        {work.aliases.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1.5">
-                            {work.aliases.slice(0, 4).map((alias) => (
-                              <span
-                                key={alias}
-                                className="text-[11px] px-2 py-0.5 rounded-pill border border-line bg-surface-muted text-ink-secondary"
-                              >
-                                {alias}
-                              </span>
-                            ))}
-                            {work.aliases.length > 4 && (
-                              <span className="text-[11px] text-ink-muted px-1">
-                                +{work.aliases.length - 4}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* 自动聚合进度条与最新进度 */}
-                      {(percent !== null ||
-                        work.latestEpisode !== null ||
-                        work.totalEpisodes !== null ||
-                        work.latestProgressNote) && (
-                        <div className="space-y-1.5 pt-0.5">
-                          {percent !== null && (
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-mono font-medium text-ink">
-                                  {work.latestEpisode} / {work.totalEpisodes} 集
-                                </span>
-                                <span className="font-mono text-ink-muted">
-                                  {percent}%
-                                </span>
-                              </div>
-                              <div
-                                className="ui-progress-track"
-                                role="progressbar"
-                                aria-valuenow={percent}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                              >
-                                <div
-                                  className="ui-progress-bar"
-                                  style={{ width: `${percent}%` }}
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          {percent === null && work.latestEpisode !== null && (
-                            <p className="text-xs font-mono text-accent font-medium">
-                              最新进度：第 {work.latestEpisode} 集
-                            </p>
-                          )}
-
-                          {percent === null &&
-                            work.latestEpisode === null &&
-                            work.totalEpisodes !== null && (
-                              <p className="text-xs font-mono text-ink-muted">
-                                共 {work.totalEpisodes} 集
-                              </p>
-                            )}
-
-                          {work.latestProgressNote && (
-                            <p className="text-xs text-accent font-medium leading-relaxed">
-                              最新记录：{work.latestProgressNote}
-                            </p>
-                          )}
-                        </div>
-                      )}
+                    <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 z-20">
+                      <span className="ui-badge ui-badge-accent ui-poster-overlay">
+                        {getWorkCategoryLabel(work.category)}
+                      </span>
+                    </div>
+                    <div className="absolute top-2.5 right-2.5 flex flex-wrap items-center gap-1.5 z-20">
+                      <span
+                        className={`${WORK_PROGRESS_BADGE[work.progressStatus]} ui-poster-overlay`}
+                      >
+                        {siteConfig.workStatuses[work.progressStatus].label}
+                      </span>
                     </div>
                   </div>
 
-                  {/* 底部操作栏：左侧直接切状态，右侧托管差异化动作 */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line">
+                  {/* 中间区：标题、别称与自动聚合进度 */}
+                  <div className="p-4 flex-1 flex flex-col gap-2.5 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-base font-semibold text-ink break-words line-clamp-2 leading-snug min-w-0">
+                        {work.title}
+                      </h3>
+                      <span className="ui-badge font-mono shrink-0">
+                        关联 {work.streamCount} 场
+                      </span>
+                    </div>
+
+                    {work.aliases.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {work.aliases.slice(0, 3).map((alias) => (
+                          <span
+                            key={alias}
+                            className="text-[11px] px-2 py-0.5 rounded-pill border border-line bg-surface-muted text-ink-secondary max-w-full truncate"
+                          >
+                            {alias}
+                          </span>
+                        ))}
+                        {work.aliases.length > 3 && (
+                          <span className="text-[11px] text-ink-muted px-1">
+                            +{work.aliases.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 自动聚合进度条与最新进度 */}
+                    {(percent !== null ||
+                      work.latestEpisode !== null ||
+                      work.totalEpisodes !== null ||
+                      work.latestProgressNote) && (
+                      <div className="space-y-1.5 pt-1 mt-auto">
+                        {percent !== null && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-mono font-medium text-ink">
+                                {work.latestEpisode} / {work.totalEpisodes} 集
+                              </span>
+                              <span className="font-mono text-ink-muted">
+                                {percent}%
+                              </span>
+                            </div>
+                            <div
+                              className="ui-progress-track"
+                              role="progressbar"
+                              aria-valuenow={percent}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                            >
+                              <div
+                                className="ui-progress-bar"
+                                style={{ width: `${percent}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {percent === null && work.latestEpisode !== null && (
+                          <p className="text-xs font-mono text-accent font-medium">
+                            最新进度：第 {work.latestEpisode} 集
+                          </p>
+                        )}
+
+                        {percent === null &&
+                          work.latestEpisode === null &&
+                          work.totalEpisodes !== null && (
+                            <p className="text-xs font-mono text-ink-muted">
+                              共 {work.totalEpisodes} 集
+                            </p>
+                          )}
+
+                        {work.latestProgressNote && (
+                          <p className="text-xs text-accent font-medium leading-relaxed line-clamp-1">
+                            最新记录：{work.latestProgressNote}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 底部栏：卡片内直接切状态 + 托管差异化操作 */}
+                  <div className="px-4 py-3 border-t border-line flex flex-wrap items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5">
                       <label
                         htmlFor={`work-status-inline-${work.id}`}
@@ -680,18 +711,25 @@ export function WorksManager() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {!isManaged && (
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => openManualEditModal(work)}
-                          className="ui-btn-secondary ui-btn-sm"
-                        >
-                          编辑
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => setRebindWork(work)}
+                        className="ui-btn-secondary ui-btn-sm"
+                      >
+                        换源
+                      </button>
 
-                      {isManagedNonGame && (
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => setArtworkWork(work)}
+                        className="ui-btn-secondary ui-btn-sm"
+                      >
+                        换图
+                      </button>
+
+                      {isManaged ? (
                         <button
                           type="button"
                           disabled={isDeleting}
@@ -700,12 +738,15 @@ export function WorksManager() {
                         >
                           改分类
                         </button>
-                      )}
-
-                      {isManagedGame && (
-                        <span className="text-[11px] text-ink-muted px-1">
-                          外部库托管
-                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => openManualEditModal(work)}
+                          className="ui-btn-secondary ui-btn-sm"
+                        >
+                          编辑
+                        </button>
                       )}
 
                       {isConfirming ? (
@@ -804,15 +845,27 @@ export function WorksManager() {
               </div>
             )}
 
-            {/* 只读元数据展示卡 */}
-            <div className="ui-panel p-3.5 flex items-start gap-3">
-              <WorkPosterThumb
-                url={reclassifyingWork.coverUrl}
-                title={reclassifyingWork.title}
-                categoryLabel={getWorkCategoryLabel(reclassifyCategory)}
-                size="sm"
-              />
-              <div className="min-w-0 flex-1 space-y-1">
+            {/* 只读元数据展示卡（并排展示当前横图与竖图） */}
+            <div className="ui-panel p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <WorkPosterThumb
+                  orientation="landscape"
+                  coverUrl={reclassifyingWork.coverUrl}
+                  posterUrl={null}
+                  title={reclassifyingWork.title}
+                  categoryLabel="未设横图"
+                  size="md"
+                />
+                <WorkPosterThumb
+                  orientation="portrait"
+                  posterUrl={reclassifyingWork.posterUrl}
+                  coverUrl={null}
+                  title={reclassifyingWork.title}
+                  categoryLabel="未设竖图"
+                  size="sm"
+                />
+              </div>
+              <div className="min-w-0 space-y-1">
                 <p className="text-sm font-semibold text-ink break-words leading-snug">
                   {reclassifyingWork.title}
                 </p>
@@ -1025,34 +1078,95 @@ export function WorksManager() {
               </div>
             </div>
 
-            <div className="ui-panel p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <WorkPosterThumb
-                url={manualEditForm.coverUrl}
-                title={manualEditForm.title}
-                categoryLabel={getWorkCategoryLabel(manualEditForm.category)}
-                size="sm"
-              />
-              <div className="flex-1 min-w-0">
-                <label htmlFor="edit-manual-cover" className="ui-label">
-                  封面图 URL（选填，建议 2:3 竖版）
-                </label>
-                <input
-                  id="edit-manual-cover"
-                  type="url"
-                  placeholder="https://..."
-                  value={manualEditForm.coverUrl}
-                  onChange={(e) =>
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, coverUrl: e.target.value } : prev,
-                    )
-                  }
-                  className="ui-input font-mono text-xs"
+            <div className="ui-panel p-3.5 space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <WorkPosterThumb
+                  orientation="landscape"
+                  coverUrl={manualEditForm.coverUrl}
+                  posterUrl={null}
+                  title={manualEditForm.title}
+                  categoryLabel="16:9 横图"
+                  size="md"
                 />
+                <div className="flex-1 min-w-0">
+                  <label htmlFor="edit-manual-cover" className="ui-label">
+                    横版封面 URL（16:9，选填）
+                  </label>
+                  <input
+                    id="edit-manual-cover"
+                    type="url"
+                    placeholder="https://..."
+                    value={manualEditForm.coverUrl}
+                    onChange={(e) =>
+                      setManualEditForm((prev) =>
+                        prev ? { ...prev, coverUrl: e.target.value } : prev,
+                      )
+                    }
+                    className="ui-input font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center pt-3 border-t border-line">
+                <WorkPosterThumb
+                  orientation="portrait"
+                  posterUrl={manualEditForm.posterUrl}
+                  coverUrl={null}
+                  title={manualEditForm.title}
+                  categoryLabel="2:3 竖图"
+                  size="sm"
+                />
+                <div className="flex-1 min-w-0">
+                  <label htmlFor="edit-manual-poster" className="ui-label">
+                    竖版海报 URL（2:3，选填）
+                  </label>
+                  <input
+                    id="edit-manual-poster"
+                    type="url"
+                    placeholder="https://..."
+                    value={manualEditForm.posterUrl}
+                    onChange={(e) =>
+                      setManualEditForm((prev) =>
+                        prev ? { ...prev, posterUrl: e.target.value } : prev,
+                      )
+                    }
+                    className="ui-input font-mono text-xs"
+                  />
+                </div>
               </div>
             </div>
           </form>
         )}
       </AdminModal>
+
+      {/* ==================== 弹窗 4：独立「换图」双图选择器 ==================== */}
+      <WorkArtworkModal
+        work={artworkWork}
+        onClose={() => setArtworkWork(null)}
+        onUpdated={(updated) => {
+          setWorks((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item)),
+          );
+          setArtworkWork(updated);
+        }}
+      />
+
+      {/* ==================== 弹窗 5：独立「换源」数据源重绑 ==================== */}
+      <WorkRebindSourceModal
+        work={rebindWork}
+        onClose={() => setRebindWork(null)}
+        onUpdated={(updated, previousTitle) => {
+          setWorks((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item)),
+          );
+          setRebindWork(null);
+          setNotice(
+            previousTitle !== updated.title
+              ? `已将《${previousTitle}》换源并更新为《${updated.title}》。`
+              : `已为《${updated.title}》完成数据源换源。`,
+          );
+        }}
+      />
     </div>
   );
 }

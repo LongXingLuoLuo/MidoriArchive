@@ -10,6 +10,7 @@ import { segments, streams, streamCategories, streamTags, streamWorks, tags, vid
 import type { AppEnv } from "../env";
 import { attachWorksProgress, ensureUniqueSlug, getWorkDto, getStreamDetail, isUniqueConstraintError, rebuildStreamSearchText, rebuildStreamsForTag, rebuildStreamsForWork, toSegmentDto, toStreamSummaryDto, toTagDto, toVideoSourceDto, toWorkDto, toUploaderDto, sortUploaders, matchUploaderByUid } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
+import { lookupWorkArtwork } from "../services/workArtwork";
 import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUploaderName } from "../services/bilibili";
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -21,7 +22,7 @@ const nullableId = nonempty.nullable().optional();
 const workSchema = z.object({
   slug: nonempty.optional(), category: z.enum(WORK_CATEGORY_VALUES), title: nonempty,
   aliases: z.array(z.string()).optional(), progressStatus: z.enum(["planned", "in_progress", "completed", "paused", "dropped"]).optional(),
-  totalEpisodes: z.number().int().positive().nullable().optional(), externalRef: nullable, coverUrl: nullable,
+  totalEpisodes: z.number().int().positive().nullable().optional(), externalRef: nullable, coverUrl: nullable, posterUrl: nullable,
 }).strict();
 const tagSchema = z.object({ name: nonempty }).strict();
 const uploaderSchema = z.object({
@@ -176,6 +177,12 @@ adminRoutes.post("/works", async (c) => {
 adminRoutes.get("/works/:id", async (c) => {
   const item = await getWorkDto(db(c), c.req.param("id"));
   if (!item) missing(); return c.json({ ok: true, item });
+});
+adminRoutes.get("/works/:id/artwork", async (c) => {
+  const work = await getWorkDto(db(c), c.req.param("id")); if (!work) missing();
+  const item = await lookupWorkArtwork({ title: work.title, aliases: work.aliases, category: work.category,
+    externalRef: work.externalRef, query: c.req.query("q")?.trim() || undefined, tmdbToken: c.env.TMDB_API_TOKEN });
+  return c.json({ ok: true, item });
 });
 adminRoutes.patch("/works/:id", async (c) => {
   const data = await body(c, workSchema.partial()); const database = db(c); const id = c.req.param("id");

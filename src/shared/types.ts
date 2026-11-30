@@ -14,8 +14,11 @@ export type WorkLookupProvider = "bangumi" | "steam" | "tmdb";
 export interface WorkLookupCandidate {
   provider: WorkLookupProvider; externalRef: string; title: string; originalTitle: string | null;
   aliases: string[]; category: WorkCategory; releaseDate: string | null; totalEpisodes: number | null;
-  coverUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean;
+  coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean;
 }
+export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi";
+export interface WorkArtworkOption { url: string; provider: WorkArtworkProvider; label: string; width: number | null; height: number | null }
+export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; warnings: string[] }
 export type SubmissionType = "broken_report" | "backup_source" | "correction";
 export type SubmissionStatus = "pending" | "approved" | "rejected";
 export type IngestJobStatus = "running" | "succeeded" | "failed" | "skipped";
@@ -40,7 +43,7 @@ export interface VideoSourceDto {
 }
 export interface WorkDto {
   id: string; slug: string; category: WorkCategory; title: string; aliases: string[];
-  progressStatus: WorkProgressStatus; totalEpisodes: number | null; externalRef: string | null; coverUrl: string | null;
+  progressStatus: WorkProgressStatus; totalEpisodes: number | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null;
   latestEpisode: number | null; latestProgressNote: string | null; streamCount: number; createdAt: string; updatedAt: string;
 }
 export interface StreamWorkDto {
