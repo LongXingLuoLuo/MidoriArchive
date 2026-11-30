@@ -23,6 +23,56 @@ async function head(fetcher: Fetcher, url: string): Promise<boolean> {
 }
 const gqlHeaders = { Accept: "application/json", "Content-Type": "application/json" };
 const bgmHeaders = { Accept: "application/json", "User-Agent": "MidoriArchive/1.0" };
+type SteamArtwork = { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[] };
+const steamAssets = [
+  ["main_capsule", "Steam 16:9 封面", 616, 353, true],
+  ["header", "Steam 商店头图", 460, 215, true],
+  ["library_hero", "Steam 宽幅主视觉", 1920, 620, true],
+  ["library_capsule_2x", "Steam 高清竖版封面", 1200, 1800, false],
+  ["library_capsule", "Steam 竖版封面", 600, 900, false],
+] as const;
+const legacyAssets = ["capsule_616x353.jpg", "header.jpg", "library_hero.jpg", "library_600x900_2x.jpg", "library_600x900.jpg"] as const;
+
+export async function fetchSteamAssetsBatch(appIds: number[], options: { imgBase: string; fetcher: Fetcher }): Promise<Map<number, SteamArtwork>> {
+  const found = new Map<number, SteamArtwork>();
+  const ids = [...new Set(appIds)].filter((id) => Number.isSafeInteger(id) && id > 0);
+  if (!ids.length) return found;
+  const input = { ids: ids.map((appid) => ({ appid })), context: { language: "schinese", country_code: "CN" }, data_request: { include_assets: true } };
+  try {
+    const data = await getJson(options.fetcher, `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`, { headers: { Accept: "application/json" } }, 6000);
+    const items = data.response?.store_items;
+    if (!Array.isArray(items)) return found;
+    for (const item of items) {
+      if (!ids.includes(item.appid)) continue;
+      const assets = item.assets; const format = assets?.asset_url_format;
+      if (typeof format !== "string" || !format.startsWith("steam/apps/") || !format.includes("${FILENAME}")) continue;
+      const images: SteamArtwork = { landscapes: [], portraits: [] }; const seen = new Set<string>();
+      for (const [field, label, width, height, landscape] of steamAssets) {
+        const filename = assets[field];
+        if (typeof filename !== "string" || !filename.trim() || /[\\?#]/.test(filename) ||
+          filename.split("/").some((part: string) => !part || part === "." || part === "..")) continue;
+        const url = `${options.imgBase.replace(/\/+$/, "")}/store_item_assets/${format.replace("${FILENAME}", filename)}`;
+        if (seen.has(url)) continue; seen.add(url);
+        (landscape ? images.landscapes : images.portraits).push({ url, provider: "steam", label, width, height });
+      }
+      if (images.landscapes.length || images.portraits.length) found.set(item.appid, images);
+    }
+  } catch { /* fixed paths are the fallback for missing or unavailable metadata */ }
+  return found;
+}
+
+async function legacySteamAssets(id: string, config: WorkLookupConfig, fetcher: Fetcher, landscape = true, portrait = true): Promise<SteamArtwork> {
+  const result: SteamArtwork = { landscapes: [], portraits: [] };
+  const rows = await Promise.all(steamAssets.map(async ([, label, width, height, isLandscape], index) => {
+    if ((isLandscape && !landscape) || (!isLandscape && !portrait)) return null;
+    const url = `${baseSteam(id, config)}/${legacyAssets[index]}`;
+    return await head(fetcher, url).catch(() => false) ? { url, provider: "steam" as const, label, width, height, isLandscape } : null;
+  }));
+  for (const row of rows) if (row) {
+    const { isLandscape, ...option } = row; (isLandscape ? result.landscapes : result.portraits).push(option);
+  }
+  return result;
+}
 
 export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[], options: { tmdbToken?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig } = {}): Promise<void> {
   const fetcher = options.fetcher ?? testFetcher ?? fetch;
@@ -38,16 +88,25 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
   const steam = config.providers.steam.enabled ? candidates.filter((item) => item.provider === "steam") : [];
   const anime = config.providers.anilist.enabled ? candidates.filter((item) => item.provider === "bangumi" && item.category === "anime" && !item.coverUrl).slice(0, Math.min(8, config.providers.anilist.maxResults)) : [];
   await Promise.all([
-    ...steam.map(async (item) => {
-      const id = /^steam:(\d+)$/.exec(item.externalRef)?.[1]; if (!id) return;
-      const base = baseSteam(id, config);
-      const [landscape, portrait] = await Promise.all([
-        head(fetcher, `${base}/capsule_616x353.jpg`).catch(() => false),
-        head(fetcher, `${base}/library_600x900.jpg`).catch(() => false),
-      ]);
-      item.coverUrl = `${base}/${landscape ? "capsule_616x353.jpg" : "header.jpg"}`;
-      item.posterUrl = portrait ? `${base}/library_600x900.jpg` : null;
-    }),
+    (async () => {
+      const ids = steam.flatMap((item) => { const id = /^steam:(\d+)$/.exec(item.externalRef)?.[1]; return id ? [Number(id)] : []; });
+      const images = await fetchSteamAssetsBatch(ids, { imgBase: config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com", fetcher });
+      await Promise.all(steam.map(async (item) => {
+        const id = /^steam:(\d+)$/.exec(item.externalRef)?.[1]; if (!id) return;
+        const assets = images.get(Number(id)); const fallback = await legacySteamAssets(id, config, fetcher, !assets?.landscapes.length, !assets?.portraits.length);
+        item.coverUrl = assets?.landscapes[0]?.url ?? fallback.landscapes[0]?.url ?? null;
+        item.posterUrl = assets?.portraits[0]?.url ?? fallback.portraits[0]?.url ?? null;
+      }));
+      const matches = steam.filter((item) => item.coverUrl).map((item) => ({
+        cover: item.coverUrl!, keys: [key(item.title), key(item.originalTitle)].filter((x) => [...x].length >= 2),
+      }));
+      for (const item of candidates) {
+        if (item.provider !== "bangumi" || item.category !== "game" || item.coverUrl) continue;
+        const names = [key(item.title), key(item.originalTitle)].filter((x) => [...x].length >= 2);
+        const match = matches.find((row) => names.some((a) => row.keys.some((b) => a.includes(b) || b.includes(a))));
+        if (match) item.coverUrl = match.cover;
+      }
+    })(),
     (async () => {
       if (!anime.length) return;
       const variables = Object.fromEntries(anime.map((item, i) => [`q${i}`, item.originalTitle || item.title]));
@@ -101,12 +160,14 @@ export async function lookupWorkArtwork(input: {
   if (config.providers.steam.enabled && (steamRef || input.category === "game")) jobs.push({ name: "Steam", run: async () => {
     const result = empty();
     const ids: string[] = steamRef ? [steamRef[1]] : (await getJson(fetcher, `${config.providers.steam.apiBaseUrl ?? "https://store.steampowered.com"}/api/storesearch/?term=${encodeURIComponent(query)}&l=schinese&cc=CN`)).items?.slice(0, Math.min(2, config.providers.steam.maxResults)).map((x: Json) => String(x.id)).filter((x: string) => /^\d+$/.test(x)) ?? [];
-    const assets = [["capsule_616x353.jpg", 616, 353, true], ["header.jpg", 460, 215, true], ["library_hero.jpg", 1920, 620, true],
-      ["library_600x900_2x.jpg", 1200, 1800, false], ["library_600x900.jpg", 600, 900, false]] as const;
-    const probes = await Promise.all(ids.flatMap((id) => assets.map(async ([file, width, height, landscape]) => {
-      const url = `${baseSteam(id, config)}/${file}`; return { url, width, height, landscape, ok: await head(fetcher, url) };
-    })));
-    for (const item of probes) if (item.ok) (item.landscape ? result.landscapes : result.portraits).push(option(item.url, "steam", item.landscape ? "Steam 横图" : "Steam 海报", item.width, item.height));
+    const batch = await fetchSteamAssetsBatch(ids.map(Number), { imgBase: config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com", fetcher });
+    const all = await Promise.all(ids.map(async (id) => {
+      const assets = batch.get(Number(id));
+      const fallback = await legacySteamAssets(id, config, fetcher, !assets?.landscapes.length, !assets?.portraits.length);
+      return { landscapes: assets?.landscapes.length ? assets.landscapes : fallback.landscapes,
+        portraits: assets?.portraits.length ? assets.portraits : fallback.portraits };
+    }));
+    result.landscapes.push(...all.flatMap((x) => x.landscapes)); result.portraits.push(...all.flatMap((x) => x.portraits));
     return result;
   } });
   if (config.providers.anilist.enabled && (input.category === "anime" || (custom && input.category !== "game" && input.category !== "book"))) jobs.push({ name: "AniList", run: async () => {

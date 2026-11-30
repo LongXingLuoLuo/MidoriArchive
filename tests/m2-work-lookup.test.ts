@@ -13,7 +13,7 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
     setWorkLookupFetcherForTest((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input); calls.push(url);
       if (url.includes("storesearch")) return Response.json({ items: [{ id: 1, name: "One" }, { id: 2, name: "Two" }] });
-      if (init?.method === "HEAD") return new Response(null, { status: url.includes("/1/") ? 200 : 404 });
+      if (init?.method === "HEAD") return new Response(null, { status: url.includes("/1/") || (url.includes("/2/") && url.endsWith("/header.jpg")) ? 200 : 404 });
       if (url.includes("api.bgm.tv")) return Response.json({ list: [{ id: 42, name_cn: "作品", name: "Original", images: { common: "http://lain.bgm.tv/a.jpg" } }] });
       if (url.includes("themoviedb")) return Response.json({ results: [
         { id: 7, title: "Movie", original_title: "Original", backdrop_path: "/b.jpg", poster_path: "/p.jpg" },
@@ -33,7 +33,7 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
     expect(one.coverUrl).toContain("capsule_616x353.jpg");
     expect(two.coverUrl).toContain("header.jpg");
     expect(game.items.find((x: any) => x.provider === "bangumi")).toMatchObject({ existingWorkId: saved.item.id, coverUrl: null, posterUrl: "https://lain.bgm.tv/a.jpg" });
-    expect(one.posterUrl).toContain("library_600x900.jpg");
+    expect(one.posterUrl).toContain("library_600x900_2x.jpg");
     expect(two.posterUrl).toBeNull();
     const movie = await lookup("q=test&category=movie");
     const movieWithBackdrop = movie.items.find((x: any) => x.externalRef === "tmdb:movie:7");
@@ -52,6 +52,31 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
     expect(partial.ok).toBe(true); expect(partial.warnings).toHaveLength(1);
     expect(calls.some((x) => x.includes("type=4"))).toBe(true);
   } finally { test.sqlite.close(); }
+});
+
+it("uses batched Steam hashed assets and shares the landscape with matching Bangumi games", async () => {
+  const calls: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input); calls.push(url);
+    if (init?.method === "HEAD") return new Response(null, { status: 404 });
+    if (url.includes("storesearch")) return Response.json({ items: [{ id: 4348910, name: "深空当铺：可能是偷的" }] });
+    if (url.includes("api.bgm.tv")) return Response.json({ list: [{ id: 42, type: 4, name: "深空当铺：可能是偷的", images: { common: "http://lain.bgm.tv/portrait.jpg" } }] });
+    if (url.includes("IStoreBrowseService")) return Response.json({ response: { store_items: [{
+      appid: 4348910, assets: { asset_url_format: "steam/apps/4348910/${FILENAME}?t=123",
+        main_capsule: "hash123/capsule_616x353_schinese.jpg", library_capsule_2x: "hash123/library_capsule_schinese_2x.jpg" },
+    }] } });
+    throw new Error(url);
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "深空当铺", category: "game", fetcher });
+  const steam = result.items.find((x) => x.provider === "steam")!;
+  const bangumi = result.items.find((x) => x.provider === "bangumi")!;
+  expect(steam.coverUrl).toBe("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4348910/hash123/capsule_616x353_schinese.jpg?t=123");
+  expect(steam.posterUrl).toContain("/hash123/library_capsule_schinese_2x.jpg?t=123");
+  expect(bangumi.coverUrl).toBe(steam.coverUrl);
+  expect(bangumi.posterUrl).toBe("https://lain.bgm.tv/portrait.jpg");
+  const batch = calls.filter((url) => url.includes("IStoreBrowseService"));
+  expect(batch).toHaveLength(1);
+  expect(JSON.parse(new URL(batch[0]).searchParams.get("input_json")!).ids).toEqual([{ appid: 4348910 }]);
 });
 
 it("enriches up to eight Bangumi anime in a single optional AniList request", async () => {

@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { app } from "../src/worker/index";
-import { setWorkArtworkFetcherForTest } from "../src/worker/services/workArtwork";
+import { lookupWorkArtwork, setWorkArtworkFetcherForTest } from "../src/worker/services/workArtwork";
+import { mergeWorkLookupConfig } from "../src/worker/services/siteSettings";
 import { createTestD1 } from "./helpers/d1Mock";
 
 afterEach(() => setWorkArtworkFetcherForTest());
@@ -46,6 +47,43 @@ it("returns independent artwork candidates, supports custom search and preserves
     expect(patched.data.item).toMatchObject({ title: "Anime 第一季", totalEpisodes: 12, coverUrl: "new-cover", posterUrl: "new-poster" });
     expect((await request("GET", "/works/missing/artwork")).response.status).toBe(404);
   } finally { db.sqlite.close(); }
+});
+
+it("returns all hashed Steam assets using the configured image proxy in one batch", async () => {
+  const calls: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input); calls.push(url);
+    if (url.includes("IStoreBrowseService")) {
+      expect(new Headers(init?.headers).get("accept")).toBe("application/json");
+      return Response.json({ response: { store_items: [{ appid: 4348910, assets: {
+        asset_url_format: "steam/apps/4348910/hash/${FILENAME}?t=1", main_capsule: "capsule_616x353_schinese.jpg",
+        header: "header.jpg", library_hero: "hero.jpg", library_capsule_2x: "portrait2x.jpg", library_capsule: "portrait.jpg",
+      } }] } });
+    }
+    throw new Error(`Unexpected ${url}`);
+  }) as typeof fetch;
+  const config = mergeWorkLookupConfig({ providers: { steam: { imageBaseUrl: "https://images.example" }, tmdb: { enabled: false } } });
+  const result = await lookupWorkArtwork({ title: "深空当铺", aliases: [], category: "game", externalRef: "steam:4348910", fetcher, config });
+  expect(result.landscapes).toHaveLength(3); expect(result.portraits).toHaveLength(2);
+  expect(result.landscapes[0]).toMatchObject({ url: "https://images.example/store_item_assets/steam/apps/4348910/hash/capsule_616x353_schinese.jpg?t=1", width: 616, height: 353 });
+  expect(result.portraits[0]).toMatchObject({ width: 1200, height: 1800 });
+  expect(calls).toHaveLength(1); expect(result.warnings).toEqual([]);
+});
+
+it.each(["500", "network"])("falls back to fixed Steam assets on %s", async (failure) => {
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes("IStoreBrowseService")) {
+      if (failure === "500") return new Response(null, { status: 500 });
+      throw new Error("network");
+    }
+    if (init?.method === "HEAD") return new Response(null, { status: String(input).includes("header.jpg") ? 200 : 404 });
+    throw new Error("unexpected");
+  }) as typeof fetch;
+  const config = mergeWorkLookupConfig({ providers: { tmdb: { enabled: false } } });
+  const result = await lookupWorkArtwork({ title: "Game", aliases: [], category: "game", externalRef: "steam:123", fetcher, config });
+  expect(result.landscapes).toHaveLength(1);
+  expect(result.landscapes[0].url).toContain("/123/header.jpg");
+  expect(result.warnings).toEqual([]);
 });
 
 it("probes Steam artwork and tolerates failing individual providers", async () => {
