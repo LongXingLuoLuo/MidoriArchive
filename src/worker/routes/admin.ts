@@ -11,6 +11,7 @@ import type { AppEnv } from "../env";
 import { attachWorksProgress, ensureUniqueSlug, getWorkDto, getStreamDetail, isUniqueConstraintError, rebuildStreamSearchText, rebuildStreamsForTag, rebuildStreamsForWork, toContributorDto, toSegmentDto, toStreamSummaryDto, toTagDto, toVideoSourceDto, toWorkDto, toUploaderDto, sortUploaders, matchUploaderByUid } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
+import { getWorkLookupConfig, saveWorkLookupConfig, resetWorkLookupConfig, workLookupConfigPatchSchema } from "../services/siteSettings";
 import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfile } from "../services/bilibili";
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -83,6 +84,12 @@ adminRoutes.use("*", async (c, next) => {
   if (!c.env?.DB) return c.json({ ok: false, error: "D1 database binding is not configured" }, 503);
   await next();
 });
+adminRoutes.get("/settings/work-lookup", async (c) => c.json({ ok: true, ...await getWorkLookupConfig(db(c)) }));
+adminRoutes.put("/settings/work-lookup", async (c) => {
+  const data = await body(c, workLookupConfigPatchSchema);
+  return c.json({ ok: true, ...await saveWorkLookupConfig(db(c), data) });
+});
+adminRoutes.delete("/settings/work-lookup", async (c) => c.json({ ok: true, ...await resetWorkLookupConfig(db(c)) }));
 
 adminRoutes.get("/uploaders", async (c) => {
   const { status, q } = c.req.query(); const query = q?.trim().toLowerCase();
@@ -175,7 +182,8 @@ adminRoutes.get("/works/lookup", async (c) => {
   const query = c.req.query("q")?.trim(); if (!query) invalid("Query is required");
   const parsed = z.enum([...WORK_CATEGORY_VALUES, "all"]).safeParse(c.req.query("category")?.trim() || "all");
   if (!parsed.success) invalid("Invalid work category");
-  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: c.env.TMDB_API_TOKEN });
+  const config = (await getWorkLookupConfig(db(c))).config;
+  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: c.env.TMDB_API_TOKEN, config });
   const rows = await db(c).select({ id: works.id, externalRef: works.externalRef }).from(works);
   return c.json({ ok: true, items: result.items.map((item) => ({ ...item, existingWorkId: rows.find((row) => row.externalRef === item.externalRef)?.id ?? null })),
     tmdbConfigured: Boolean(c.env.TMDB_API_TOKEN?.trim()), warnings: result.warnings });
@@ -222,7 +230,8 @@ adminRoutes.get("/works/:id", async (c) => {
 adminRoutes.get("/works/:id/artwork", async (c) => {
   const work = await getWorkDto(db(c), c.req.param("id")); if (!work) missing();
   const item = await lookupWorkArtwork({ title: work.title, aliases: work.aliases, category: work.category,
-    externalRef: work.externalRef, query: c.req.query("q")?.trim() || undefined, tmdbToken: c.env.TMDB_API_TOKEN });
+    externalRef: work.externalRef, query: c.req.query("q")?.trim() || undefined, tmdbToken: c.env.TMDB_API_TOKEN,
+    config: (await getWorkLookupConfig(db(c))).config });
   return c.json({ ok: true, item });
 });
 adminRoutes.patch("/works/:id", async (c) => {

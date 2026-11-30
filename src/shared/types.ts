@@ -17,6 +17,15 @@ export interface WorkLookupCandidate {
   coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean;
 }
 export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi";
+export interface WorkProviderConfig { enabled: boolean; apiBaseUrl: string | null; imageBaseUrl: string | null; maxResults: number }
+export interface WorkLookupRankingConfig {
+  hasEpisodesWeight: number; hasReleaseDateWeight: number; hasOriginalTitleWeight: number;
+  hasDualArtworkWeight: number; hasAnyArtworkWeight: number; demoteUnmatchedNoise: boolean;
+}
+export interface WorkLookupConfig {
+  providers: Record<WorkArtworkProvider, WorkProviderConfig>; categoryOrder: Record<WorkCategory | "all", WorkLookupProvider[]>;
+  enrichTmdbTvEpisodes: boolean; ranking: WorkLookupRankingConfig;
+}
 export interface WorkArtworkOption { url: string; provider: WorkArtworkProvider; label: string; width: number | null; height: number | null }
 export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; warnings: string[] }
 export type SubmissionType = "broken_report" | "backup_source" | "correction";

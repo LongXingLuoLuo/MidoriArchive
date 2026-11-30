@@ -1,0 +1,42 @@
+import { afterEach, expect, it } from "vitest";
+import { app } from "../src/worker/index";
+import { setWorkLookupFetcherForTest } from "../src/worker/services/workLookup";
+import { setWorkArtworkFetcherForTest } from "../src/worker/services/workArtwork";
+import { createTestD1 } from "./helpers/d1Mock";
+
+afterEach(() => { setWorkLookupFetcherForTest(); setWorkArtworkFetcherForTest(); });
+it("validates and persists settings, applies proxy configuration to both APIs, and resets", async () => {
+  const db = createTestD1(); const calls: string[] = [];
+  try {
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input); calls.push(url);
+      if (url.includes("/search/subject/")) return Response.json({ list: [{ id: 1, type: 2, name: "Series", images: { common: "http://lain.bgm.tv/a.jpg", large: "http://lain.bgm.tv/a.jpg" } }] });
+      return Response.json({ list: [] });
+    }) as typeof fetch;
+    setWorkLookupFetcherForTest(fetcher); setWorkArtworkFetcherForTest(fetcher);
+    const env = { DB: db.d1, DEV_BYPASS_ACCESS: "true" };
+    const request = async (method: string, path: string, value?: unknown) => {
+      const response = await app.request(`/api/admin${path}`, { method, ...(value === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(value) }) }, env);
+      return { status: response.status, data: await response.json() as any };
+    };
+    expect((await request("GET", "/settings/work-lookup")).data.customized).toBe(false);
+    for (const url of ["http://example.com", "https://localhost", "https://127.0.0.1", "https://[::1]"]) {
+      expect((await request("PUT", "/settings/work-lookup", { providers: { bangumi: { apiBaseUrl: url } } })).status).toBe(400);
+    }
+    const put = await request("PUT", "/settings/work-lookup", { providers: {
+      bangumi: { apiBaseUrl: "https://proxy.example/", imageBaseUrl: "https://images.example/" }, anilist: { enabled: false }, tmdb: { enabled: false }, steam: { enabled: false },
+    } });
+    expect(put.status).toBe(200); expect(put.data.config.providers.bangumi.apiBaseUrl).toBe("https://proxy.example");
+    expect(put.data.config.providers.bangumi.maxResults).toBe(16);
+    const lookup = await request("GET", "/works/lookup?q=Series&category=anime");
+    expect(lookup.data.items[0].posterUrl).toBe("https://images.example/a.jpg");
+    expect(calls.some((url) => url.startsWith("https://proxy.example/search/subject/"))).toBe(true);
+    const work = await request("POST", "/works", { title: "Series", category: "anime" });
+    const artwork = await request("GET", `/works/${work.data.item.id}/artwork`);
+    expect(artwork.data.item.portraits[0].url).toBe("https://images.example/a.jpg");
+    expect(calls.every((url) => url.startsWith("https://proxy.example/"))).toBe(true);
+    expect((await request("GET", "/settings/work-lookup")).data.customized).toBe(true);
+    const reset = await request("DELETE", "/settings/work-lookup");
+    expect(reset.data).toMatchObject({ customized: false, updatedAt: null });
+  } finally { db.sqlite.close(); }
+});

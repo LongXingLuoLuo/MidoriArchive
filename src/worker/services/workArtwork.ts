@@ -1,4 +1,5 @@
-import type { WorkArtworkLookupResult, WorkArtworkOption, WorkArtworkProvider, WorkCategory, WorkLookupCandidate } from "../../shared/types";
+import type { WorkArtworkLookupResult, WorkArtworkOption, WorkArtworkProvider, WorkCategory, WorkLookupCandidate, WorkLookupConfig } from "../../shared/types";
+import { DEFAULT_WORK_LOOKUP_CONFIG } from "./siteSettings";
 
 type Fetcher = typeof fetch;
 type Json = Record<string, any>;
@@ -8,8 +9,8 @@ const https = (value: unknown): string | null => {
   if (typeof value !== "string") return null;
   try { return new URL(value).protocol === "https:" ? value : null; } catch { return null; }
 };
-const bgmUrl = (value: unknown): string | null => https(typeof value === "string" ? value.replace(/^http:\/\/lain\.bgm\.tv\//i, "https://lain.bgm.tv/") : value);
-const baseSteam = (id: string) => `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${id}`;
+const bgmUrl = (value: unknown, config: WorkLookupConfig): string | null => https(typeof value === "string" ? value.replace(/^https?:\/\/lain\.bgm\.tv(?=\/)/i, config.providers.bangumi.imageBaseUrl ?? "https://lain.bgm.tv") : value);
+const baseSteam = (id: string, config: WorkLookupConfig) => `${config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com"}/store_item_assets/steam/apps/${id}`;
 const stripSeason = (value: string) => value.replace(/第[一二三四五六七八九十\d]+[季部期]|season\s*\d+|oad|ova|剧场版|電影|电影|ー.*?ー|bonus\s*stage/gi, "").trim();
 const key = (value: string | null) => stripSeason(value ?? "").normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "");
 async function getJson(fetcher: Fetcher, url: string, init: RequestInit = {}, timeout = 8000): Promise<Json> {
@@ -23,9 +24,10 @@ async function head(fetcher: Fetcher, url: string): Promise<boolean> {
 const gqlHeaders = { Accept: "application/json", "Content-Type": "application/json" };
 const bgmHeaders = { Accept: "application/json", "User-Agent": "MidoriArchive/1.0" };
 
-export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[], options: { tmdbToken?: string | null; fetcher?: Fetcher } = {}): Promise<void> {
+export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[], options: { tmdbToken?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig } = {}): Promise<void> {
   const fetcher = options.fetcher ?? testFetcher ?? fetch;
-  const backdrops = candidates.filter((item) => item.provider === "tmdb" && item.coverUrl?.startsWith("https://image.tmdb.org/t/p/w780/"))
+  const config = options.config ?? DEFAULT_WORK_LOOKUP_CONFIG;
+  const backdrops = candidates.filter((item) => item.provider === "tmdb" && item.coverUrl?.startsWith(`${config.providers.tmdb.imageBaseUrl ?? "https://image.tmdb.org"}/t/p/w780/`))
     .map((item) => ({ cover: item.coverUrl!, keys: [key(item.title), key(item.originalTitle)].filter((x) => [...x].length >= 2) }));
   for (const item of candidates) {
     if (item.provider !== "bangumi" || item.category === "book" || item.category === "game") continue;
@@ -33,12 +35,12 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
     const match = backdrops.find((row) => names.some((a) => row.keys.some((b) => a.includes(b) || b.includes(a))));
     if (match) item.coverUrl = match.cover;
   }
-  const steam = candidates.filter((item) => item.provider === "steam");
-  const anime = candidates.filter((item) => item.provider === "bangumi" && item.category === "anime" && !item.coverUrl).slice(0, 8);
+  const steam = config.providers.steam.enabled ? candidates.filter((item) => item.provider === "steam") : [];
+  const anime = config.providers.anilist.enabled ? candidates.filter((item) => item.provider === "bangumi" && item.category === "anime" && !item.coverUrl).slice(0, Math.min(8, config.providers.anilist.maxResults)) : [];
   await Promise.all([
     ...steam.map(async (item) => {
       const id = /^steam:(\d+)$/.exec(item.externalRef)?.[1]; if (!id) return;
-      const base = baseSteam(id);
+      const base = baseSteam(id, config);
       const [landscape, portrait] = await Promise.all([
         head(fetcher, `${base}/capsule_616x353.jpg`).catch(() => false),
         head(fetcher, `${base}/library_600x900.jpg`).catch(() => false),
@@ -52,7 +54,7 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
       const params = anime.map((_, i) => `$q${i}: String`).join(", ");
       const fields = anime.map((_, i) => `m${i}: Media(search: $q${i}, type: ANIME) { bannerImage }`).join("\n");
       try {
-        const result = await getJson(fetcher, "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders,
+        const result = await getJson(fetcher, config.providers.anilist.apiBaseUrl ?? "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders,
           body: JSON.stringify({ query: `query (${params}) {\n${fields}\n}`, variables }) }, 4000);
         anime.forEach((item, i) => { const url = https(result.data?.[`m${i}`]?.bannerImage); if (url) item.coverUrl = url; });
       } catch { /* optional enrichment */ }
@@ -62,32 +64,33 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
 
 export async function lookupWorkArtwork(input: {
   title: string; aliases: string[]; category: WorkCategory; externalRef: string | null;
-  query?: string; tmdbToken?: string | null; fetcher?: Fetcher;
+  query?: string; tmdbToken?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig;
 }): Promise<WorkArtworkLookupResult> {
   const fetcher = input.fetcher ?? testFetcher ?? fetch;
+  const config = input.config ?? DEFAULT_WORK_LOOKUP_CONFIG;
   const token = input.tmdbToken?.trim(); const custom = input.query?.trim();
   const query = custom || stripSeason(input.title) || input.aliases[0] || input.title;
   const jobs: Array<{ name: string; run: () => Promise<{ landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[] }> }> = [];
   const option = (url: string, provider: WorkArtworkProvider, label: string, width: number | null = null, height: number | null = null): WorkArtworkOption =>
     ({ url, provider, label, width, height });
   const empty = () => ({ landscapes: [] as WorkArtworkOption[], portraits: [] as WorkArtworkOption[] });
-  if (token && input.category !== "book") jobs.push({ name: "TMDB", run: async () => {
+  if (config.providers.tmdb.enabled && token && input.category !== "book") jobs.push({ name: "TMDB", run: async () => {
     const result = empty(); const ref = !custom && /^tmdb:(movie|tv):(\d+)$/.exec(input.externalRef ?? "");
     let kind: string | undefined = ref ? ref[1] : undefined; let id: string | number | undefined = ref ? ref[2] : undefined;
     let selected: Json | undefined;
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     if (!id) {
       const searchKind = input.category === "movie" ? "movie" : ["drama", "tokusatsu", "anime"].includes(input.category) ? "tv" : "multi";
-      const data = await getJson(fetcher, `https://api.themoviedb.org/3/search/${searchKind}?query=${encodeURIComponent(query)}&language=zh-CN&page=1`, { headers });
+      const data = await getJson(fetcher, `${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/search/${searchKind}?query=${encodeURIComponent(query)}&language=zh-CN&page=1`, { headers });
       selected = (Array.isArray(data.results) ? data.results : []).find((x: Json) => x.id != null && (searchKind !== "multi" || x.media_type === "movie" || x.media_type === "tv"));
       if (!selected) return result;
       kind = searchKind === "multi" ? selected.media_type : searchKind; id = selected.id;
     }
-    const images = await getJson(fetcher, `https://api.themoviedb.org/3/${kind}/${id}/images?include_image_language=zh,ja,en,null`, { headers });
+    const images = await getJson(fetcher, `${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/${kind}/${id}/images?include_image_language=zh,ja,en,null`, { headers });
     const add = (rows: unknown, list: WorkArtworkOption[], size: string, label: string) => {
       if (!Array.isArray(rows)) return;
       for (const row of rows.slice(0, 12)) if (typeof row.file_path === "string" && row.file_path.startsWith("/"))
-        list.push(option(`https://image.tmdb.org/t/p/${size}${row.file_path}`, "tmdb", label, typeof row.width === "number" ? row.width : null, typeof row.height === "number" ? row.height : null));
+        list.push(option(`${config.providers.tmdb.imageBaseUrl ?? "https://image.tmdb.org"}/t/p/${size}${row.file_path}`, "tmdb", label, typeof row.width === "number" ? row.width : null, typeof row.height === "number" ? row.height : null));
     };
     add(images.backdrops, result.landscapes, "w780", "TMDB 剧照"); add(images.posters, result.portraits, "w500", "TMDB 海报");
     if (!result.landscapes.length && selected?.backdrop_path) add([{ file_path: selected.backdrop_path }], result.landscapes, "w780", "TMDB 剧照");
@@ -95,20 +98,20 @@ export async function lookupWorkArtwork(input: {
     return result;
   } });
   const steamRef = !custom && /^steam:(\d+)$/.exec(input.externalRef ?? "");
-  if (steamRef || input.category === "game") jobs.push({ name: "Steam", run: async () => {
+  if (config.providers.steam.enabled && (steamRef || input.category === "game")) jobs.push({ name: "Steam", run: async () => {
     const result = empty();
-    const ids: string[] = steamRef ? [steamRef[1]] : (await getJson(fetcher, `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(query)}&l=schinese&cc=CN`)).items?.slice(0, 2).map((x: Json) => String(x.id)).filter((x: string) => /^\d+$/.test(x)) ?? [];
+    const ids: string[] = steamRef ? [steamRef[1]] : (await getJson(fetcher, `${config.providers.steam.apiBaseUrl ?? "https://store.steampowered.com"}/api/storesearch/?term=${encodeURIComponent(query)}&l=schinese&cc=CN`)).items?.slice(0, Math.min(2, config.providers.steam.maxResults)).map((x: Json) => String(x.id)).filter((x: string) => /^\d+$/.test(x)) ?? [];
     const assets = [["capsule_616x353.jpg", 616, 353, true], ["header.jpg", 460, 215, true], ["library_hero.jpg", 1920, 620, true],
       ["library_600x900_2x.jpg", 1200, 1800, false], ["library_600x900.jpg", 600, 900, false]] as const;
     const probes = await Promise.all(ids.flatMap((id) => assets.map(async ([file, width, height, landscape]) => {
-      const url = `${baseSteam(id)}/${file}`; return { url, width, height, landscape, ok: await head(fetcher, url) };
+      const url = `${baseSteam(id, config)}/${file}`; return { url, width, height, landscape, ok: await head(fetcher, url) };
     })));
     for (const item of probes) if (item.ok) (item.landscape ? result.landscapes : result.portraits).push(option(item.url, "steam", item.landscape ? "Steam 横图" : "Steam 海报", item.width, item.height));
     return result;
   } });
-  if (input.category === "anime" || (custom && input.category !== "game" && input.category !== "book")) jobs.push({ name: "AniList", run: async () => {
+  if (config.providers.anilist.enabled && (input.category === "anime" || (custom && input.category !== "game" && input.category !== "book"))) jobs.push({ name: "AniList", run: async () => {
     const result = empty();
-    const data = await getJson(fetcher, "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders, body: JSON.stringify({
+    const data = await getJson(fetcher, config.providers.anilist.apiBaseUrl ?? "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders, body: JSON.stringify({
       query: "query ($q: String) { Page(perPage: 5) { media(search: $q, type: ANIME) { title { native romaji } bannerImage coverImage { extraLarge large } } } }",
       variables: { q: query },
     }) }, 4000);
@@ -121,16 +124,17 @@ export async function lookupWorkArtwork(input: {
   } });
   const bgm = async () => {
     const result = empty(); const ref = !custom && /^bgm:(\d+)$/.exec(input.externalRef ?? "");
-    const data = await getJson(fetcher, ref ? `https://api.bgm.tv/v0/subjects/${ref[1]}` : `https://api.bgm.tv/search/subject/${encodeURIComponent(query)}?max_results=5`, { headers: bgmHeaders });
-    const entries = ref ? [data] : Array.isArray(data.list) ? data.list.slice(0, 5) : [];
-    for (const item of entries) { const url = bgmUrl(item.images?.large) ?? bgmUrl(item.images?.medium) ?? bgmUrl(item.images?.common); if (url) result.portraits.push(option(url, "bangumi", "Bangumi 海报")); }
+    const base = config.providers.bangumi.apiBaseUrl ?? "https://api.bgm.tv";
+    const data = await getJson(fetcher, ref ? `${base}/v0/subjects/${ref[1]}` : `${base}/search/subject/${encodeURIComponent(query)}?max_results=${Math.min(5, config.providers.bangumi.maxResults)}`, { headers: bgmHeaders });
+    const entries = ref ? [data] : Array.isArray(data.list) ? data.list.slice(0, Math.min(5, config.providers.bangumi.maxResults)) : [];
+    for (const item of entries) { const url = bgmUrl(item.images?.large, config) ?? bgmUrl(item.images?.medium, config) ?? bgmUrl(item.images?.common, config); if (url) result.portraits.push(option(url, "bangumi", "Bangumi 海报")); }
     return result;
   };
-  if (input.category !== "game" || (!custom && /^bgm:\d+$/.test(input.externalRef ?? ""))) jobs.push({ name: "Bangumi", run: bgm });
+  if (config.providers.bangumi.enabled && (input.category !== "game" || (!custom && /^bgm:\d+$/.test(input.externalRef ?? "")))) jobs.push({ name: "Bangumi", run: bgm });
   const settled = await Promise.all(jobs.map(async (job) => {
     try { return { ...await job.run(), warning: null }; } catch { return { ...empty(), warning: `${job.name} 查询失败` }; }
   }));
-  if (input.category === "game" && !jobs.some((job) => job.name === "Bangumi") && settled.every((result) => !result.landscapes.length && !result.portraits.length)) {
+  if (config.providers.bangumi.enabled && input.category === "game" && !jobs.some((job) => job.name === "Bangumi") && settled.every((result) => !result.landscapes.length && !result.portraits.length)) {
     try { settled.push({ ...await bgm(), warning: null }); } catch { settled.push({ ...empty(), warning: "Bangumi 查询失败" }); }
   }
   const unique = (items: WorkArtworkOption[]) => { const seen = new Set<string>(); return items.filter((item) => !seen.has(item.url) && !!seen.add(item.url)); };

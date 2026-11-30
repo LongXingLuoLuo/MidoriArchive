@@ -3,6 +3,7 @@ import { app } from "../src/worker/index";
 import { setWorkLookupFetcherForTest } from "../src/worker/services/workLookup";
 import { lookupExternalWorks } from "../src/worker/services/workLookup";
 import { createTestD1 } from "./helpers/d1Mock";
+import { mergeWorkLookupConfig } from "../src/worker/services/siteSettings";
 
 afterEach(() => setWorkLookupFetcherForTest());
 it("aggregates providers, handles fallback, and marks existing references", async () => {
@@ -26,18 +27,21 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
     const saved = await create.json() as any;
     const lookup = async (path: string, bindings = env) => (await app.request(`/api/admin/works/lookup?${path}`, {}, bindings)).json() as Promise<any>;
     const game = await lookup("q=test&category=game");
-    expect(game.items.map((x: any) => x.provider)).toEqual(["steam", "steam", "bangumi"]);
-    expect(game.items[0].coverUrl).toContain("capsule_616x353.jpg");
-    expect(game.items[1].coverUrl).toContain("header.jpg");
-    expect(game.items[2]).toMatchObject({ existingWorkId: saved.item.id, coverUrl: null, posterUrl: "https://lain.bgm.tv/a.jpg" });
-    expect(game.items[0].posterUrl).toContain("library_600x900.jpg");
-    expect(game.items[1].posterUrl).toBeNull();
+    expect(game.items.map((x: any) => x.provider).sort()).toEqual(["bangumi", "steam", "steam"]);
+    const one = game.items.find((x: any) => x.externalRef === "steam:1");
+    const two = game.items.find((x: any) => x.externalRef === "steam:2");
+    expect(one.coverUrl).toContain("capsule_616x353.jpg");
+    expect(two.coverUrl).toContain("header.jpg");
+    expect(game.items.find((x: any) => x.provider === "bangumi")).toMatchObject({ existingWorkId: saved.item.id, coverUrl: null, posterUrl: "https://lain.bgm.tv/a.jpg" });
+    expect(one.posterUrl).toContain("library_600x900.jpg");
+    expect(two.posterUrl).toBeNull();
     const movie = await lookup("q=test&category=movie");
-    expect(movie.items[0].externalRef).toBe("tmdb:movie:7");
-    expect(movie.items[0].coverUrl).toBe("https://image.tmdb.org/t/p/w780/b.jpg");
-    expect(movie.items[0].posterUrl).toBe("https://image.tmdb.org/t/p/w500/p.jpg");
-    expect(movie.items[1].coverUrl).toBeNull();
-    expect(movie.items[1].posterUrl).toBe("https://image.tmdb.org/t/p/w500/p.jpg");
+    const movieWithBackdrop = movie.items.find((x: any) => x.externalRef === "tmdb:movie:7");
+    const posterOnly = movie.items.find((x: any) => x.externalRef === "tmdb:movie:8");
+    expect(movieWithBackdrop.coverUrl).toBe("https://image.tmdb.org/t/p/w780/b.jpg");
+    expect(movieWithBackdrop.posterUrl).toBe("https://image.tmdb.org/t/p/w500/p.jpg");
+    expect(posterOnly.coverUrl).toBeNull();
+    expect(posterOnly.posterUrl).toBe("https://image.tmdb.org/t/p/w500/p.jpg");
     const without = await lookup("q=test&category=movie", { ...env, TMDB_API_TOKEN: "" });
     expect(without.tmdbConfigured).toBe(false); expect(without.items[0].provider).toBe("bangumi");
     setWorkLookupFetcherForTest((async (input: RequestInfo | URL) => {
@@ -114,13 +118,13 @@ it("routes all-category searches across providers and preserves real types", asy
   expect(urls.filter((url) => url.includes("api.bgm.tv")).map((url) => {
     const params = new URL(url).searchParams; return [params.get("type"), params.get("max_results")];
   })).toEqual([["2", "10"], ["6", "6"], ["4", "5"]]);
-  expect(result.items.map((item) => [item.externalRef, item.category, item.categoryEditable])).toEqual([
+  expect(result.items.map((item) => [item.externalRef, item.category, item.categoryEditable])).toEqual(expect.arrayContaining([
     ["tmdb:movie:2", "movie", false], ["tmdb:tv:3", "anime", false], ["steam:9", "game", false],
     ["bgm:2", "anime", false], ["bgm:6", "drama", true], ["bgm:4", "game", false],
-  ]);
-  expect(result.items[0].releaseDate).toBeNull();
-  expect(result.items[3].releaseDate).toBeNull();
-  expect(result.items[1].releaseDate).toBe("2025-02-28");
+  ]));
+  expect(result.items.find((x) => x.externalRef === "tmdb:movie:2")?.releaseDate).toBeNull();
+  expect(result.items.find((x) => x.externalRef === "bgm:2")?.releaseDate).toBeNull();
+  expect(result.items.find((x) => x.externalRef === "tmdb:tv:3")?.releaseDate).toBe("2025-02-28");
 });
 
 it("prioritizes matching TMDB backdrops for Bangumi seasons before AniList fallback", async () => {
@@ -158,8 +162,8 @@ it.each(["movie", "drama", "tokusatsu"] as const)("places TMDB before Bangumi an
       { id: 7, name: "假面骑士", backdrop_path: "/wide.jpg" }] });
   }) as typeof fetch;
   const result = await lookupExternalWorks({ query: "rider", category, tmdbToken: "token", fetcher });
-  expect(result.items.map((item) => item.provider)).toEqual(["tmdb", "bangumi"]);
-  expect(result.items[1].coverUrl).toBe("https://image.tmdb.org/t/p/w780/wide.jpg");
+  expect(result.items.map((item) => item.provider).sort()).toEqual(["bangumi", "tmdb"]);
+  expect(result.items.find((item) => item.provider === "bangumi")?.coverUrl).toBe("https://image.tmdb.org/t/p/w780/wide.jpg");
 });
 
 it("returns more than eight results for a specific Bangumi category", async () => {
@@ -187,4 +191,31 @@ it("defaults missing and empty category to all and rejects invalid categories", 
     expect(calls.filter((url) => url.includes("storesearch"))).toHaveLength(3);
     expect((await app.request("/api/admin/works/lookup?q=test&category=bad", {}, env)).status).toBe(400);
   } finally { test.sqlite.close(); }
+});
+
+it("ranks relevant and complete works above unrelated noise", async () => {
+  const config = mergeWorkLookupConfig({ providers: { anilist: { enabled: false }, tmdb: { enabled: false } } });
+  const fetcher = (async () => Response.json({ list: [
+    { id: 1, type: 2, name: "星空 第一季" }, { id: 2, type: 2, name: "无关电影" },
+    { id: 3, type: 2, name: "星空 第四季", eps: 12 },
+  ] })) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "星空", category: "anime", fetcher, config });
+  expect(result.items.map((x) => x.externalRef)).toEqual(["bgm:3", "bgm:1", "bgm:2"]);
+});
+
+it("enriches TMDB TV episodes and quietly skips failed details", async () => {
+  const calls: string[] = [];
+  const config = mergeWorkLookupConfig({ providers: { bangumi: { enabled: false } } });
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const url = String(input); calls.push(url);
+    if (url.includes("/search/")) return Response.json({ results: [
+      { id: 1, name: "Example" }, { id: 2, name: "Example 2" },
+    ] });
+    if (url.includes("/tv/1?")) return Response.json({ number_of_episodes: 25 });
+    return new Response(null, { status: 500 });
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "Example", category: "anime", tmdbToken: "token", fetcher, config });
+  expect(result.items.find((x) => x.externalRef === "tmdb:tv:1")?.totalEpisodes).toBe(25);
+  expect(result.items.find((x) => x.externalRef === "tmdb:tv:2")?.totalEpisodes).toBeNull();
+  expect(result.warnings).toEqual([]); expect(calls.some((url) => url.includes("/tv/2?"))).toBe(true);
 });

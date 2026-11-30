@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   WorkCategory,
   WorkDto,
   WorkLookupCandidate,
+  WorkLookupProvider,
 } from "@/shared/types";
 import {
   AdminApiError,
@@ -17,6 +18,12 @@ import {
   extractErrorMessage,
   getWorkCategoryLabel,
 } from "@/web/pages/admin/adminUtils";
+
+const PROVIDER_ORDER: readonly WorkLookupProvider[] = [
+  "bangumi",
+  "tmdb",
+  "steam",
+];
 
 interface WorkRebindSourceModalProps {
   work: WorkDto | null;
@@ -77,6 +84,13 @@ export function WorkRebindSourceModal({
   const [categoryFilter, setCategoryFilter] = useState<WorkCategory | "all">(
     "all",
   );
+  const [lastFetchedCategory, setLastFetchedCategory] = useState<
+    WorkCategory | "all" | null
+  >(null);
+  const [providerFilter, setProviderFilter] = useState<
+    WorkLookupProvider | "all"
+  >("all");
+  const [onlyWithEpisodes, setOnlyWithEpisodes] = useState(false);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<WorkLookupCandidate[]>([]);
@@ -96,6 +110,66 @@ export function WorkRebindSourceModal({
   const workId = work?.id ?? null;
   const initialWorkTitle = work?.title ?? "";
 
+  const categoryChips = useMemo(() => {
+    const counts = new Map<WorkCategory, number>();
+    for (const item of results) {
+      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    }
+    return WORK_CATEGORIES.filter(
+      (cat) => (counts.get(cat) ?? 0) > 0 || categoryFilter === cat,
+    ).map((category) => ({
+      category,
+      count: counts.get(category) ?? 0,
+    }));
+  }, [results, categoryFilter]);
+
+  const categoryMatchedResults = useMemo(
+    () =>
+      categoryFilter === "all"
+        ? results
+        : results.filter((item) => item.category === categoryFilter),
+    [results, categoryFilter],
+  );
+
+  const providerChips = useMemo(() => {
+    const counts = new Map<WorkLookupProvider, number>();
+    for (const item of categoryMatchedResults) {
+      counts.set(item.provider, (counts.get(item.provider) ?? 0) + 1);
+    }
+    return PROVIDER_ORDER.filter(
+      (prov) => (counts.get(prov) ?? 0) > 0 || providerFilter === prov,
+    ).map((provider) => ({
+      provider,
+      count: counts.get(provider) ?? 0,
+    }));
+  }, [categoryMatchedResults, providerFilter]);
+
+  const filteredResults = useMemo(
+    () =>
+      categoryMatchedResults.filter((item) => {
+        if (providerFilter !== "all" && item.provider !== providerFilter) {
+          return false;
+        }
+        if (
+          onlyWithEpisodes &&
+          (item.totalEpisodes === null || item.totalEpisodes <= 0)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [categoryMatchedResults, providerFilter, onlyWithEpisodes],
+  );
+
+  const hasActiveLocalFilter =
+    categoryFilter !== "all" || providerFilter !== "all" || onlyWithEpisodes;
+
+  const resetLocalFilters = () => {
+    setCategoryFilter("all");
+    setProviderFilter("all");
+    setOnlyWithEpisodes(false);
+  };
+
   const runLookup = useCallback(
     async (q: string, cat: WorkCategory | "all") => {
       const trimmed = q.trim();
@@ -111,6 +185,8 @@ export function WorkRebindSourceModal({
         setResults(res.items);
         setWarnings(res.warnings);
         setTmdbConfigured(res.tmdbConfigured);
+        setLastFetchedCategory(cat);
+        setProviderFilter("all");
         setHasSearched(true);
       } catch (err) {
         setSearchError(extractErrorMessage(err));
@@ -124,6 +200,9 @@ export function WorkRebindSourceModal({
   useEffect(() => {
     if (!workId) return;
     setCategoryFilter("all");
+    setLastFetchedCategory(null);
+    setProviderFilter("all");
+    setOnlyWithEpisodes(false);
     setQuery(initialWorkTitle);
     setResults([]);
     setWarnings([]);
@@ -297,6 +376,109 @@ export function WorkRebindSourceModal({
             </div>
           </div>
 
+          {/* 三维本地瞬时筛选条（有搜索结果时展示，零网络请求） */}
+          {!searching && results.length > 0 && (
+            <div className="ui-panel p-3 space-y-2.5">
+              {/* 分类筛选芯片（与顶部分类下拉双向联动） */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-ink-muted mr-0.5 shrink-0">
+                  分类：
+                </span>
+                <button
+                  type="button"
+                  data-active={categoryFilter === "all"}
+                  disabled={isBusy}
+                  onClick={() => setCategoryFilter("all")}
+                  className="ui-chip-toggle"
+                >
+                  <span>全部分类</span>
+                  <span className="font-mono opacity-75">
+                    ({results.length})
+                  </span>
+                </button>
+                {categoryChips.map(({ category, count }) => (
+                  <button
+                    key={category}
+                    type="button"
+                    data-active={categoryFilter === category}
+                    disabled={isBusy}
+                    onClick={() => setCategoryFilter(category)}
+                    className="ui-chip-toggle"
+                  >
+                    <span>{getWorkCategoryLabel(category)}</span>
+                    <span className="font-mono opacity-75">({count})</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* 来源筛选芯片 + 仅看含集数开关 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-ink-muted mr-0.5 shrink-0">
+                    来源：
+                  </span>
+                  <button
+                    type="button"
+                    data-active={providerFilter === "all"}
+                    disabled={isBusy}
+                    onClick={() => setProviderFilter("all")}
+                    className="ui-chip-toggle"
+                  >
+                    <span>全部来源</span>
+                    <span className="font-mono opacity-75">
+                      ({categoryMatchedResults.length})
+                    </span>
+                  </button>
+                  {providerChips.map(({ provider, count }) => (
+                    <button
+                      key={provider}
+                      type="button"
+                      data-active={providerFilter === provider}
+                      disabled={isBusy}
+                      onClick={() => setProviderFilter(provider)}
+                      className="ui-chip-toggle"
+                    >
+                      <span>{WORK_LOOKUP_PROVIDER_LABEL[provider]}</span>
+                      <span className="font-mono opacity-75">({count})</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-ink-secondary">
+                    <input
+                      type="checkbox"
+                      checked={onlyWithEpisodes}
+                      disabled={isBusy}
+                      onChange={(e) => setOnlyWithEpisodes(e.target.checked)}
+                      className="ui-checkbox"
+                    />
+                    <span>仅看含集数</span>
+                  </label>
+
+                  {hasActiveLocalFilter && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={resetLocalFilters}
+                      className="text-xs text-accent hover:underline cursor-pointer"
+                    >
+                      清空本地筛选
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {lastFetchedCategory === "all" && categoryFilter !== "all" && (
+                <p className="text-[11px] text-ink-muted leading-relaxed">
+                  当前为本地筛选结果（展示 {filteredResults.length} /{" "}
+                  {results.length} 条），点击「搜索候选源」可按「
+                  {getWorkCategoryLabel(categoryFilter)}」向外部源获取更多条目。
+                </p>
+              )}
+            </div>
+          )}
+
           {/* 告警与错误提示 */}
           {!tmdbConfigured && hasSearched && (
             <div className="ui-alert-warn text-xs">
@@ -333,8 +515,37 @@ export function WorkRebindSourceModal({
                   可尝试输入日文/英文原名或切换分类后重新搜索。
                 </p>
               </div>
+            ) : results.length > 0 && filteredResults.length === 0 ? (
+              <div className="ui-panel p-8 text-center space-y-3">
+                <p className="text-sm font-medium text-ink">
+                  当前筛选条件下暂无匹配结果
+                </p>
+                <p className="text-xs text-ink-muted">
+                  原始搜索已返回 {results.length} 条候选，可清空本地筛选或按当前分类向外部源深度检索。
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={resetLocalFilters}
+                    className="ui-btn-secondary ui-btn-sm"
+                  >
+                    清空本地筛选
+                  </button>
+                  {lastFetchedCategory === "all" && categoryFilter !== "all" && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void runLookup(query, categoryFilter)}
+                      className="ui-btn-primary ui-btn-sm"
+                    >
+                      按「{getWorkCategoryLabel(categoryFilter)}」深搜外部源
+                    </button>
+                  )}
+                </div>
+              </div>
             ) : (
-              results.map((item) => {
+              filteredResults.map((item) => {
                 const isCurrent = item.existingWorkId === work.id;
                 const isOccupiedByOther = Boolean(
                   item.existingWorkId && item.existingWorkId !== work.id,

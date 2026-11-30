@@ -1,5 +1,8 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+export const siteSettings = sqliteTable("site_settings", {
+  key: text("key").primaryKey(), valueJson: text("value_json").notNull(), updatedAt: text("updated_at").notNull(),
+});
 export const streams = sqliteTable("streams", {
   id: text("id").primaryKey(), streamDate: text("stream_date").notNull(), startTime: text("start_time"),
   title: text("title").notNull(), status: text("status").notNull().default("draft"),
