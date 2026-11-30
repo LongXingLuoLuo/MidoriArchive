@@ -31,8 +31,8 @@ import {
 } from "@/web/pages/admin/adminUtils";
 
 const STATUS_TABS: readonly { value: StreamStatus | ""; label: string }[] = [
-  { value: "", label: "全部场次" },
   { value: "draft", label: "草稿" },
+  { value: "", label: "全部场次" },
   { value: "published", label: "已发布" },
   { value: "archived", label: "已归档" },
 ];
@@ -40,7 +40,7 @@ const STATUS_TABS: readonly { value: StreamStatus | ""; label: string }[] = [
 export function StreamsManager() {
   const navigate = useNavigate();
 
-  const [statusFilter, setStatusFilter] = useState<StreamStatus | "">("");
+  const [statusFilter, setStatusFilter] = useState<StreamStatus | "">("draft");
   const [categoryFilter, setCategoryFilter] = useState<StreamCategory | "">("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
@@ -417,7 +417,7 @@ export function StreamsManager() {
               ? "正在加载场次列表..."
               : `共 ${streams.length} 场直播记录`}
           </span>
-          <span>日期口径：北京时间（Asia/Shanghai）开播当日</span>
+          <span>排序：北京时间（Asia/Shanghai）开播倒序</span>
         </div>
 
         {loading ? (
@@ -427,7 +427,9 @@ export function StreamsManager() {
         ) : streams.length === 0 ? (
           <div className="ui-card p-8 sm:p-10 text-center space-y-3">
             <p className="text-base font-medium text-ink">
-              暂无符合条件的直播场次
+              {statusFilter === "draft" && !categoryFilter && !appliedQuery
+                ? "暂无草稿场次"
+                : "暂无符合条件的直播场次"}
             </p>
             <p className="text-xs sm:text-sm text-ink-muted">
               {statusFilter || categoryFilter || appliedQuery
@@ -435,7 +437,15 @@ export function StreamsManager() {
                 : "点击上方「+ 新建场次」，贴入主录播 BV 号即可一步完成建场与首源录入。"}
             </p>
             <div className="pt-1 flex justify-center gap-2.5">
-              {(statusFilter || categoryFilter || appliedQuery) && (
+              {statusFilter === "draft" ? (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="ui-btn-secondary"
+                >
+                  查看全部场次
+                </button>
+              ) : (statusFilter || categoryFilter || appliedQuery) && (
                 <button
                   type="button"
                   onClick={handleResetFilters}

@@ -293,7 +293,8 @@ adminRoutes.get("/streams", async (c) => {
     return { ...toStreamSummaryDto(row, detail.categories), sourceCount: detail.sources.length, segmentCount: detail.segments.length, tags: detail.tags, works: detail.works,
       coverUrl: detail.sources.find((source) => source.coverUrl)?.coverUrl ?? null };
   }));
-  return c.json({ ok: true, items: items.filter((item) => !category || item.categories.some((value) => value === category)) });
+  const filtered = items.filter((item) => !category || item.categories.some((value) => value === category));
+  return c.json({ ok: true, items: filtered });
 });
 adminRoutes.post("/streams", async (c) => {
   const data = await body(c, streamSchema); const database = db(c); const { tagIds = [], categories = [], works: workLinks = [], ...rest } = data;

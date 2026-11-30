@@ -217,4 +217,27 @@ describe("admin CRUD with real SQLite constraints", () => {
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toMatchObject({ item: { startSec: 30, endSec: null } });
   });
+  it("orders all streams and filtered drafts by stream date descending", async () => {
+    const test = createTestD1(); databases.push(test);
+    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    const post = (data: unknown) => app.request("/api/admin/streams", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
+    }, env);
+    await post({ title: "Newer Published", streamDate: "2026-11-30", status: "published" });
+    await post({ title: "Older Draft", streamDate: "2026-11-01", status: "draft" });
+    await post({ title: "Newest Archived", streamDate: "2026-12-01", status: "archived" });
+    await post({ title: "Newer Draft", streamDate: "2026-11-15", status: "draft" });
+    const list = await (await app.request("/api/admin/streams", {}, env)).json() as { items: Array<{ title: string; status: string }> };
+    expect(list.items.map((x) => `${x.status}:${x.title}`)).toEqual([
+      "archived:Newest Archived",
+      "published:Newer Published",
+      "draft:Newer Draft",
+      "draft:Older Draft",
+    ]);
+    const drafts = await (await app.request("/api/admin/streams?status=draft", {}, env)).json() as { items: Array<{ title: string; status: string }> };
+    expect(drafts.items.map((x) => `${x.status}:${x.title}`)).toEqual([
+      "draft:Newer Draft",
+      "draft:Older Draft",
+    ]);
+  });
 });
