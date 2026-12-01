@@ -6,7 +6,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  AlertCircle,
   Edit3,
   ExternalLink,
   Loader2,
@@ -32,14 +31,15 @@ import {
   updateContributor,
 } from "@/web/api/admin";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
+import {
+  BiliUserRow,
+  resolveUserProfileUrl,
+} from "@/web/components/domain";
+import {
   Badge,
   Button,
   DropdownMenu,
@@ -51,7 +51,6 @@ import {
   Skeleton,
   toast,
 } from "@/web/components/ui";
-import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { extractErrorMessage, isAbortError } from "@/web/pages/admin/adminUtils";
@@ -285,63 +284,61 @@ export function ContributorsManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头行 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-3">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-ink">
-            贡献者与特别鸣谢
-          </h1>
-          <span className="text-xs text-ink-muted tabular-nums">
-            {loading ? "加载中..." : `共 ${contributors.length} 位 · 同步至 /about`}
-          </span>
-        </div>
-
-        <Button
-          onClick={openCreate}
-          className="shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-          添加贡献者
-        </Button>
-      </div>
-
-      {/* 极简浅底搜索条 */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 max-w-md min-w-0">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="搜索贡献者昵称、UID、角色或说明"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                setDebouncedQuery(searchInput.trim());
-              }
-            }}
-            placeholder="搜索贡献者昵称、B 站 UID、角色或贡献说明..."
-            className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
-          />
-          {searchInput ? (
-            <button
-              type="button"
-              aria-label="清空搜索词"
-              onClick={() => {
-                setSearchInput("");
-                setDebouncedQuery("");
-              }}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-            >
-              <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      </div>
+      {/* 顶部页头与搜索筛选 */}
+      <AdminPageHeader
+        title="贡献者与特别鸣谢"
+        count={
+          loading ? "加载中..." : `共 ${contributors.length} 位 · 同步至 /about`
+        }
+        actions={
+          <Button onClick={openCreate}>
+            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+            添加贡献者
+          </Button>
+        }
+        filters={
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 max-w-md min-w-0">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="搜索贡献者昵称、UID、角色或说明"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setDebouncedQuery(searchInput.trim());
+                  }
+                }}
+                placeholder="搜索贡献者昵称、B 站 UID、角色或贡献说明..."
+                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
+              />
+              {searchInput ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索词"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedQuery("");
+                  }}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <X
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : null}
+            </div>
+          </div>
+        }
+      />
 
       {/* 去套盒 1px 横线表 */}
       <section className="min-w-0 border-t border-line">
@@ -382,35 +379,21 @@ export function ContributorsManager() {
             </div>
           </>
         ) : loadError ? (
-          <div className="py-12 text-center space-y-3">
-            <AlertCircle
-              className="mx-auto size-5 text-status-danger"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <p className="text-[13px] text-ink-secondary">{loadError}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadContributors()}
-            >
-              <RefreshCw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              重试
-            </Button>
-          </div>
+          <AdminStateView
+            variant="error"
+            message={loadError}
+            onRetry={() => void loadContributors()}
+          />
         ) : contributors.length === 0 ? (
-          <div className="py-14 text-center space-y-3">
-            <p className="text-[13px] text-ink-secondary">
-              {debouncedQuery
+          <AdminStateView
+            variant="empty"
+            message={
+              debouncedQuery
                 ? "没有匹配当前搜索词的贡献者记录。"
-                : "暂无贡献者记录，可点击右上角按钮添加。"}
-            </p>
-            <div>
-              {debouncedQuery ? (
+                : "暂无贡献者记录，可点击右上角按钮添加。"
+            }
+            action={
+              debouncedQuery ? (
                 <Button
                   variant="outline"
                   size="sm"
@@ -430,9 +413,9 @@ export function ContributorsManager() {
                   />
                   添加贡献者
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+          />
         ) : (
           <>
             <div
@@ -450,9 +433,10 @@ export function ContributorsManager() {
             <div className="divide-y divide-line border-b border-line">
               {contributors.map((item) => {
                 const isSyncing = syncingId === item.id;
-                const profileHref =
-                  item.linkUrl ||
-                  (item.uid ? buildBilibiliSpaceUrl(item.uid) : null);
+                const profileHref = resolveUserProfileUrl({
+                  uid: item.uid,
+                  linkUrl: item.linkUrl,
+                });
 
                 return (
                   <div
@@ -464,41 +448,25 @@ export function ContributorsManager() {
                   >
                     {/* 第 1 列：同好（头像 + 名称 + UID/外链） */}
                     <div className="flex items-center justify-between gap-2 min-w-0">
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <UploaderAvatar
-                          url={item.avatarUrl}
-                          name={item.name}
-                          size="sm"
-                        />
-                        <div className="min-w-0 flex-1">
-                          {profileHref ? (
-                            <a
-                              href={profileHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[13px] font-medium text-ink hover:underline underline-offset-4 max-w-full"
-                            >
-                              <span className="truncate">{item.name}</span>
-                              <ExternalLink
-                                className="size-3 shrink-0 text-ink-muted"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            </a>
-                          ) : (
-                            <p className="text-[13px] font-medium text-ink truncate">
-                              {item.name}
-                            </p>
-                          )}
-                          <p className="text-[11px] font-mono tabular-nums text-ink-muted truncate">
-                            {item.uid
-                              ? `UID ${item.uid}`
-                              : item.linkUrl
+                      <BiliUserRow
+                        user={{
+                          name: item.name,
+                          uid: item.uid,
+                          avatarUrl: item.avatarUrl,
+                          linkUrl: item.linkUrl,
+                        }}
+                        avatarSize="sm"
+                        meta={
+                          !item.uid ? (
+                            <span className="font-mono text-[11px]">
+                              {item.linkUrl
                                 ? item.linkUrl.replace(/^https?:\/\//i, "")
                                 : "站内致谢"}
-                          </p>
-                        </div>
-                      </div>
+                            </span>
+                          ) : undefined
+                        }
+                        className="min-w-0 flex-1"
+                      />
 
                       <div className="lg:hidden shrink-0">
                         <Badge>{item.role}</Badge>
@@ -661,22 +629,22 @@ export function ContributorsManager() {
           noValidate
         >
           {modalMode === "edit" && editingItem ? (
-            <div className="flex items-center gap-3 pb-3 border-b border-line">
-              <UploaderAvatar
-                url={editingItem.avatarUrl}
-                name={editingItem.name}
-                size="sm"
-              />
-              <div className="min-w-0 text-xs">
-                <p className="font-medium text-ink truncate">
-                  {editingItem.name}
-                </p>
-                <p className="text-ink-muted">
-                  {editingItem.uid
+            <div className="pb-3 border-b border-line">
+              <BiliUserRow
+                user={{
+                  name: editingItem.name,
+                  uid: editingItem.uid,
+                  avatarUrl: editingItem.avatarUrl,
+                  linkUrl: editingItem.linkUrl,
+                }}
+                avatarSize="sm"
+                showUid={false}
+                meta={
+                  editingItem.uid
                     ? `已绑定 UID ${editingItem.uid}`
-                    : "手动录入贡献者"}
-                </p>
-              </div>
+                    : "手动录入贡献者"
+                }
+              />
             </div>
           ) : null}
 
@@ -880,42 +848,24 @@ export function ContributorsManager() {
         </form>
       </AdminModal>
 
-      {/* 删除确认 AlertDialog */}
-      <AlertDialog
+      {/* 删除确认弹窗 */}
+      <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open && !deleting) setDeleteTarget(null);
+          if (!open) setDeleteTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除贡献者记录？</AlertDialogTitle>
-            <AlertDialogDescription>
-              即将从致谢名单中永久移除「{deleteTarget?.name}
-              」，公开关于页将同步隐藏该条目。此操作不可撤销。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deleting ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认删除贡献者记录？"
+        description={
+          <>
+            即将从致谢名单中永久移除「{deleteTarget?.name}
+            」，公开关于页将同步隐藏该条目。此操作不可撤销。
+          </>
+        }
+        confirmLabel="确认删除"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

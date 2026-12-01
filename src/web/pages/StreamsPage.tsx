@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import { buildBilibiliSpaceUrl, formatSeconds } from "@/shared/bilibili";
+import { formatSeconds } from "@/shared/bilibili";
 import type {
   PublicCalendarDayDto,
   PublicStreamDetailDto,
@@ -31,6 +31,7 @@ import {
   safeBuildBilibiliVideoUrl,
 } from "@/web/api/public";
 import {
+  BiliUserChip,
   BrokenRecordingsDisclosure,
   ClipCard,
   RecordingMissingNotice,
@@ -509,23 +510,12 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
                       return (
                         <div key={video.id} className="space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-                            <span className="truncate">
-                              整理：
-                              {notes.authorUid ? (
-                                <a
-                                  href={buildBilibiliSpaceUrl(notes.authorUid)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-ink-secondary hover:text-accent hover:underline"
-                                >
-                                  {notes.authorName}
-                                </a>
-                              ) : (
-                                <span className="text-ink-secondary">
-                                  {notes.authorName}
-                                </span>
-                              )}
-                            </span>
+                            <BiliUserChip
+                              name={notes.authorName}
+                              uid={notes.authorUid}
+                              variant="inline"
+                              prefix="整理："
+                            />
                             <span className="truncate">
                               对应稿件：{video.uploaderName}
                             </span>

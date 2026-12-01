@@ -5,13 +5,12 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
-  User,
 } from "lucide-react";
-import { buildBilibiliSpaceUrl } from "@/shared/bilibili";
 import type { PublicWorkStreamEntryDto, StreamVideoDto } from "@/shared/types";
 import { formatStreamDuration, resolveWorkAnchorAction } from "@/web/api/public";
 import { Button } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
+import { BiliUserChip } from "@/web/components/domain";
 import {
   BrokenRecordingsDisclosure,
   RecordingJumpButton,
@@ -88,11 +87,6 @@ export function WatchlistRow({
     entry.progressNote?.trim() ||
     (entry.episodeEnd !== null ? `EP${entry.episodeEnd}` : null);
 
-  const uploaderUid = selectedVideo?.uploaderUid?.trim() || null;
-  const uploaderSpaceUrl = uploaderUid
-    ? buildBilibiliSpaceUrl(uploaderUid)
-    : null;
-
   return (
     <div className={cn(!hasPlayableVideo && "bg-surface-muted/30", className)}>
       {/* 主行区域：可播放时整行 Stretched Link 直跳 B 站 */}
@@ -145,39 +139,14 @@ export function WatchlistRow({
                 {entry.title}
               </h3>
 
-              {selectedVideo &&
-                (uploaderSpaceUrl ? (
-                  <a
-                    href={uploaderSpaceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`查看 UP 主主页：${selectedVideo.uploaderName}`}
-                    className="relative z-10 inline-flex items-center gap-1 shrink-0 max-w-[9.5rem] sm:max-w-[12rem] rounded-control border border-line/70 bg-surface-muted/80 px-1.5 py-0.5 text-xs font-medium leading-tight text-ink-secondary hover:border-line-strong hover:bg-surface-elevated hover:text-ink transition-colors duration-150 ui-focus-ring"
-                  >
-                    <User
-                      className="size-3 shrink-0 text-ink-muted"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {selectedVideo.uploaderName}
-                    </span>
-                  </a>
-                ) : (
-                  <span
-                    title={`当前录播来源：${selectedVideo.uploaderName}`}
-                    className="inline-flex items-center gap-1 shrink-0 max-w-[9.5rem] sm:max-w-[12rem] rounded-control border border-line/70 bg-surface-muted/80 px-1.5 py-0.5 text-xs font-medium leading-tight text-ink-secondary"
-                  >
-                    <User
-                      className="size-3 shrink-0 text-ink-muted"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {selectedVideo.uploaderName}
-                    </span>
-                  </span>
-                ))}
+              {selectedVideo && (
+                <BiliUserChip
+                  name={selectedVideo.uploaderName}
+                  uid={selectedVideo.uploaderUid}
+                  variant="pill"
+                  className="relative z-10"
+                />
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted tabular-nums min-w-0">

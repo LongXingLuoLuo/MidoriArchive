@@ -7,7 +7,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  AlertCircle,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -67,14 +66,11 @@ import {
   type CreateWorkInput,
 } from "@/web/api/admin";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
+import {
   Badge,
   Button,
   Checkbox,
@@ -1278,29 +1274,22 @@ function DanmakusImportDialog({
                       ))}
                     </div>
                   ) : loadError ? (
-                    <div className="px-4 py-8 text-center space-y-2.5">
-                      <AlertCircle
-                        className="mx-auto size-5 text-status-danger"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      <p className="text-xs text-ink-secondary">{loadError}</p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void fetchLives(searchInput.trim(), true)}
-                      >
-                        重试
-                      </Button>
-                    </div>
+                    <AdminStateView
+                      variant="error"
+                      message={loadError}
+                      onRetry={() => void fetchLives(searchInput.trim(), true)}
+                      className="py-8"
+                    />
                   ) : visibleLives.length === 0 ? (
-                    <div className="px-4 py-8 text-center">
-                      <p className="text-xs text-ink-muted">
-                        {onlyUnimported && lives.length > 0
+                    <AdminStateView
+                      variant="empty"
+                      message={
+                        onlyUnimported && lives.length > 0
                           ? "当前列表中的 Danmakus 场次均已入库。"
-                          : "暂无匹配的 Danmakus 直播记录。"}
-                      </p>
-                    </div>
+                          : "暂无匹配的 Danmakus 直播记录。"
+                      }
+                      className="py-8"
+                    />
                   ) : (
                     visibleLives.map((live) => {
                       const isImported = live.existingStreamId !== null;
@@ -3299,120 +3288,125 @@ export function InboxManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部第一行：大字标题 + 简洁下划线视图切换 + 深炭主按钮 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:gap-6 min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-ink">
-            审核收件箱
-          </h1>
-
-          <div
-            role="tablist"
-            aria-label="按审核状态切换场次"
-            className="flex items-center gap-4 -mb-3 sm:-mb-[13px]"
-          >
-            {STATUS_TABS.map((tab) => {
-              const active = statusTab === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setStatusTab(tab.value)}
-                  className={cn(
-                    "relative pb-3 text-[13px] whitespace-nowrap cursor-pointer transition-colors duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                    active
-                      ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
-                      : "text-ink-muted hover:text-ink font-normal",
-                  )}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <Button
-          onClick={() => setImportOpen(true)}
-          className="shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-          从 Danmakus 导入
-        </Button>
-      </div>
-
-      {/* 第二行：无厚边框极简工具条（浅灰底搜索 + 轻量快捷标签筛选） */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-md min-w-0">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="搜索场次标题、关联作品或快捷标签"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                setDebouncedQuery(searchInput.trim());
-              }
-            }}
-            placeholder="搜索场次标题、作品名或标签..."
-            className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
-          />
-          {searchInput ? (
-            <button
-              type="button"
-              aria-label="清空搜索词"
-              onClick={() => {
-                setSearchInput("");
-                setDebouncedQuery("");
-              }}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+      {/* 顶部页头：标题 + 计数 + 主按钮 + 状态 Tab 与搜索筛选条 */}
+      <AdminPageHeader
+        title="审核收件箱"
+        count={loading ? "..." : `${streams.length} 场`}
+        actions={
+          <Button onClick={() => setImportOpen(true)}>
+            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+            从 Danmakus 导入
+          </Button>
+        }
+        filters={
+          <div className="space-y-3">
+            <div
+              role="tablist"
+              aria-label="按审核状态切换场次"
+              className="flex items-center gap-4 overflow-x-auto border-b border-line"
             >
-              <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
+              {STATUS_TABS.map((tab) => {
+                const active = statusTab === tab.value;
+                return (
+                  <button
+                    key={tab.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStatusTab(tab.value)}
+                    className={cn(
+                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                      active
+                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                        : "text-ink-muted hover:text-ink font-normal",
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="w-36">
-            <Select
-              value={quickTagFilter || "all"}
-              onValueChange={(val) =>
-                setQuickTagFilter(val === "all" ? "" : val)
-              }
-            >
-              <SelectTrigger
-                aria-label="按快捷标签筛选"
-                className="border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部标签</SelectItem>
-                {quickTagOptions.map((tag) => (
-                  <SelectItem key={tag} value={tag}>
-                    {tag}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1 max-w-md min-w-0">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="搜索场次标题、关联作品或快捷标签"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setDebouncedQuery(searchInput.trim());
+                    }
+                  }}
+                  placeholder="搜索场次标题、作品名或标签..."
+                  className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+                />
+                {searchInput ? (
+                  <button
+                    type="button"
+                    aria-label="清空搜索词"
+                    onClick={() => {
+                      setSearchInput("");
+                      setDebouncedQuery("");
+                    }}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="w-36">
+                  <Select
+                    value={quickTagFilter || "all"}
+                    onValueChange={(val) =>
+                      setQuickTagFilter(val === "all" ? "" : val)
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="按快捷标签筛选"
+                      className="border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">全部标签</SelectItem>
+                      {quickTagOptions.map((tag) => (
+                        <SelectItem key={tag} value={tag}>
+                          {tag}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {hasFilters ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetFilters}
+                  >
+                    清空筛选
+                  </Button>
+                ) : null}
+              </div>
+            </div>
           </div>
-
-          {hasFilters ? (
-            <Button variant="ghost" size="sm" onClick={handleResetFilters}>
-              清空筛选
-            </Button>
-          ) : null}
-        </div>
-      </div>
+        }
+      />
 
       {/* 去套盒 4 列对齐数据库表（纯 1px border-line 分割） */}
       <section className="min-w-0 border-t border-line">
@@ -3471,36 +3465,26 @@ export function InboxManager() {
             </div>
           </>
         ) : loadError ? (
-          <div className="py-12 text-center space-y-3">
-            <AlertCircle
-              className="mx-auto size-5 text-status-danger"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <p className="text-[13px] text-ink-secondary">{loadError}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadStreams()}
-            >
-              <RefreshCw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              重试
-            </Button>
-          </div>
+          <AdminStateView
+            variant="error"
+            message={loadError}
+            onRetry={() => void loadStreams()}
+          />
         ) : streams.length === 0 ? (
-          <div className="py-14 text-center space-y-3">
-            <p className="text-[13px] text-ink-secondary">
-              {hasFilters
+          <AdminStateView
+            variant="empty"
+            message={
+              hasFilters
                 ? `「${STREAM_STATUS_META[statusTab].label}」下暂无匹配当前筛选条件的场次。`
-                : `当前「${STREAM_STATUS_META[statusTab].label}」列表为空。`}
-            </p>
-            <div>
-              {hasFilters ? (
-                <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                : `当前「${STREAM_STATUS_META[statusTab].label}」列表为空。`
+            }
+            action={
+              hasFilters ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetFilters}
+                >
                   清空筛选
                 </Button>
               ) : (
@@ -3512,9 +3496,9 @@ export function InboxManager() {
                   />
                   从 Danmakus 导入
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+          />
         ) : (
           <>
             <div
@@ -3701,8 +3685,8 @@ export function InboxManager() {
         ) : null}
       </AdminModal>
 
-      {/* ==================== 删除确认 AlertDialog ==================== */}
-      <AlertDialog
+      {/* ==================== 删除确认弹窗 ==================== */}
+      <AdminConfirmDialog
         open={Boolean(deleteStreamTarget || deleteVideoTarget)}
         onOpenChange={(open) => {
           if (!open && !deletingAction) {
@@ -3710,41 +3694,17 @@ export function InboxManager() {
             setDeleteVideoTarget(null);
           }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {deleteStreamTarget ? "确认删除直播场次？" : "确认删除录播源？"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteStreamTarget
-                ? `即将永久删除场次「${deleteStreamTarget.title}」（${deleteStreamTarget.streamDate}）及其挂载的 ${deleteStreamTarget.videos.length} 条录播与作品关联记录（作品档案本身保留）。此操作不可撤销。`
-                : `即将从本场移除录播源 ${deleteVideoTarget?.video.bvid}（UP：${deleteVideoTarget?.video.uploaderName}）及其落点配置。此操作不可撤销。`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingAction}>
-              取消
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deletingAction}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deletingAction ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={deleteStreamTarget ? "确认删除直播场次？" : "确认删除录播源？"}
+        description={
+          deleteStreamTarget
+            ? `即将永久删除场次「${deleteStreamTarget.title}」（${deleteStreamTarget.streamDate}）及其挂载的 ${deleteStreamTarget.videos.length} 条录播与作品关联记录（作品档案本身保留）。此操作不可撤销。`
+            : `即将从本场移除录播源 ${deleteVideoTarget?.video.bvid}（UP：${deleteVideoTarget?.video.uploaderName}）及其落点配置。此操作不可撤销。`
+        }
+        confirmLabel="确认删除"
+        variant="destructive"
+        busy={deletingAction}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

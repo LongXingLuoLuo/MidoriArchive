@@ -6,7 +6,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  AlertCircle,
   Check,
   ChevronDown,
   Edit3,
@@ -16,7 +15,6 @@ import {
   Minus,
   MoreHorizontal,
   Plus,
-  RefreshCw,
   Search,
   Tag,
   Trash2,
@@ -33,14 +31,11 @@ import {
   type CreateWorkInput,
 } from "@/web/api/admin";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
+import {
   Badge,
   Button,
   DropdownMenu,
@@ -504,140 +499,141 @@ export function WorksManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头行：标题 + 分类下划线切换 + 主按钮 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:gap-6 min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-ink shrink-0">
-            作品微调
-          </h1>
-
-          <div
-            role="tablist"
-            aria-label="按分类筛选作品"
-            className="flex items-center gap-4 overflow-x-auto -mb-3 sm:-mb-[13px]"
-          >
-            {(
-              [
-                { value: "", label: "全部" },
-                ...WORK_CATEGORIES.map((cat) => ({
-                  value: cat,
-                  label: getWorkCategoryLabel(cat),
-                })),
-              ] as const
-            ).map((tab) => {
-              const active = categoryFilter === tab.value;
-              return (
-                <button
-                  key={tab.value || "all"}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setCategoryFilter(tab.value)}
-                  className={cn(
-                    "relative pb-3 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                    active
-                      ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
-                      : "text-ink-muted hover:text-ink font-normal",
-                  )}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <Button
-          onClick={() => setCreateModalOpen(true)}
-          className="shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-          添加作品
-        </Button>
-      </div>
-
-      {/* 第二行极简工具条：浅底无硬边框搜索 + 状态与可用录播筛选 */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-md min-w-0">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="搜索作品名称、别称或 Slug"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                setDebouncedQuery(searchInput.trim());
-              }
-            }}
-            placeholder="搜索作品名称、别称或 Slug..."
-            className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
-          />
-          {searchInput ? (
-            <button
-              type="button"
-              aria-label="清空搜索词"
-              onClick={() => {
-                setSearchInput("");
-                setDebouncedQuery("");
-              }}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+      {/* 顶部页头：标题 + 计数 + 主按钮 + 分类切换与工具筛选条 */}
+      <AdminPageHeader
+        title="作品微调"
+        count={loading ? "..." : `${works.length} 部`}
+        actions={
+          <Button onClick={() => setCreateModalOpen(true)}>
+            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+            添加作品
+          </Button>
+        }
+        filters={
+          <div className="space-y-3">
+            <div
+              role="tablist"
+              aria-label="按分类筛选作品"
+              className="flex items-center gap-4 overflow-x-auto border-b border-line"
             >
-              <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
+              {(
+                [
+                  { value: "", label: "全部" },
+                  ...WORK_CATEGORIES.map((cat) => ({
+                    value: cat,
+                    label: getWorkCategoryLabel(cat),
+                  })),
+                ] as const
+              ).map((tab) => {
+                const active = categoryFilter === tab.value;
+                return (
+                  <button
+                    key={tab.value || "all"}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCategoryFilter(tab.value)}
+                    className={cn(
+                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                      active
+                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                        : "text-ink-muted hover:text-ink font-normal",
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div className="w-28">
-            <Select
-              value={statusFilter || "all"}
-              onValueChange={(val) =>
-                setStatusFilter(val === "all" ? "" : (val as WorkStatus))
-              }
-            >
-              <SelectTrigger
-                aria-label="按进度状态筛选"
-                className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                {WORK_STATUSES.map((st) => (
-                  <SelectItem key={st} value={st}>
-                    {siteConfig.workStatuses[st].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1 max-w-md min-w-0">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="搜索作品名称、别称或 Slug"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setDebouncedQuery(searchInput.trim());
+                    }
+                  }}
+                  placeholder="搜索作品名称、别称或 Slug..."
+                  className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
+                />
+                {searchInput ? (
+                  <button
+                    type="button"
+                    aria-label="清空搜索词"
+                    onClick={() => {
+                      setSearchInput("");
+                      setDebouncedQuery("");
+                    }}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <div className="w-28">
+                  <Select
+                    value={statusFilter || "all"}
+                    onValueChange={(val) =>
+                      setStatusFilter(val === "all" ? "" : (val as WorkStatus))
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="按进度状态筛选"
+                      className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">全部状态</SelectItem>
+                      {WORK_STATUSES.map((st) => (
+                        <SelectItem key={st} value={st}>
+                          {siteConfig.workStatuses[st].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer select-none">
+                  <Switch
+                    checked={onlyActiveVideo}
+                    onCheckedChange={setOnlyActiveVideo}
+                  />
+                  <span>仅有可用录播</span>
+                </label>
+
+                {hasFilters ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetFilters}
+                  >
+                    清空筛选
+                  </Button>
+                ) : null}
+              </div>
+            </div>
           </div>
-
-          <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer select-none">
-            <Switch
-              checked={onlyActiveVideo}
-              onCheckedChange={setOnlyActiveVideo}
-            />
-            <span>仅有可用录播</span>
-          </label>
-
-          {hasFilters ? (
-            <Button variant="ghost" size="sm" onClick={handleResetFilters}>
-              清空筛选
-            </Button>
-          ) : null}
-
-          <span className="text-xs font-mono tabular-nums text-ink-muted">
-            {loading ? "..." : `${works.length} 部`}
-          </span>
-        </div>
-      </div>
+        }
+      />
 
       {/* 作品 16:9 纯净图文网格 */}
       <section className="pt-1">
@@ -658,32 +654,27 @@ export function WorksManager() {
             ))}
           </div>
         ) : loadError ? (
-          <div className="border-t border-line py-12 text-center space-y-3">
-            <AlertCircle
-              className="mx-auto size-5 text-status-danger"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <p className="text-[13px] text-ink-secondary">{loadError}</p>
-            <Button variant="outline" size="sm" onClick={() => void loadWorks()}>
-              <RefreshCw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              重试
-            </Button>
-          </div>
+          <AdminStateView
+            variant="error"
+            message={loadError}
+            onRetry={() => void loadWorks()}
+            className="border-t border-line"
+          />
         ) : works.length === 0 ? (
-          <div className="border-t border-line py-14 text-center space-y-3">
-            <p className="text-[13px] text-ink-secondary">
-              {hasFilters
+          <AdminStateView
+            variant="empty"
+            message={
+              hasFilters
                 ? "没有匹配当前筛选条件的作品。"
-                : "作品库暂无条目，可从外部目录批量建档。"}
-            </p>
-            <div>
-              {hasFilters ? (
-                <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                : "作品库暂无条目，可从外部目录批量建档。"
+            }
+            action={
+              hasFilters ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetFilters}
+                >
                   清空筛选
                 </Button>
               ) : (
@@ -695,9 +686,10 @@ export function WorksManager() {
                   />
                   添加作品
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+            className="border-t border-line"
+          />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {works.map((work) => {
@@ -1447,42 +1439,24 @@ export function WorksManager() {
         }}
       />
 
-      {/* 删除作品确认 AlertDialog */}
-      <AlertDialog
+      {/* 删除作品确认弹窗 */}
+      <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
           if (!open && !deleting) setDeleteTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除作品档案？</AlertDialogTitle>
-            <AlertDialogDescription>
-              即将永久删除作品《{deleteTarget?.title}
-              》，同时移除该作品与所有直播场次的关联记录（直播场次与录播本身不受影响）。此操作不可撤销。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deleting ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认删除作品档案？"
+        description={
+          <>
+            即将永久删除作品《{deleteTarget?.title}
+            》，同时移除该作品与所有直播场次的关联记录（直播场次与录播本身不受影响）。此操作不可撤销。
+          </>
+        }
+        confirmLabel="确认删除"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

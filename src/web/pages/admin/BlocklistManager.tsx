@@ -5,15 +5,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import {
-  AlertCircle,
-  ExternalLink,
-  Loader2,
-  Plus,
-  RefreshCw,
-  ShieldBan,
-  Undo2,
-} from "lucide-react";
+import { ExternalLink, Plus, ShieldBan, Undo2 } from "lucide-react";
 import {
   buildBilibiliSpaceUrl,
   buildBilibiliUrl,
@@ -27,14 +19,11 @@ import {
   removeBlocklistEntry,
 } from "@/web/api/admin";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
+import {
   Badge,
   Button,
   Dialog,
@@ -197,17 +186,22 @@ export function BlocklistManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头行：标题 + 类型下划线切换 + 新增拉黑主按钮 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:gap-6 min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-ink shrink-0">
-            黑名单
-          </h1>
-
+      {/* 顶部页头、说明与类型筛选 */}
+      <AdminPageHeader
+        title="黑名单"
+        count={loading ? "..." : `${entries.length} 条`}
+        description="支持 UID 与 BVID 级别 Opt-out 防线；拉黑后自动联动清理关联录播、切片与课代表目录，作品与场次档案完整保留。"
+        actions={
+          <Button onClick={openCreateDialog}>
+            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+            新增拉黑
+          </Button>
+        }
+        filters={
           <div
             role="tablist"
             aria-label="按目标类型筛选黑名单"
-            className="flex items-center gap-4 -mb-3 sm:-mb-[13px]"
+            className="inline-flex items-center gap-0.5 rounded-md bg-surface-muted/70 p-0.5"
           >
             {(
               [
@@ -225,10 +219,10 @@ export function BlocklistManager() {
                   aria-selected={active}
                   onClick={() => setTypeFilter(opt.value)}
                   className={cn(
-                    "relative pb-3 text-[13px] whitespace-nowrap cursor-pointer transition-colors duration-150",
+                    "rounded-[5px] px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer transition-colors duration-150",
                     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                     active
-                      ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                      ? "bg-surface text-ink font-medium shadow-card"
                       : "text-ink-muted hover:text-ink font-normal",
                   )}
                 >
@@ -237,26 +231,8 @@ export function BlocklistManager() {
               );
             })}
           </div>
-        </div>
-
-        <Button
-          onClick={openCreateDialog}
-          className="shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-          新增拉黑
-        </Button>
-      </div>
-
-      {/* 极简说明与计数行 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-        <p>
-          支持 UID 与 BVID 级别 Opt-out 防线；拉黑后自动联动清理关联录播、切片与课代表目录，作品与场次档案完整保留。
-        </p>
-        <span className="font-mono tabular-nums shrink-0">
-          {loading ? "..." : `${entries.length} 条`}
-        </span>
-      </div>
+        }
+      />
 
       {/* 去套盒 1px 横线表 */}
       <section className="min-w-0 border-t border-line">
@@ -293,35 +269,21 @@ export function BlocklistManager() {
             </div>
           </>
         ) : loadError ? (
-          <div className="py-12 text-center space-y-3">
-            <AlertCircle
-              className="mx-auto size-5 text-status-danger"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <p className="text-[13px] text-ink-secondary">{loadError}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadEntries()}
-            >
-              <RefreshCw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              重试
-            </Button>
-          </div>
+          <AdminStateView
+            variant="error"
+            message={loadError}
+            onRetry={() => void loadEntries()}
+          />
         ) : entries.length === 0 ? (
-          <div className="py-14 text-center space-y-3">
-            <p className="text-[13px] text-ink-secondary">
-              {typeFilter
+          <AdminStateView
+            variant="empty"
+            message={
+              typeFilter
                 ? "当前类型下暂无黑名单记录。"
-                : "当前黑名单为空。"}
-            </p>
-            <div>
-              {typeFilter ? (
+                : "当前黑名单为空。"
+            }
+            action={
+              typeFilter ? (
                 <Button
                   variant="outline"
                   size="sm"
@@ -338,9 +300,9 @@ export function BlocklistManager() {
                   />
                   新增拉黑
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+          />
         ) : (
           <>
             <div
@@ -572,81 +534,39 @@ export function BlocklistManager() {
         </DialogContent>
       </Dialog>
 
-      {/* 拉黑并清理二次确认 AlertDialog */}
-      <AlertDialog
+      {/* 拉黑并清理二次确认弹窗 */}
+      <AdminConfirmDialog
         open={Boolean(pendingBlock)}
         onOpenChange={(open) => {
-          if (!open && !submitting) setPendingBlock(null);
+          if (!open) setPendingBlock(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              确认拉黑 {pendingBlock?.targetType.toUpperCase()}{" "}
-              {pendingBlock?.targetValue}？
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              此操作不可撤销，将在同一事务中执行以下连带清理：停用对应跟踪 UP 及关于页致谢、移除对应贡献者记录、删除关联录播源与切片、清空其课代表目录，并永久拦截后续采集。已收录的作品与直播场次档案本身会完整保留。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={submitting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={submitting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmBlock();
-              }}
-            >
-              {submitting ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认拉黑并清理
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={`确认拉黑 ${pendingBlock?.targetType.toUpperCase() ?? ""} ${pendingBlock?.targetValue ?? ""}？`}
+        description="此操作不可撤销，将在同一事务中执行以下连带清理：停用对应跟踪 UP 及关于页致谢、移除对应贡献者记录、删除关联录播源与切片、清空其课代表目录，并永久拦截后续采集。已收录的作品与直播场次档案本身会完整保留。"
+        confirmLabel="确认拉黑并清理"
+        variant="destructive"
+        busy={submitting}
+        onConfirm={handleConfirmBlock}
+      />
 
-      {/* 解除拉黑确认 AlertDialog */}
-      <AlertDialog
+      {/* 解除拉黑确认弹窗 */}
+      <AdminConfirmDialog
         open={Boolean(removeTarget)}
         onOpenChange={(open) => {
-          if (!open && !removing) setRemoveTarget(null);
+          if (!open) setRemoveTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认解除黑名单限制？</AlertDialogTitle>
-            <AlertDialogDescription>
-              解除 {removeTarget?.targetType.toUpperCase()}{" "}
-              {removeTarget?.targetValue}{" "}
-              后，该目标将不再被采集与录入拦截（此前已清理的历史录播或切片不会自动恢复）。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={removing}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmRemove();
-              }}
-            >
-              {removing ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认解除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认解除黑名单限制？"
+        description={
+          <>
+            解除 {removeTarget?.targetType.toUpperCase()}{" "}
+            {removeTarget?.targetValue}{" "}
+            后，该目标将不再被采集与录入拦截（此前已清理的历史录播或切片不会自动恢复）。
+          </>
+        }
+        confirmLabel="确认解除"
+        variant="default"
+        busy={removing}
+        onConfirm={handleConfirmRemove}
+      />
     </div>
   );
 }

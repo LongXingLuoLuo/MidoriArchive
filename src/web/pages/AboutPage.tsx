@@ -10,11 +10,12 @@ import {
   Users,
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
-import { buildBilibiliSpaceUrl } from "@/shared/bilibili";
 import type { PublicAboutDto } from "@/shared/types";
 import { fetchPublicAbout, isAbortError } from "@/web/api/public";
-import { UploaderAvatar } from "@/web/components/UploaderAvatar";
-import { Badge, Button, Skeleton } from "@/web/components/ui";
+import { BiliUserCard } from "@/web/components/domain";
+import { Button, Skeleton } from "@/web/components/ui";
+
+const ROLE_LABEL = { archiver: "录播员", clipper: "切片同好" } as const;
 
 const FALLBACK_ABOUT: PublicAboutDto = {
   site: {
@@ -212,30 +213,11 @@ export function AboutPage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {trackedUps.map((up) => (
-              <a
+              <BiliUserCard
                 key={up.uid}
-                href={buildBilibiliSpaceUrl(up.uid)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group ui-card-interactive p-3.5 flex items-center gap-3 min-w-0 ui-focus-ring"
-              >
-                <UploaderAvatar url={up.avatarUrl} name={up.name} size="md" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
-                      {up.name}
-                    </span>
-                    <ArrowUpRight
-                      className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <Badge variant="default">
-                    {up.role === "archiver" ? "录播员" : "切片同好"}
-                  </Badge>
-                </div>
-              </a>
+                user={{ name: up.name, uid: up.uid, avatarUrl: up.avatarUrl, roleLabel: ROLE_LABEL[up.role] }}
+                avatarSize="md"
+              />
             ))}
           </div>
         )}
@@ -282,64 +264,13 @@ export function AboutPage() {
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {contributors.map((item) => {
-              const href =
-                item.linkUrl ||
-                (item.uid ? buildBilibiliSpaceUrl(item.uid) : null);
-
-              const content = (
-                <>
-                  <UploaderAvatar
-                    url={item.avatarUrl}
-                    name={item.name}
-                    size="md"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
-                          {item.name}
-                        </span>
-                        <Badge variant="default" className="shrink-0">
-                          {item.role}
-                        </Badge>
-                      </div>
-                      {href && (
-                        <ArrowUpRight
-                          className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </div>
-                    {item.contributionNote && (
-                      <p className="text-xs text-ink-secondary line-clamp-2 leading-relaxed">
-                        {item.contributionNote}
-                      </p>
-                    )}
-                  </div>
-                </>
-              );
-
-              return href ? (
-                <a
-                  key={item.id}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group ui-card-interactive p-3.5 flex items-start gap-3 min-w-0 ui-focus-ring"
-                >
-                  {content}
-                </a>
-              ) : (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-control border border-line bg-surface flex items-start gap-3 min-w-0"
-                >
-                  {content}
-                </div>
-              );
-            })}
+            {contributors.map((item) => (
+              <BiliUserCard
+                key={item.id}
+                user={{ name: item.name, uid: item.uid, avatarUrl: item.avatarUrl, linkUrl: item.linkUrl, roleLabel: item.role, note: item.contributionNote }}
+                avatarSize="md"
+              />
+            ))}
           </div>
         )}
       </section>

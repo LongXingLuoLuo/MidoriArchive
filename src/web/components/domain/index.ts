@@ -38,3 +38,14 @@ export {
   type ClipCardProps,
   type ClipCardSkeletonProps,
 } from "./ClipCard";
+
+export {
+  resolveUserProfileUrl,
+  BiliUserChip,
+  BiliUserRow,
+  BiliUserCard,
+  type BiliUserIdentity,
+  type BiliUserChipProps,
+  type BiliUserRowProps,
+  type BiliUserCardProps,
+} from "./BiliUser";

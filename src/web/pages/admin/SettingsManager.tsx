@@ -6,10 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import {
-  AlertCircle,
   Loader2,
   Plus,
-  RefreshCw,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -32,14 +30,11 @@ import {
   type SettingResponse,
 } from "@/web/api/admin";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
+import {
   Badge,
   Button,
   Input,
@@ -362,22 +357,12 @@ export function SettingsManager() {
 
   if (loadError) {
     return (
-      <div className="max-w-3xl py-12 text-center space-y-3 border-t border-line">
-        <AlertCircle
-          className="mx-auto size-5 text-status-danger"
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-        <p className="text-[13px] text-ink-secondary">{loadError}</p>
-        <Button variant="outline" size="sm" onClick={() => void loadAll()}>
-          <RefreshCw
-            className="size-3.5"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          重试
-        </Button>
-      </div>
+      <AdminStateView
+        variant="error"
+        message={loadError}
+        onRetry={() => void loadAll()}
+        className="max-w-3xl border-t border-line"
+      />
     );
   }
 
@@ -405,12 +390,10 @@ export function SettingsManager() {
   return (
     <div className="max-w-3xl space-y-0 min-w-0">
       {/* 页面页头 */}
-      <header className="border-b border-line pb-4 space-y-1">
-        <h1 className="text-lg font-semibold tracking-tight text-ink">设置</h1>
-        <p className="text-xs text-ink-muted">
-          管理直播快捷标签、切片动态过滤规则与外部作品库数据源策略。
-        </p>
-      </header>
+      <AdminPageHeader
+        title="设置"
+        description="管理直播快捷标签、切片动态过滤规则与外部作品库数据源策略。"
+      />
 
       <div className="divide-y divide-line">
         {/* 1. 直播快捷标签 */}
@@ -965,43 +948,19 @@ export function SettingsManager() {
         ) : null}
       </div>
 
-      {/* 恢复默认确认 AlertDialog */}
-      <AlertDialog
+      {/* 恢复默认确认弹窗 */}
+      <AdminConfirmDialog
         open={Boolean(resetTarget)}
         onOpenChange={(open) => {
           if (!open && !resetting) setResetTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {resetTarget ? resetMeta[resetTarget].title : "确认恢复默认？"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {resetTarget ? resetMeta[resetTarget].description : ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={resetting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={resetting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmReset();
-              }}
-            >
-              {resetting ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认恢复默认
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={resetTarget ? resetMeta[resetTarget].title : "确认恢复默认？"}
+        description={resetTarget ? resetMeta[resetTarget].description : ""}
+        confirmLabel="确认恢复默认"
+        variant="destructive"
+        busy={resetting}
+        onConfirm={handleConfirmReset}
+      />
     </div>
   );
 }

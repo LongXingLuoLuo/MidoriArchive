@@ -4,6 +4,10 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { PublicWorkStreamEntryDto, StreamVideoDto } from "../src/shared/types";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
+import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
+import { AdminPageHeader } from "../src/web/components/admin/AdminPageHeader";
+import { AdminStateView } from "../src/web/components/admin/AdminStateView";
+import { AdminConfirmDialog } from "../src/web/components/admin/AdminConfirmDialog";
 import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
 import {
   BrokenRecordingsDisclosure,
@@ -87,7 +91,8 @@ describe("domain components", () => {
     expect(markup).toMatch(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD[^"]*" target="_blank" rel="noopener noreferrer" aria-label="前往 B 站观看：一起看（空降 P1 14:20）" class="absolute inset-0 z-0 [^"]*"><\/a>/);
     expect(markup.match(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD/g)).toHaveLength(1);
     expect(markup).toMatch(/<span aria-hidden="true" class="[^"]*pointer-events-none[^"]*">.*?<span>空降 P1 14:20<\/span>/);
-    expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><span title="当前录播来源：主录播员"/);
+    expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><span title="主录播员" class="[^"]*\brelative z-10\b[^"]*"[^>]*>.*?主录播员.*?<\/span>/);
+    expect(markup).not.toMatch(/<a[^>]*title="主录播员"/);
     expect(markup).toMatch(/<svg[^>]*class="[^"]*lucide-clock[^"]*"[^>]*>.*?<\/svg><span>2 小时<\/span>/);
     expect(markup).not.toContain("space.bilibili.com/");
     expect(markup).not.toContain("备用录播员");
@@ -99,7 +104,7 @@ describe("domain components", () => {
     const primaryWithUid = { ...primaryVideo, uploaderUid: "12345" };
     const entry = { ...watchlistEntry, primaryVideo: primaryWithUid, videos: [primaryWithUid, backupVideo, brokenVideo] };
     const markup = render(createElement(WatchlistRow, { entry, workId: "work-1", orderNumber: 1 }));
-    expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><a href="https:\/\/space\.bilibili\.com\/12345" target="_blank" rel="noopener noreferrer"[^>]*class="relative z-10 [^"]*"[^>]*>.*?主录播员.*?<\/a>/);
+    expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><a href="https:\/\/space\.bilibili\.com\/12345" target="_blank" rel="noopener noreferrer"[^>]*class="[^"]*\brelative z-10\b[^"]*"[^>]*>.*?主录播员.*?<\/a>/);
     expect(markup).not.toContain("当场详情");
     expect(markup).not.toContain("/streams?stream=");
     expect(markup).toContain('aria-expanded="false"');
@@ -364,6 +369,91 @@ describe("domain components", () => {
     expect(markup).toContain("2025-02-03");
     expect(markup).not.toContain("12:34:56");
     expect(render(createElement(ClipCard, { clip, showPubDate: false }))).not.toContain("2025-02-03");
+  });
+});
+
+describe("BiliUser components", () => {
+  it("resolves a valid profile URL before the UID and rejects unsafe or invalid values", () => {
+    expect(resolveUserProfileUrl({ uid: "123", linkUrl: " https://example.com/profile " })).toBe("https://example.com/profile");
+    expect(resolveUserProfileUrl({ uid: "123", linkUrl: "javascript:alert(1)" })).toBe("https://space.bilibili.com/123");
+    expect(resolveUserProfileUrl({ uid: "456" })).toBe("https://space.bilibili.com/456");
+    for (const uid of ["12abc", "-1", "1".repeat(21), "", "  ", null, undefined]) {
+      expect(resolveUserProfileUrl({ uid })).toBeNull();
+    }
+    expect(resolveUserProfileUrl({})).toBeNull();
+  });
+
+  it.each(["pill", "inline"] as const)("renders %s chips as secure links or static spans", (variant) => {
+    const linked = render(createElement(BiliUserChip, { name: "用户", uid: "123", variant }));
+    expect(linked).toMatch(/^<a href="https:\/\/space\.bilibili\.com\/123" target="_blank" rel="noopener noreferrer"/);
+    expect(linked).toContain("用户");
+    expect(linked.includes("rounded-control")).toBe(variant === "pill");
+    const noUid = render(createElement(BiliUserChip, { name: "用户", variant }));
+    expect(noUid).toMatch(/^<span /);
+    expect(noUid).not.toContain("<a ");
+    const disabled = render(createElement(BiliUserChip, { name: "用户", uid: "123", variant, interactive: false }));
+    expect(disabled).toMatch(/^<span /);
+    expect(disabled).not.toContain("<a ");
+  });
+
+  it("renders a row with a protected avatar, preferred profile link, UID and trailing content", () => {
+    const markup = render(createElement(BiliUserRow, {
+      user: { name: "用户", uid: "123", avatarUrl: "https://example.com/avatar.png", linkUrl: "https://example.com/profile" },
+      trailing: createElement("button", null, "尾部操作"),
+    }));
+    expect(markup).toMatch(/<img[^>]*referrerpolicy="no-referrer"/i);
+    expect(markup).toMatch(/<a href="https:\/\/example\.com\/profile" target="_blank" rel="noopener noreferrer"/);
+    expect(markup).toMatch(/<span class="[^"]*tabular-nums[^"]*">UID 123<\/span>/);
+    expect(markup).toContain("<button>尾部操作</button>");
+    const fallback = render(createElement(BiliUserRow, { user: { name: "用户" } }));
+    expect(fallback).toMatch(/aria-label="用户 头像"[^>]*>用<\/span>/);
+  });
+
+  it("renders a linked card with an external arrow or a static card without links", () => {
+    const linked = render(createElement(BiliUserCard, { user: { name: "用户", uid: "123" } }));
+    expect(linked).toMatch(/^<a href="https:\/\/space\.bilibili\.com\/123" target="_blank" rel="noopener noreferrer"/);
+    expect(linked).toContain("lucide-arrow-up-right");
+    expect(linked).toMatch(/<\/a>$/);
+    const plain = render(createElement(BiliUserCard, { user: { name: "用户" } }));
+    expect(plain).toMatch(/^<div /);
+    expect(plain).not.toContain("<a ");
+    expect(plain).not.toContain("lucide-arrow-up-right");
+  });
+});
+
+describe("admin components", () => {
+  it("renders the header title, count, description and slots", () => {
+    const markup = render(createElement(AdminPageHeader, {
+      title: "管理", count: 0, description: "管理说明",
+      actions: createElement("button", null, "新增"),
+      filters: createElement("span", null, "筛选"),
+    }));
+    expect(markup).toMatch(/<h1[^>]*>管理<\/h1>/);
+    expect(markup).toMatch(/<span class="[^"]*tabular-nums[^"]*">0<\/span>/);
+    expect(markup).toContain("管理说明");
+    expect(markup).toContain("<button>新增</button>");
+    expect(markup).toContain("<span>筛选</span>");
+  });
+
+  it("renders error retry and empty-state actions", () => {
+    const error = render(createElement(AdminStateView, { variant: "error", message: "加载失败", onRetry: () => {} }));
+    expect(error).toContain('role="alert"');
+    expect(error).toContain("加载失败");
+    expect(error).toMatch(/<button[^>]*>.*重试.*<\/button>/);
+    const empty = render(createElement(AdminStateView, {
+      variant: "empty", message: "暂无数据", action: createElement("button", null, "添加"),
+    }));
+    expect(empty).toContain("暂无数据");
+    expect(empty).toContain("<button>添加</button>");
+    expect(empty).not.toContain('role="alert"');
+  });
+
+  it("does not render dialog portal content during SSR, whether open or closed", () => {
+    for (const open of [false, true]) {
+      expect(render(createElement(AdminConfirmDialog, {
+        open, onOpenChange: () => {}, title: "确认", description: "说明", onConfirm: () => {},
+      }))).toBe("");
+    }
   });
 });
 

@@ -7,8 +7,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  AlertCircle,
-  ExternalLink,
   Loader2,
   MoreHorizontal,
   Plus,
@@ -19,10 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
-import {
-  buildBilibiliSpaceUrl,
-  normalizeBilibiliUid,
-} from "@/shared/bilibili";
+import { normalizeBilibiliUid } from "@/shared/bilibili";
 import type { TrackedUpDto, TrackedUpRole } from "@/shared/types";
 import {
   AdminApiError,
@@ -33,6 +28,12 @@ import {
   syncTrackedUp,
   updateTrackedUp,
 } from "@/web/api/admin";
+import {
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
+import { BiliUserRow } from "@/web/components/domain";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -65,7 +66,6 @@ import {
   Switch,
   toast,
 } from "@/web/components/ui";
-import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import { cn } from "@/web/lib/utils";
 import {
   TRACKED_UP_ROLES,
@@ -310,128 +310,125 @@ export function TrackedUpsManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头行：标题 + 角色下划线切换 + 添加主按钮 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:gap-6 min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-ink shrink-0">
-            跟踪 UP
-          </h1>
-
-          <div
-            role="tablist"
-            aria-label="按角色筛选跟踪 UP"
-            className="flex items-center gap-4 -mb-3 sm:-mb-[13px]"
-          >
-            {(
-              [
-                { value: "", label: "全部" },
-                ...TRACKED_UP_ROLES.map((r) => ({
-                  value: r,
-                  label: siteConfig.trackedUpRoles[r].label,
-                })),
-              ] as const
-            ).map((tab) => {
-              const active = roleFilter === tab.value;
-              return (
-                <button
-                  key={tab.value || "all"}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setRoleFilter(tab.value)}
-                  className={cn(
-                    "relative pb-3 text-[13px] whitespace-nowrap cursor-pointer transition-colors duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                    active
-                      ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
-                      : "text-ink-muted hover:text-ink font-normal",
-                  )}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <Button
-          onClick={openCreateDialog}
-          className="shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-          添加跟踪 UP
-        </Button>
-      </div>
-
-      {/* 第二行极简工具条：浅底搜索 + 巡检状态筛选 + 统计数 */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-sm min-w-0">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="搜索 UP 主名称或 UID"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="搜索 UP 主昵称或 UID..."
-            className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
-          />
-          {searchInput ? (
-            <button
-              type="button"
-              aria-label="清空搜索词"
-              onClick={() => setSearchInput("")}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-            >
-              <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="w-32">
-            <Select
-              value={activeFilter || "all"}
-              onValueChange={(val) =>
-                setActiveFilter(val === "all" ? "" : (val as "1" | "0"))
-              }
-            >
-              <SelectTrigger
-                aria-label="按巡检状态筛选"
-                className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
+      {/* 顶部页头、筛选与统计 */}
+      <AdminPageHeader
+        title="跟踪 UP"
+        count={loading ? "..." : `${filteredItems.length} 位`}
+        actions={
+          <Button onClick={openCreateDialog}>
+            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+            添加跟踪 UP
+          </Button>
+        }
+        filters={
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between min-w-0">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center min-w-0 flex-1">
+              <div
+                role="tablist"
+                aria-label="按角色筛选跟踪 UP"
+                className="inline-flex items-center gap-0.5 self-start rounded-md bg-surface-muted/70 p-0.5 shrink-0"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部巡检</SelectItem>
-                <SelectItem value="1">巡检开启</SelectItem>
-                <SelectItem value="0">已暂停</SelectItem>
-              </SelectContent>
-            </Select>
+                {(
+                  [
+                    { value: "", label: "全部" },
+                    ...TRACKED_UP_ROLES.map((r) => ({
+                      value: r,
+                      label: siteConfig.trackedUpRoles[r].label,
+                    })),
+                  ] as const
+                ).map((tab) => {
+                  const active = roleFilter === tab.value;
+                  return (
+                    <button
+                      key={tab.value || "all"}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setRoleFilter(tab.value)}
+                      className={cn(
+                        "rounded-[5px] px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer transition-colors duration-150",
+                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                        active
+                          ? "bg-surface text-ink font-medium shadow-card"
+                          : "text-ink-muted hover:text-ink font-normal",
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative flex-1 max-w-sm min-w-0">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="搜索 UP 主名称或 UID"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="搜索 UP 主昵称或 UID..."
+                  className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
+                />
+                {searchInput ? (
+                  <button
+                    type="button"
+                    aria-label="清空搜索词"
+                    onClick={() => setSearchInput("")}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="w-32">
+                <Select
+                  value={activeFilter || "all"}
+                  onValueChange={(val) =>
+                    setActiveFilter(val === "all" ? "" : (val as "1" | "0"))
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="按巡检状态筛选"
+                    className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部巡检</SelectItem>
+                    <SelectItem value="1">巡检开启</SelectItem>
+                    <SelectItem value="0">已暂停</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {hasFilters ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setRoleFilter("");
+                    setActiveFilter("");
+                    setSearchInput("");
+                  }}
+                >
+                  清空筛选
+                </Button>
+              ) : null}
+            </div>
           </div>
-
-          {hasFilters ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setRoleFilter("");
-                setActiveFilter("");
-                setSearchInput("");
-              }}
-            >
-              清空筛选
-            </Button>
-          ) : null}
-
-          <span className="text-xs font-mono tabular-nums text-ink-muted">
-            {loading ? "..." : `${filteredItems.length} 位`}
-          </span>
-        </div>
-      </div>
+        }
+      />
 
       {/* 去套盒 1px 横线对齐表 */}
       <section className="min-w-0 border-t border-line">
@@ -474,35 +471,21 @@ export function TrackedUpsManager() {
             </div>
           </>
         ) : loadError ? (
-          <div className="py-12 text-center space-y-3">
-            <AlertCircle
-              className="mx-auto size-5 text-status-danger"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <p className="text-[13px] text-ink-secondary">{loadError}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadTrackedUps()}
-            >
-              <RefreshCw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              重试
-            </Button>
-          </div>
+          <AdminStateView
+            variant="error"
+            message={loadError}
+            onRetry={() => void loadTrackedUps()}
+          />
         ) : filteredItems.length === 0 ? (
-          <div className="py-14 text-center space-y-3">
-            <p className="text-[13px] text-ink-secondary">
-              {hasFilters
+          <AdminStateView
+            variant="empty"
+            message={
+              hasFilters
                 ? "没有匹配当前筛选条件的跟踪 UP。"
-                : "暂无跟踪 UP，点击右上角添加即可自动拉取头像与昵称。"}
-            </p>
-            <div>
-              {hasFilters ? (
+                : "暂无跟踪 UP，点击右上角添加即可自动拉取头像与昵称。"
+            }
+            action={
+              hasFilters ? (
                 <Button
                   variant="outline"
                   size="sm"
@@ -523,9 +506,9 @@ export function TrackedUpsManager() {
                   />
                   添加跟踪 UP
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+          />
         ) : (
           <>
             <div
@@ -556,31 +539,15 @@ export function TrackedUpsManager() {
                   >
                     {/* 第 1 列：头像 + 名称 + UID */}
                     <div className="flex items-center justify-between gap-2 min-w-0">
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <UploaderAvatar
-                          url={up.avatarUrl}
-                          name={up.name}
-                          size="sm"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <a
-                            href={buildBilibiliSpaceUrl(up.uid)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[13px] font-medium text-ink hover:underline underline-offset-4 max-w-full"
-                          >
-                            <span className="truncate">{up.name}</span>
-                            <ExternalLink
-                              className="size-3 shrink-0 text-ink-muted"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </a>
-                          <p className="text-[11px] font-mono tabular-nums text-ink-muted">
-                            UID {up.uid}
-                          </p>
-                        </div>
-                      </div>
+                      <BiliUserRow
+                        user={{
+                          name: up.name,
+                          uid: up.uid,
+                          avatarUrl: up.avatarUrl,
+                        }}
+                        avatarSize="sm"
+                        className="min-w-0 flex-1"
+                      />
 
                       {/* 移动端右侧操作按钮 */}
                       <div className="lg:hidden shrink-0">
@@ -906,42 +873,24 @@ export function TrackedUpsManager() {
         </DialogContent>
       </Dialog>
 
-      {/* 删除确认 AlertDialog */}
-      <AlertDialog
+      {/* 删除确认弹窗 */}
+      <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open && !deleting) setDeleteTarget(null);
+          if (!open) setDeleteTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认移出跟踪 UP 名单？</AlertDialogTitle>
-            <AlertDialogDescription>
-              将移出「{deleteTarget?.name}」（UID {deleteTarget?.uid}
-              ），后续不再自动巡检，也不会出现在关于页致谢（已收录的录播不受影响；如需连带清理并防复抓请使用「拉黑并清理」）。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deleting ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              确认移除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认移出跟踪 UP 名单？"
+        description={
+          <>
+            将移出「{deleteTarget?.name}」（UID {deleteTarget?.uid}
+            ），后续不再自动巡检，也不会出现在关于页致谢（已收录的录播不受影响；如需连带清理并防复抓请使用「拉黑并清理」）。
+          </>
+        }
+        confirmLabel="确认移除"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+      />
 
       {/* 快捷拉黑确认 AlertDialog */}
       <AlertDialog
