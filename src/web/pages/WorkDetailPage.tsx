@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowUpDown,
   Film,
-  RotateCcw,
   Scissors,
 } from "lucide-react";
 import { Link, useParams } from "react-router";
@@ -24,6 +22,8 @@ import {
   ClipCard,
   WatchlistRow,
 } from "@/web/components/domain";
+import { WatchlistRowSkeleton } from "@/web/components/domain/Skeletons";
+import { StateView } from "@/web/components/domain/StateView";
 import { Badge, Button, Skeleton } from "@/web/components/ui";
 
 function statusBadgeVariant(
@@ -38,7 +38,7 @@ function WorkDetailSkeleton() {
   return (
     <div aria-label="正在加载作品详情" className="space-y-6">
       <Skeleton className="h-5 w-24" />
-      <div className="grid grid-cols-1 md:grid-cols-[320px_1fr] gap-5 sm:gap-6 pb-6 border-b border-line">
+      <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] lg:grid-cols-[340px_1fr] gap-5 sm:gap-6 pb-6 border-b border-line">
         <Skeleton className="w-full aspect-video rounded-control" />
         <div className="space-y-3">
           <Skeleton className="h-7 w-2/3" />
@@ -50,19 +50,8 @@ function WorkDetailSkeleton() {
           <Skeleton className="h-2 w-full max-w-md rounded-pill" />
         </div>
       </div>
-      <div className="rounded-card border border-line bg-surface divide-y divide-line">
-        {Array.from({ length: 4 }).map((_, idx) => (
-          <div
-            key={idx}
-            className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div className="space-y-2 flex-1">
-              <Skeleton className="h-3.5 w-40" />
-              <Skeleton className="h-4 w-3/4" />
-            </div>
-            <Skeleton className="h-8 w-28" />
-          </div>
-        ))}
+      <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+        <WatchlistRowSkeleton count={4} />
       </div>
     </div>
   );
@@ -131,51 +120,41 @@ export function WorkDetailPage() {
 
   if (notFound) {
     return (
-      <div className="py-16 px-4 text-center flex flex-col items-center gap-3">
-        <Film
-          className="size-5 text-ink-muted"
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-        <p className="text-sm text-ink-secondary">未找到该作品档案。</p>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/">
-            <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>返回作品库</span>
-          </Link>
-        </Button>
-      </div>
+      <StateView
+        variant="empty"
+        icon={
+          <Film
+            className="size-5 text-ink-muted"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        }
+        message="未找到该作品档案。"
+        action={
+          <Button asChild variant="outline" size="sm">
+            <Link to="/">
+              <ArrowLeft
+                className="size-4"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>返回作品库</span>
+            </Link>
+          </Button>
+        }
+        className="py-16"
+      />
     );
   }
 
   if (error || !detail) {
     return (
-      <div
-        role="alert"
-        className="py-16 px-4 text-center flex flex-col items-center gap-3"
-      >
-        <AlertCircle
-          className="size-5 text-status-danger"
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-        <p className="text-sm text-ink-secondary">
-          {error ?? "作品详情加载失败，请稍后重试。"}
-        </p>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setReloadTick((n) => n + 1)}
-          >
-            <RotateCcw className="size-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>重试</span>
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/">返回作品库</Link>
-          </Button>
-        </div>
-      </div>
+      <StateView
+        variant="error"
+        message={error ?? "作品详情加载失败，请稍后重试。"}
+        onRetry={() => setReloadTick((n) => n + 1)}
+        className="py-16"
+      />
     );
   }
 
@@ -306,10 +285,12 @@ export function WorkDetailPage() {
         </div>
 
         {orderedStreams.length === 0 ? (
-          <div className="rounded-card border border-line bg-surface py-12 px-4 text-center">
-            <p className="text-sm text-ink-secondary">
-              该作品暂未关联公开直播场次。
-            </p>
+          <div className="rounded-card border border-line bg-surface">
+            <StateView
+              variant="empty"
+              message="该作品暂未关联公开直播场次。"
+              className="py-12"
+            />
           </div>
         ) : (
           <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">

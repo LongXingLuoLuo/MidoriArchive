@@ -2,12 +2,18 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import type { PublicWorkStreamEntryDto, StreamVideoDto } from "../src/shared/types";
+import type { PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkDto } from "../src/shared/types";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
 import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
 import { AdminPageHeader } from "../src/web/components/admin/AdminPageHeader";
 import { AdminStateView } from "../src/web/components/admin/AdminStateView";
 import { AdminConfirmDialog } from "../src/web/components/admin/AdminConfirmDialog";
+import { AdminWorkCard } from "../src/web/components/admin/AdminWorkCard";
+import { InboxStreamRow } from "../src/web/components/admin/InboxStreamRow";
+import { InboxVideoRow } from "../src/web/components/admin/InboxVideoRow";
+import { StateView } from "../src/web/components/domain/StateView";
+import { StreamRowSkeleton, WatchlistRowSkeleton } from "../src/web/components/domain/Skeletons";
+import { StreamDetailDialog } from "../src/web/components/domain/StreamDetailDialog";
 import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
 import {
   BrokenRecordingsDisclosure,
@@ -454,6 +460,102 @@ describe("admin components", () => {
         open, onOpenChange: () => {}, title: "确认", description: "说明", onConfirm: () => {},
       }))).toBe("");
     }
+  });
+});
+
+describe("extracted state and admin display components", () => {
+  it("renders an alert with a reason and retry button", () => {
+    const markup = render(createElement(StateView, { variant: "error", message: "网络请求失败", onRetry: () => {} }));
+    expect(markup).toContain('role="alert"');
+    expect(markup).toContain("网络请求失败");
+    expect(markup).toMatch(/<button[^>]*>.*重试.*<\/button>/);
+  });
+
+  it("renders an empty explanation and custom action without an alert", () => {
+    const markup = render(createElement(StateView, {
+      variant: "empty", message: "当前没有记录", action: createElement("button", null, "添加记录"),
+    }));
+    expect(markup).not.toContain('role="alert"');
+    expect(markup).toContain("当前没有记录");
+    expect(markup).toContain("<button>添加记录</button>");
+  });
+
+  it.each([WatchlistRowSkeleton, StreamRowSkeleton])("renders three skeleton rows", (Skeleton) => {
+    const markup = render(createElement(Skeleton, { count: 3, className: "test-skeleton-row" }));
+    expect(markup.match(/<div aria-hidden="true" class="[^"]*test-skeleton-row[^"]*">/g)).toHaveLength(3);
+  });
+
+  it.each([false, true])("safely renders the stream dialog in SSR with open=%s", (open) => {
+    expect(() => render(createElement(StreamDetailDialog, {
+      open, onOpenChange: () => {}, detail: null,
+    }))).not.toThrow();
+  });
+
+  const adminWork: WorkDto = {
+    ...work, aliases: [], externalRef: null, createdAt: "", updatedAt: "",
+  };
+
+  it("renders an admin work card with statistics, draft episode and progress", () => {
+    const markup = render(createElement(AdminWorkCard, { work: adminWork, episodeDraft: "5" }));
+    expect(markup).toContain("测试作品");
+    expect(markup).toContain("番剧");
+    expect(markup).toMatch(/关联 4 场 · 可用 1\s*场/);
+    expect(markup).toMatch(/<input[^>]*aria-label="《测试作品》已看集数"[^>]*value="5"/);
+    expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
+  });
+
+  it("omits the admin work progress bar when the total is unknown", () => {
+    const markup = render(createElement(AdminWorkCard, { work: { ...adminWork, totalEpisodes: null } }));
+    expect(markup).not.toContain('role="progressbar"');
+  });
+
+  it("renders stream progress note, first three recordings, remaining count and draft action", () => {
+    const stream: StreamDetailDto = {
+      id: "stream-1", streamDate: "2026-04-12", startTime: "20:00", durationSec: 7200,
+      title: "测试场次", quickTags: [], externalLiveId: null, status: "draft",
+      createdAt: "", updatedAt: "", aiDraftJson: null, clips: [],
+      works: [{
+        streamId: "stream-1", workId: adminWork.id, episodeEnd: 18,
+        progressNote: "EP17-18 滴血验亲", sortOrder: 0, createdAt: "", updatedAt: "", work: adminWork,
+      }],
+      videos: [1, 2, 3, 4, 5].map((n) => ({
+        ...primaryVideo, id: `v${n}`, uploaderName: `录播员${n}`,
+      })),
+    };
+    const markup = render(createElement(InboxStreamRow, { stream }));
+    expect(markup).toContain("测试场次");
+    expect(markup).toContain("2026-04-12");
+    expect(markup).toContain("EP17-18 滴血验亲");
+    expect(markup).not.toContain('title="EP18"');
+    for (const n of [1, 2, 3]) expect(markup).toContain(`录播员${n}`);
+    for (const n of [4, 5]) expect(markup).not.toContain(`录播员${n}`);
+    expect(markup).toContain("+2 条录播");
+    expect(markup).toMatch(/<button[^>]*>.*?发布<\/button>/);
+  });
+
+  it("renders active video uploader, page count and secure BV links", () => {
+    const active = {
+      ...primaryVideo,
+      pages: [{ page: 1, part: "上", durationSec: 10 }, { page: 2, part: "下", durationSec: 20 }],
+    };
+    const markup = render(createElement(InboxVideoRow, { video: active, linkedWorks: [] }));
+    expect(markup).toContain("主录播员");
+    expect(markup).toContain(">2P</span>");
+    const links = markup.match(/<a [^>]*>/g) ?? [];
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toContain('href="https://www.bilibili.com/video/BV1xx411c7mD"');
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener noreferrer"');
+    }
+    expect(markup).toContain("BV1xx411c7mD");
+  });
+
+  it("strikes through the uploader and BV link for a broken video", () => {
+    const markup = render(createElement(InboxVideoRow, { video: brokenVideo, linkedWorks: [] }));
+    expect(markup).toContain('aria-label="已失效"');
+    expect(markup).toMatch(/<span title="主录播员" class="[^"]*line-through[^"]*">主录播员<\/span>/);
+    expect(markup).toMatch(/<a [^>]*class="[^"]*line-through[^"]*"[^>]*><span>BV1xx411c7mD<\/span>/);
   });
 });
 

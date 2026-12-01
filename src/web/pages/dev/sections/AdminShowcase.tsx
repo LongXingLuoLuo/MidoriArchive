@@ -1,25 +1,48 @@
 import { useState } from "react";
 import {
+  AlertCircle,
   CheckCircle2,
   FilterX,
   LayoutDashboard,
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
+import { siteConfig } from "@/config/site.config";
+import { formatSeconds } from "@/shared/bilibili";
+import type {
+  StreamDetailDto,
+  StreamStatus,
+  StreamVideoDto,
+  StreamWorkDto,
+  VideoAvailability,
+  WorkAnchor,
+  WorkDto,
+  WorkStatus,
+} from "@/shared/types";
 import {
   AdminConfirmDialog,
   AdminPageHeader,
   AdminStateView,
+  AdminWorkCard,
+  INBOX_STREAM_GRID_COLS,
+  InboxStreamRow,
+  InboxVideoRow,
 } from "@/web/components/admin";
-import { Badge, Button } from "@/web/components/ui";
+import { Badge, Button, Checkbox } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import {
   ShowcaseItemBlock,
   ShowcaseSectionHeader,
   type ShowcaseDensity,
 } from "../components/ShowcaseChrome";
+import {
+  LANDSCAPE_COVER_PRIMARY,
+  LANDSCAPE_COVER_SECONDARY,
+  PORTRAIT_POSTER_SAMPLE,
+} from "../sampleData";
 
 export interface AdminShowcaseProps {
   density: ShowcaseDensity;
@@ -61,6 +84,329 @@ const ADMIN_FILTER_TABS: readonly AdminFilterTab[] = [
   },
 ];
 
+const STREAM_STATUS_LABELS: Record<StreamStatus, string> = {
+  draft: "待审草稿",
+  published: "已发布",
+  archived: "已归档",
+};
+
+const INITIAL_ADMIN_WORKS: readonly WorkDto[] = [
+  {
+    id: "dev-admin-work-1",
+    slug: "dev-admin-series",
+    category: "series",
+    title: "甄嬛传 · 16:9 横图追更中管理态",
+    aliases: ["后宫·甄嬛传"],
+    status: "in_progress",
+    currentEpisode: 18,
+    totalEpisodes: 76,
+    externalRef: "tmdb:tv:46298",
+    coverUrl: LANDSCAPE_COVER_PRIMARY,
+    posterUrl: PORTRAIT_POSTER_SAMPLE,
+    streamCount: 6,
+    activeVideoStreamCount: 6,
+    createdAt: "2026-03-01T00:00:00Z",
+    updatedAt: "2026-04-12T12:00:00Z",
+  },
+  {
+    id: "dev-admin-work-2",
+    slug: "dev-admin-movie",
+    category: "movie",
+    title: "午夜剧场版 · 2:3 竖图兜底已看完",
+    aliases: [],
+    status: "completed",
+    currentEpisode: 2,
+    totalEpisodes: 2,
+    externalRef: "bangumi:311",
+    coverUrl: null,
+    posterUrl: PORTRAIT_POSTER_SAMPLE,
+    streamCount: 2,
+    activeVideoStreamCount: 2,
+    createdAt: "2026-03-10T00:00:00Z",
+    updatedAt: "2026-04-10T18:00:00Z",
+  },
+  {
+    id: "dev-admin-work-3",
+    slug: "dev-admin-anime",
+    category: "anime",
+    title: "无封面占位 · 手动录入断章中",
+    aliases: [],
+    status: "paused",
+    currentEpisode: 4,
+    totalEpisodes: 12,
+    externalRef: null,
+    coverUrl: null,
+    posterUrl: null,
+    streamCount: 3,
+    activeVideoStreamCount: 0,
+    createdAt: "2026-02-14T00:00:00Z",
+    updatedAt: "2026-04-02T09:00:00Z",
+  },
+];
+
+function createDemoVideo(
+  id: string,
+  streamId: string,
+  bvid: string,
+  uploaderName: string,
+  title: string,
+  options?: {
+    availability?: VideoAvailability;
+    pages?: StreamVideoDto["pages"];
+    workAnchors?: Record<string, WorkAnchor>;
+    coverUrl?: string | null;
+  },
+): StreamVideoDto {
+  return {
+    id,
+    streamId,
+    bvid,
+    title,
+    uploaderUid: null,
+    uploaderName,
+    coverUrl: options?.coverUrl ?? null,
+    availability: options?.availability ?? "active",
+    pages: options?.pages ?? [{ page: 1, part: "P1 全程", durationSec: 5400 }],
+    workAnchors: options?.workAnchors ?? {},
+    chapterNotes: null,
+    lastCheckedAt: "2026-04-13T04:00:00Z",
+    createdAt: "2026-04-12T12:00:00Z",
+    updatedAt: "2026-04-13T04:00:00Z",
+  };
+}
+
+const INITIAL_INBOX_STREAMS: readonly StreamDetailDto[] = [
+  {
+    id: "dev-inbox-stream-draft",
+    streamDate: "2026-04-12",
+    startTime: "20:00",
+    durationSec: 11520,
+    title: "待审草稿：周末一起看《甄嬛传》高能夜（含 4 条录播触发 +1 折叠）",
+    quickTags: ["一起看", "高能回"],
+    externalLiveId: null,
+    status: "draft",
+    aiDraftJson: null,
+    createdAt: "2026-04-12T12:00:00Z",
+    updatedAt: "2026-04-13T02:00:00Z",
+    works: [
+      {
+        streamId: "dev-inbox-stream-draft",
+        workId: INITIAL_ADMIN_WORKS[0].id,
+        episodeEnd: 18,
+        progressNote: "EP17-18 滴血验亲",
+        sortOrder: 0,
+        createdAt: "2026-04-12T12:00:00Z",
+        updatedAt: "2026-04-12T12:00:00Z",
+        work: INITIAL_ADMIN_WORKS[0],
+      },
+      {
+        streamId: "dev-inbox-stream-draft",
+        workId: INITIAL_ADMIN_WORKS[1].id,
+        episodeEnd: 2,
+        progressNote: null,
+        sortOrder: 1,
+        createdAt: "2026-04-12T12:00:00Z",
+        updatedAt: "2026-04-12T12:00:00Z",
+        work: INITIAL_ADMIN_WORKS[1],
+      },
+    ],
+    videos: [
+      createDemoVideo(
+        "dev-inbox-v1",
+        "dev-inbox-stream-draft",
+        "BV1xx411c7mD",
+        "奶绿录播组",
+        "【明前奶绿录播】2026-04-12 主源高码 3P",
+        {
+          pages: [
+            { page: 1, part: "P1 开场杂谈", durationSec: 2100 },
+            { page: 2, part: "P2 一起看正片", durationSec: 5820 },
+            { page: 3, part: "P3 午夜彩蛋", durationSec: 3600 },
+          ],
+          coverUrl: LANDSCAPE_COVER_PRIMARY,
+        },
+      ),
+      createDemoVideo(
+        "dev-inbox-v2",
+        "dev-inbox-stream-draft",
+        "BV1yy411c7mE",
+        "小绿茶档案馆",
+        "【明前奶绿补档】2026-04-12 弹幕精校双 P",
+        {
+          pages: [
+            { page: 1, part: "P1 上半场", durationSec: 5400 },
+            { page: 2, part: "P2 下半场", durationSec: 6120 },
+          ],
+          coverUrl: LANDSCAPE_COVER_SECONDARY,
+        },
+      ),
+      createDemoVideo(
+        "dev-inbox-v3",
+        "dev-inbox-stream-draft",
+        "BV1cc411c7mC",
+        "夜班录屏机",
+        "【明前奶绿备源】2026-04-12 单 P 无损音频版",
+      ),
+      createDemoVideo(
+        "dev-inbox-v4",
+        "dev-inbox-stream-draft",
+        "BV1zz411c7mF",
+        "历史录播员",
+        "【已失效原稿】2026-04-12 首版直录",
+        { availability: "broken" },
+      ),
+    ],
+    clips: [],
+  },
+  {
+    id: "dev-inbox-stream-published",
+    streamDate: "2026-04-10",
+    startTime: "19:30",
+    durationSec: 7500,
+    title: "已发布场次：午夜电影夜重映（当前暂缺可用录播源占位）",
+    quickTags: ["电影夜"],
+    externalLiveId: null,
+    status: "published",
+    aiDraftJson: null,
+    createdAt: "2026-04-10T11:30:00Z",
+    updatedAt: "2026-04-10T22:00:00Z",
+    works: [
+      {
+        streamId: "dev-inbox-stream-published",
+        workId: INITIAL_ADMIN_WORKS[1].id,
+        episodeEnd: 2,
+        progressNote: "补看片尾彩蛋",
+        sortOrder: 0,
+        createdAt: "2026-04-10T11:30:00Z",
+        updatedAt: "2026-04-10T11:30:00Z",
+        work: INITIAL_ADMIN_WORKS[1],
+      },
+    ],
+    videos: [],
+    clips: [],
+  },
+  {
+    id: "dev-inbox-stream-archived",
+    streamDate: "2025-11-08",
+    startTime: "21:00",
+    durationSec: 6000,
+    title: "已归档场次：早期一起看留档（录播源均已失效划线）",
+    quickTags: ["历史留档"],
+    externalLiveId: null,
+    status: "archived",
+    aiDraftJson: null,
+    createdAt: "2025-11-08T13:00:00Z",
+    updatedAt: "2025-11-09T06:00:00Z",
+    works: [
+      {
+        streamId: "dev-inbox-stream-archived",
+        workId: INITIAL_ADMIN_WORKS[2].id,
+        episodeEnd: 4,
+        progressNote: "EP3-4 断章留档",
+        sortOrder: 0,
+        createdAt: "2025-11-08T13:00:00Z",
+        updatedAt: "2025-11-08T13:00:00Z",
+        work: INITIAL_ADMIN_WORKS[2],
+      },
+    ],
+    videos: [
+      createDemoVideo(
+        "dev-inbox-v5",
+        "dev-inbox-stream-archived",
+        "BV1aa411c7mA",
+        "录播员甲",
+        "【已失效原稿】2025-11-08 版权下架留档",
+        {
+          availability: "broken",
+          pages: [
+            { page: 1, part: "P1", durationSec: 3000 },
+            { page: 2, part: "P2", durationSec: 3000 },
+          ],
+        },
+      ),
+      createDemoVideo(
+        "dev-inbox-v6",
+        "dev-inbox-stream-archived",
+        "BV1bb411c7mB",
+        "备用归档机",
+        "【已失效备档】2025-11-08 副机位音频回溯",
+        { availability: "broken" },
+      ),
+    ],
+    clips: [],
+  },
+];
+
+const DEMO_LINKED_WORKS: StreamWorkDto[] = [
+  {
+    streamId: "dev-inbox-video-demo",
+    workId: INITIAL_ADMIN_WORKS[0].id,
+    episodeEnd: 18,
+    progressNote: "EP17-18 滴血验亲",
+    sortOrder: 0,
+    createdAt: "2026-04-12T12:00:00Z",
+    updatedAt: "2026-04-12T12:00:00Z",
+    work: INITIAL_ADMIN_WORKS[0],
+  },
+  {
+    streamId: "dev-inbox-video-demo",
+    workId: INITIAL_ADMIN_WORKS[1].id,
+    episodeEnd: 2,
+    progressNote: "片尾彩蛋赏析",
+    sortOrder: 1,
+    createdAt: "2026-04-12T12:00:00Z",
+    updatedAt: "2026-04-12T12:00:00Z",
+    work: INITIAL_ADMIN_WORKS[1],
+  },
+];
+
+const INITIAL_INBOX_VIDEOS: readonly StreamVideoDto[] = [
+  createDemoVideo(
+    "dev-video-row-active",
+    "dev-inbox-video-demo",
+    "BV1xx411c7mD",
+    "奶绿录播组",
+    "【明前奶绿高码录播】2026-04-12 一起看甄嬛传 + 午夜加映全程 3P（支持点击右侧调落点）",
+    {
+      availability: "active",
+      coverUrl: LANDSCAPE_COVER_PRIMARY,
+      pages: [
+        { page: 1, part: "P1 开场杂谈", durationSec: 2100 },
+        { page: 2, part: "P2 一起看甄嬛传", durationSec: 5820 },
+        { page: 3, part: "P3 午夜彩蛋", durationSec: 3600 },
+      ],
+      workAnchors: {
+        [INITIAL_ADMIN_WORKS[0].id]: { level: 3, page: 2, startSec: 860 },
+        [INITIAL_ADMIN_WORKS[1].id]: { level: 2, page: 3 },
+      },
+    },
+  ),
+  createDemoVideo(
+    "dev-video-row-broken",
+    "dev-inbox-video-demo",
+    "BV1zz411c7mF",
+    "历史录播员",
+    "【已失效原稿】2026-04-12 首版直录（可通过右侧 ··· 菜单模拟恢复可用或同步刷新）",
+    {
+      availability: "broken",
+      pages: [
+        { page: 1, part: "P1 上半场", durationSec: 4200 },
+        { page: 2, part: "P2 下半场", durationSec: 4800 },
+      ],
+      workAnchors: {},
+    },
+  ),
+];
+
+function formatAnchorFeedback(anchor: WorkAnchor): string {
+  if (anchor.level === 1) return "L1 独立稿件";
+  if (anchor.level === 2) return `L2 P${anchor.page ?? 1} 直达`;
+  if (anchor.level === 3) {
+    return `L3 P${anchor.page ?? 1} ${formatSeconds(anchor.startSec ?? 0)}`;
+  }
+  return "L4 原稿开头";
+}
+
 type PreviewDialogMode = "destructive" | "busy" | null;
 
 export function AdminShowcase({ density }: AdminShowcaseProps) {
@@ -72,6 +418,39 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
   const [clearFilterCount, setClearFilterCount] = useState(0);
   const [dialogMode, setDialogMode] = useState<PreviewDialogMode>(null);
   const [dialogFeedback, setDialogFeedback] = useState<string | null>(null);
+
+  // AdminWorkCard 交互状态
+  const [adminWorks, setAdminWorks] = useState<WorkDto[]>(() => [
+    ...INITIAL_ADMIN_WORKS,
+  ]);
+  const [episodeDrafts, setEpisodeDrafts] = useState<Record<string, string>>(
+    () =>
+      Object.fromEntries(
+        INITIAL_ADMIN_WORKS.map((work) => [
+          work.id,
+          work.currentEpisode !== null ? String(work.currentEpisode) : "",
+        ]),
+      ),
+  );
+  const [workFeedback, setWorkFeedback] = useState<string | null>(null);
+
+  // InboxStreamRow 交互状态
+  const [inboxStreams, setInboxStreams] = useState<StreamDetailDto[]>(() => [
+    ...INITIAL_INBOX_STREAMS,
+  ]);
+  const [selectedStreamIds, setSelectedStreamIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [inboxFeedback, setInboxFeedback] = useState<string | null>(null);
+
+  // InboxVideoRow 交互状态
+  const [inboxVideos, setInboxVideos] = useState<StreamVideoDto[]>(() => [
+    ...INITIAL_INBOX_VIDEOS,
+  ]);
+  const [videoFeedback, setVideoFeedback] = useState<{
+    tone: "ok" | "error";
+    text: string;
+  } | null>(null);
 
   const currentTab =
     ADMIN_FILTER_TABS.find((tab) => tab.key === activeFilter) ??
@@ -96,8 +475,158 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
     setDialogFeedback("已模拟提交完成，弹窗解除锁定并自动关闭。");
   };
 
+  const handleWorkStatusChange = (target: WorkDto, nextStatus: WorkStatus) => {
+    setAdminWorks((prev) =>
+      prev.map((item) =>
+        item.id === target.id ? { ...item, status: nextStatus } : item,
+      ),
+    );
+    setWorkFeedback(
+      `已将《${target.title}》状态切换为「${siteConfig.workStatuses[nextStatus].label}」。`,
+    );
+  };
+
+  const handleWorkEpisodeStep = (target: WorkDto, delta: -1 | 1) => {
+    const current = target.currentEpisode ?? 0;
+    const nextValue = Math.max(0, current + delta);
+    setAdminWorks((prev) =>
+      prev.map((item) =>
+        item.id === target.id ? { ...item, currentEpisode: nextValue } : item,
+      ),
+    );
+    setEpisodeDrafts((prev) => ({ ...prev, [target.id]: String(nextValue) }));
+    setWorkFeedback(
+      `已将《${target.title}》已看集数调整为第 ${nextValue} 集。`,
+    );
+  };
+
+  const handleWorkEpisodeChange = (target: WorkDto, value: string) => {
+    setEpisodeDrafts((prev) => ({ ...prev, [target.id]: value }));
+  };
+
+  const handleWorkEpisodeCommit = (target: WorkDto) => {
+    const raw = (episodeDrafts[target.id] ?? "").trim();
+    const parsed = raw === "" ? null : Number(raw);
+    if (parsed !== null && (!Number.isSafeInteger(parsed) || parsed < 0)) {
+      return;
+    }
+    if (parsed === target.currentEpisode) return;
+
+    setAdminWorks((prev) =>
+      prev.map((item) =>
+        item.id === target.id ? { ...item, currentEpisode: parsed } : item,
+      ),
+    );
+    setWorkFeedback(
+      parsed === null
+        ? `已清空《${target.title}》的已看集数。`
+        : `已保存《${target.title}》已看集数为第 ${parsed} 集。`,
+    );
+  };
+
+  const handleResetWorks = () => {
+    setAdminWorks([...INITIAL_ADMIN_WORKS]);
+    setEpisodeDrafts(
+      Object.fromEntries(
+        INITIAL_ADMIN_WORKS.map((work) => [
+          work.id,
+          work.currentEpisode !== null ? String(work.currentEpisode) : "",
+        ]),
+      ),
+    );
+    setWorkFeedback("已恢复 3 张作品管理卡的初始示例数据。");
+  };
+
+  const allStreamsSelected =
+    inboxStreams.length > 0 && selectedStreamIds.size === inboxStreams.length;
+
+  const toggleSelectStream = (id: string) => {
+    setSelectedStreamIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllStreams = () => {
+    setSelectedStreamIds((prev) =>
+      prev.size === inboxStreams.length
+        ? new Set()
+        : new Set(inboxStreams.map((stream) => stream.id)),
+    );
+  };
+
+  const handleStreamStatusChange = (
+    target: StreamDetailDto,
+    nextStatus: StreamStatus,
+  ) => {
+    setInboxStreams((prev) =>
+      prev.map((stream) =>
+        stream.id === target.id ? { ...stream, status: nextStatus } : stream,
+      ),
+    );
+    setInboxFeedback(
+      `已将场次「${target.title}」状态切换为「${STREAM_STATUS_LABELS[nextStatus]}」。`,
+    );
+  };
+
+  const handleResetInboxStreams = () => {
+    setInboxStreams([...INITIAL_INBOX_STREAMS]);
+    setSelectedStreamIds(new Set());
+    setInboxFeedback("已重置 3 条收件箱场次行的初始状态。");
+  };
+
+  const handleVideoToggleAvailability = (
+    target: StreamVideoDto,
+    nextAvailability: VideoAvailability,
+  ) => {
+    setInboxVideos((prev) =>
+      prev.map((video) =>
+        video.id === target.id
+          ? { ...video, availability: nextAvailability }
+          : video,
+      ),
+    );
+    setVideoFeedback({
+      tone: "ok",
+      text:
+        nextAvailability === "active"
+          ? `已将录播 ${target.bvid}（${target.uploaderName}）恢复为可用状态。`
+          : `已将录播 ${target.bvid}（${target.uploaderName}）标记为失效划线状态。`,
+    });
+  };
+
+  const handleVideoSaveAnchor = (
+    target: StreamVideoDto,
+    workId: string,
+    workTitle: string,
+    nextAnchor: WorkAnchor,
+  ) => {
+    setInboxVideos((prev) =>
+      prev.map((video) =>
+        video.id === target.id
+          ? {
+              ...video,
+              workAnchors: {
+                ...video.workAnchors,
+                [workId]: nextAnchor,
+              },
+            }
+          : video,
+      ),
+    );
+    setVideoFeedback({
+      tone: "ok",
+      text: `已保存 ${target.bvid} 对应《${workTitle}》的落点：${formatAnchorFeedback(nextAnchor)}。`,
+    });
+  };
+
   return (
-    <section aria-label="后台工作台骨架展示" className="min-w-0 space-y-8">
+    <section aria-label="后台工作台组件展示" className="min-w-0 space-y-8">
       <ShowcaseSectionHeader
         icon={
           <LayoutDashboard
@@ -106,9 +635,9 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
             aria-hidden="true"
           />
         }
-        title="后台工作台骨架"
-        components="AdminPageHeader / AdminStateView / AdminConfirmDialog"
-        description="校验后台页头与状态筛选栏、加载失败重试与条件空态、以及不可逆危险确认弹窗在亮暗主题下的交互表现。"
+        title="后台工作台组件"
+        components="AdminPageHeader / AdminStateView / AdminConfirmDialog / AdminWorkCard / InboxStreamRow / InboxVideoRow"
+        description="校验后台页头与筛选栏、错误重试与空态、危险确认弹窗，以及抽离后的作品管理卡、收件箱场次行与场次录播源行在亮暗主题下的交互表现。"
       />
 
       <ShowcaseItemBlock
@@ -386,6 +915,254 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
           busy
           onConfirm={handleFinishBusyPreview}
         />
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
+        id="admin-work-card"
+        title="AdminWorkCard · 后台作品管理卡片"
+        note="3 列响应式网格展示 3 种典型封面与追更状态：16:9 追更中、2:3 竖图兜底已看完、无封面断章中。支持页内真实切换状态、± 微调集数与 ··· 菜单回显。"
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleResetWorks}
+          >
+            <RotateCcw
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>重置示例</span>
+          </Button>
+        }
+      >
+        <div className="space-y-3.5 min-w-0">
+          <div
+            className={cn(
+              "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-w-0",
+              isCompact ? "gap-3.5" : "gap-4",
+            )}
+          >
+            {adminWorks.map((work) => (
+              <AdminWorkCard
+                key={work.id}
+                work={work}
+                episodeDraft={episodeDrafts[work.id]}
+                onStatusChange={handleWorkStatusChange}
+                onEpisodeChange={handleWorkEpisodeChange}
+                onEpisodeCommit={handleWorkEpisodeCommit}
+                onEpisodeStep={handleWorkEpisodeStep}
+                onOpenArtwork={(target) =>
+                  setWorkFeedback(`已点击《${target.title}》的「更换封面 / 海报」菜单。`)
+                }
+                onOpenRebind={(target) =>
+                  setWorkFeedback(`已点击《${target.title}》的「更换外部数据源」菜单。`)
+                }
+                onOpenReclassify={(target) =>
+                  setWorkFeedback(`已点击《${target.title}》的「调整分类与状态」菜单。`)
+                }
+                onOpenEdit={(target) =>
+                  setWorkFeedback(`已点击《${target.title}》的「编辑元数据」菜单。`)
+                }
+                onRequestDelete={(target) =>
+                  setWorkFeedback(`已触发《${target.title}》的「删除作品」确认入口。`)
+                }
+              />
+            ))}
+          </div>
+
+          {workFeedback ? (
+            <div
+              role="status"
+              className="rounded-control border border-line-accent bg-accent-soft px-3.5 py-2.5 flex items-center gap-2 text-xs text-ink min-w-0"
+            >
+              <CheckCircle2
+                className="size-4 shrink-0 text-accent"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">{workFeedback}</span>
+            </div>
+          ) : null}
+        </div>
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
+        id="inbox-stream-row"
+        title="InboxStreamRow · 审核收件箱 4 列摘要行"
+        note="使用 INBOX_STREAM_GRID_COLS 渲染与真实审核收件箱一致的 4 列表头与 3 条不同状态场次行：待审草稿（4 条录播触发 +1 折叠）、已发布（缺源占位）、已归档（失效划线）。"
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleResetInboxStreams}
+          >
+            <RotateCcw
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>重置状态</span>
+          </Button>
+        }
+      >
+        <div className="space-y-3 min-w-0">
+          <div className="rounded-card border border-line bg-surface overflow-hidden min-w-0">
+            <div
+              className={cn(
+                "px-2 py-2 border-b border-line bg-surface-muted/40 flex flex-wrap items-center justify-between gap-2 min-h-[38px]",
+                INBOX_STREAM_GRID_COLS,
+                "lg:items-center",
+              )}
+            >
+              <label className="inline-flex items-center gap-3 text-xs font-medium text-ink-muted cursor-pointer select-none tabular-nums min-w-0">
+                <Checkbox
+                  checked={allStreamsSelected}
+                  onCheckedChange={toggleSelectAllStreams}
+                />
+                <span className="truncate">
+                  {selectedStreamIds.size > 0 ? (
+                    <span className="text-ink">
+                      已选 {selectedStreamIds.size} / {inboxStreams.length} 场
+                    </span>
+                  ) : (
+                    <>
+                      <span className="hidden lg:inline">
+                        场次（{inboxStreams.length}）
+                      </span>
+                      <span className="lg:hidden">
+                        共 {inboxStreams.length} 场
+                      </span>
+                    </>
+                  )}
+                </span>
+              </label>
+
+              <span className="hidden lg:block text-xs font-medium text-ink-muted">
+                关联作品
+              </span>
+              <span className="hidden lg:block text-xs font-medium text-ink-muted">
+                关联录播
+              </span>
+              <span className="hidden lg:block lg:w-[156px] text-right text-xs font-medium text-ink-muted">
+                操作
+              </span>
+            </div>
+
+            <div className="divide-y divide-line">
+              {inboxStreams.map((stream) => (
+                <InboxStreamRow
+                  key={stream.id}
+                  stream={stream}
+                  selected={selectedStreamIds.has(stream.id)}
+                  onToggleSelect={toggleSelectStream}
+                  onEdit={(target) =>
+                    setInboxFeedback(
+                      `已点击编辑「${target.title}」（当前状态：${STREAM_STATUS_LABELS[target.status]}）。`,
+                    )
+                  }
+                  onChangeStatus={handleStreamStatusChange}
+                  onRequestDelete={(target) =>
+                    setInboxFeedback(
+                      `已触发场次「${target.title}」的删除确认操作（示例未实际移除）。`,
+                    )
+                  }
+                />
+              ))}
+            </div>
+          </div>
+
+          {inboxFeedback ? (
+            <div
+              role="status"
+              className="rounded-control border border-line-accent bg-accent-soft px-3.5 py-2.5 flex items-center gap-2 text-xs text-ink min-w-0"
+            >
+              <CheckCircle2
+                className="size-4 shrink-0 text-accent"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">{inboxFeedback}</span>
+            </div>
+          ) : (
+            <p className="text-xs text-ink-muted leading-relaxed">
+              可直接勾选左侧复选框、点击「发布」或打开右侧 ··· 菜单切换草稿 / 发布 / 归档状态，实时观察操作列按钮变化。
+            </p>
+          )}
+        </div>
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
+        id="inbox-video-row"
+        title="InboxVideoRow · 场次编辑录播源行"
+        note="展示 2 条真实可交互录播源行：可用多 P 行支持展开「调落点」Popover 修改 L1–L4 落点并保存；失效划线行支持通过 ··· 菜单模拟恢复可用与同步刷新。"
+      >
+        <div className="space-y-3 min-w-0">
+          <div
+            className={cn(
+              "rounded-card border border-line bg-surface divide-y divide-line min-w-0",
+              isCompact ? "px-3.5 py-2.5" : "px-4 py-3",
+            )}
+          >
+            {inboxVideos.map((video) => (
+              <InboxVideoRow
+                key={video.id}
+                video={video}
+                linkedWorks={DEMO_LINKED_WORKS}
+                onSync={(target) =>
+                  setVideoFeedback({
+                    tone: "ok",
+                    text: `已模拟向 B 站同步刷新 ${target.bvid}（${target.pages.length || 1}P），标题与分 P 信息已核对。`,
+                  })
+                }
+                onToggleAvailability={handleVideoToggleAvailability}
+                onSaveAnchor={handleVideoSaveAnchor}
+                onRequestDelete={(target) =>
+                  setVideoFeedback({
+                    tone: "ok",
+                    text: `已触发删除录播 ${target.bvid} 的确认入口（开发态示例保留该条目）。`,
+                  })
+                }
+                onValidationError={(message) =>
+                  setVideoFeedback({ tone: "error", text: message })
+                }
+              />
+            ))}
+          </div>
+
+          {videoFeedback ? (
+            <div
+              role={videoFeedback.tone === "error" ? "alert" : "status"}
+              className={cn(
+                "rounded-control border px-3.5 py-2.5 flex items-center gap-2 text-xs text-ink min-w-0",
+                videoFeedback.tone === "error"
+                  ? "border-status-danger/40 bg-surface-muted"
+                  : "border-line-accent bg-accent-soft",
+              )}
+            >
+              {videoFeedback.tone === "error" ? (
+                <AlertCircle
+                  className="size-4 shrink-0 text-status-danger"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              ) : (
+                <CheckCircle2
+                  className="size-4 shrink-0 text-accent"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="min-w-0 break-words">{videoFeedback.text}</span>
+            </div>
+          ) : (
+            <p className="text-xs text-ink-muted leading-relaxed">
+              点击第 1 条录播右侧「调落点」可真实编辑两部关联作品的 L1–L4 定位；点击第 2 条录播右上角 ··· 菜单可将已失效划线态恢复为可用。
+            </p>
+          )}
+        </div>
       </ShowcaseItemBlock>
     </section>
   );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Film, RotateCcw, Search, X } from "lucide-react";
+import { Film, Search, X } from "lucide-react";
 import { useSearchParams } from "react-router";
 import {
   WORK_CATEGORY_VALUES,
@@ -9,6 +9,7 @@ import {
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import { WorkCard, WorkCardSkeleton } from "@/web/components/domain";
+import { StateView } from "@/web/components/domain/StateView";
 import {
   Button,
   Input,
@@ -359,43 +360,36 @@ export function WorksPage() {
       {loading ? (
         <WorkGridSkeleton />
       ) : error ? (
-        <div
-          role="alert"
-          className="py-16 px-4 text-center flex flex-col items-center gap-3"
-        >
-          <AlertCircle
-            className="size-5 text-status-danger"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <p className="text-sm text-ink-secondary">{error}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setReloadTick((n) => n + 1)}
-          >
-            <RotateCcw className="size-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>重试</span>
-          </Button>
-        </div>
+        <StateView
+          variant="error"
+          message={error}
+          onRetry={() => setReloadTick((n) => n + 1)}
+          className="py-16"
+        />
       ) : items.length === 0 ? (
-        <div className="py-16 px-4 text-center flex flex-col items-center gap-3">
-          <Film
-            className="size-5 text-ink-muted"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <p className="text-sm text-ink-secondary">
-            {hasFilters
+        <StateView
+          variant="empty"
+          icon={
+            <Film
+              className="size-5 text-ink-muted"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          }
+          message={
+            hasFilters
               ? "没有找到符合当前筛选条件的作品。"
-              : "作品库暂未收录公开作品。"}
-          </p>
-          {hasFilters && (
-            <Button variant="outline" size="sm" onClick={handleClearFilters}>
-              清空筛选
-            </Button>
-          )}
-        </div>
+              : "作品库暂未收录公开作品。"
+          }
+          action={
+            hasFilters ? (
+              <Button variant="outline" size="sm" onClick={handleClearFilters}>
+                清空筛选
+              </Button>
+            ) : undefined
+          }
+          className="py-16"
+        />
       ) : (
         <section aria-label="作品列表">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">

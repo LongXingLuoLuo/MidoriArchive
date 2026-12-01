@@ -1,0 +1,344 @@
+import {
+  Check,
+  ChevronDown,
+  Edit3,
+  Image as ImageIcon,
+  Link2,
+  Loader2,
+  Minus,
+  MoreHorizontal,
+  Plus,
+  Tag,
+  Trash2,
+} from "lucide-react";
+import { siteConfig } from "@/config/site.config";
+import type { WorkDto, WorkStatus } from "@/shared/types";
+import { CoverMedia } from "@/web/components/CoverMedia";
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/web/components/ui";
+import { cn } from "@/web/lib/utils";
+import {
+  WORK_STATUSES,
+  computeEpisodePercent,
+  getWorkCategoryLabel,
+} from "@/web/pages/admin/adminUtils";
+
+function getWorkStatusDotClass(status: WorkStatus): string {
+  if (status === "completed") return "bg-status-ok";
+  if (status === "paused") return "bg-status-warn";
+  return "bg-ink";
+}
+
+export interface AdminWorkCardProps {
+  work: WorkDto;
+  /** 受控已看集数草稿值；缺省时回退到 work.currentEpisode */
+  episodeDraft?: string;
+  statusBusy?: boolean;
+  episodeBusy?: boolean;
+  onStatusChange?: (work: WorkDto, nextStatus: WorkStatus) => void;
+  onEpisodeChange?: (work: WorkDto, value: string) => void;
+  onEpisodeCommit?: (work: WorkDto) => void;
+  onEpisodeStep?: (work: WorkDto, delta: -1 | 1) => void;
+  onOpenArtwork?: (work: WorkDto) => void;
+  onOpenRebind?: (work: WorkDto) => void;
+  /** 外部托管作品「调整分类与状态」；未传入时回退调用 onOpenEdit */
+  onOpenReclassify?: (work: WorkDto) => void;
+  /** 手动录入作品「编辑元数据」 */
+  onOpenEdit?: (work: WorkDto) => void;
+  onRequestDelete?: (work: WorkDto) => void;
+  className?: string;
+}
+
+export function AdminWorkCard({
+  work,
+  episodeDraft,
+  statusBusy = false,
+  episodeBusy = false,
+  onStatusChange,
+  onEpisodeChange,
+  onEpisodeCommit,
+  onEpisodeStep,
+  onOpenArtwork,
+  onOpenRebind,
+  onOpenReclassify,
+  onOpenEdit,
+  onRequestDelete,
+  className,
+}: AdminWorkCardProps) {
+  const isManaged = work.externalRef !== null;
+  const percent = computeEpisodePercent(
+    work.currentEpisode,
+    work.totalEpisodes,
+  );
+  const draftEp =
+    episodeDraft ??
+    (work.currentEpisode !== null ? String(work.currentEpisode) : "");
+
+  return (
+    <article
+      className={cn(
+        "group rounded-lg border border-line bg-surface overflow-hidden flex flex-col justify-between min-w-0 transition-colors duration-150 hover:border-line-strong",
+        className,
+      )}
+    >
+      {/* 纯净 16:9 封面 */}
+      <div className="border-b border-line">
+        <CoverMedia
+          coverUrl={work.coverUrl}
+          posterUrl={work.posterUrl}
+          title={work.title}
+          fallbackLabel={getWorkCategoryLabel(work.category)}
+          framed={false}
+        />
+      </div>
+
+      {/* 精简主体：标题 + 灰标 + 进度条 + 轻底内联控制行 */}
+      <div className="p-3.5 flex-1 flex flex-col gap-2.5 min-w-0">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <h2
+              title={work.title}
+              className="text-[13px] font-semibold text-ink line-clamp-2 leading-snug min-w-0 flex-1"
+            >
+              {work.title}
+            </h2>
+            <Badge className="shrink-0 mt-0.5">
+              {getWorkCategoryLabel(work.category)}
+            </Badge>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted tabular-nums">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-1.5 rounded-full shrink-0",
+                  work.activeVideoStreamCount > 0
+                    ? "bg-status-ok"
+                    : "bg-ink-muted/50",
+                )}
+              />
+              <span>
+                关联 {work.streamCount} 场 · 可用 {work.activeVideoStreamCount}{" "}
+                场
+              </span>
+            </span>
+            {percent !== null ? (
+              <span className="font-mono tabular-nums shrink-0">{percent}%</span>
+            ) : null}
+          </div>
+
+          {percent !== null ? (
+            <div
+              className="ui-progress-track h-1"
+              role="progressbar"
+              aria-valuenow={percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="ui-progress-bar"
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        {/* 单行清爽底部控制：轻量状态切换 + 静默轻底集数微调 + 次级收纳菜单 */}
+        <div className="mt-auto pt-2.5 border-t border-line/70 flex items-center justify-between gap-2 min-w-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={statusBusy}
+                aria-label={`切换《${work.title}》追更状态`}
+                className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 rounded-full shrink-0",
+                    getWorkStatusDotClass(work.status),
+                  )}
+                />
+                <span>{siteConfig.workStatuses[work.status].label}</span>
+                <ChevronDown
+                  className="size-3 text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-32">
+              {WORK_STATUSES.map((st) => (
+                <DropdownMenuItem
+                  key={st}
+                  onSelect={() => onStatusChange?.(work, st)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-1.5 rounded-full shrink-0",
+                      getWorkStatusDotClass(st),
+                    )}
+                  />
+                  <span className="flex-1">
+                    {siteConfig.workStatuses[st].label}
+                  </span>
+                  {work.status === st ? (
+                    <Check
+                      className="size-3.5 text-ink"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {/* 静默轻底集数微调 */}
+            <div className="inline-flex items-center h-7 rounded-md bg-surface-muted/70 px-0.5 border border-transparent hover:border-line focus-within:border-line-strong focus-within:bg-surface transition-colors">
+              <button
+                type="button"
+                disabled={episodeBusy || (work.currentEpisode ?? 0) <= 0}
+                onClick={() => onEpisodeStep?.(work, -1)}
+                aria-label={`减少《${work.title}》已看集数`}
+                className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                <Minus
+                  className="size-3"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </button>
+              <input
+                id={`work-ep-inline-${work.id}`}
+                type="text"
+                inputMode="numeric"
+                aria-label={`《${work.title}》已看集数`}
+                placeholder="—"
+                value={draftEp}
+                disabled={episodeBusy}
+                onChange={(e) =>
+                  onEpisodeChange?.(work, e.target.value.replace(/\D/g, ""))
+                }
+                onBlur={() => onEpisodeCommit?.(work)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="h-full w-9 bg-transparent text-center font-mono tabular-nums text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none"
+              />
+              {work.totalEpisodes !== null ? (
+                <span className="pr-1 font-mono tabular-nums text-[11px] text-ink-muted select-none">
+                  /{work.totalEpisodes}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                disabled={episodeBusy}
+                onClick={() => onEpisodeStep?.(work, 1)}
+                aria-label={`增加《${work.title}》已看集数`}
+                className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                {episodeBusy ? (
+                  <Loader2
+                    className="size-3 animate-spin"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Plus
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </div>
+
+            {/* 次级操作收纳菜单（换图 / 换源 / 分类或元数据 / 删除） */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`更多操作：${work.title}`}
+                  className="size-7 text-ink-muted hover:text-ink"
+                >
+                  <MoreHorizontal
+                    className="size-4"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => onOpenArtwork?.(work)}>
+                  <ImageIcon
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  更换封面 / 海报
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onOpenRebind?.(work)}>
+                  <Link2
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  更换外部数据源
+                </DropdownMenuItem>
+                {isManaged ? (
+                  <DropdownMenuItem
+                    onSelect={() => (onOpenReclassify ?? onOpenEdit)?.(work)}
+                  >
+                    <Tag
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    调整分类与状态
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem onSelect={() => onOpenEdit?.(work)}>
+                    <Edit3
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    编辑元数据
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => onRequestDelete?.(work)}
+                >
+                  <Trash2
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  删除作品
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}

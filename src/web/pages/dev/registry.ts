@@ -1,7 +1,9 @@
 import { createElement, type ReactNode } from "react";
 import {
+  Blocks,
   Film,
   LayoutDashboard,
+  PanelTop,
   Scissors,
   Users,
   Video,
@@ -10,6 +12,8 @@ import {
 import type { ShowcaseDensity } from "./components/ShowcaseChrome";
 import { AdminShowcase } from "./sections/AdminShowcase";
 import { ClipsShowcase } from "./sections/ClipsShowcase";
+import { DialogsShowcase } from "./sections/DialogsShowcase";
+import { FoundationShowcase } from "./sections/FoundationShowcase";
 import { RecordingsShowcase } from "./sections/RecordingsShowcase";
 import { UsersShowcase } from "./sections/UsersShowcase";
 import { WorksShowcase } from "./sections/WorksShowcase";
@@ -125,9 +129,9 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
   {
     id: "admin",
     group: "后台工作台",
-    title: "后台骨架",
+    title: "后台组件",
     description:
-      "后台页头与状态筛选栏、加载失败重试与条件空态、不可逆危险确认弹窗交互校验。",
+      "后台页头与筛选栏、错误重试与空态、危险确认弹窗，以及作品管理卡、收件箱摘要行与录播源行交互校验。",
     icon: LayoutDashboard,
     items: [
       {
@@ -145,8 +149,66 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
         name: "AdminConfirmDialog",
         label: "危险确认弹窗",
       },
+      {
+        id: "admin-work-card",
+        name: "AdminWorkCard",
+        label: "作品管理卡片",
+      },
+      {
+        id: "inbox-stream-row",
+        name: "InboxStreamRow",
+        label: "收件箱摘要行",
+      },
+      {
+        id: "inbox-video-row",
+        name: "InboxVideoRow",
+        label: "场次录播源行",
+      },
     ],
     render: (props) => createElement(AdminShowcase, props),
+  },
+  {
+    id: "foundation",
+    group: "基础与浮层",
+    title: "状态与骨架",
+    description:
+      "全站通用错误重试与空态提示，以及追更清单、场次列表与网格卡片骨架在亮/暗主题下的明度校验。",
+    icon: Blocks,
+    items: [
+      { id: "state-view", name: "StateView", label: "错误重试与空态" },
+      {
+        id: "row-skeletons",
+        name: "WatchlistRow & StreamRowSkeleton",
+        label: "列表骨架占位",
+      },
+      {
+        id: "grid-skeletons",
+        name: "WorkCard & ClipCardSkeleton",
+        label: "网格骨架占位",
+      },
+    ],
+    render: (props) => createElement(FoundationShowcase, props),
+  },
+  {
+    id: "dialogs",
+    group: "基础与浮层",
+    title: "弹窗与浮层",
+    description:
+      "直播场次宽幅详情弹窗四段结构与多态离线预览，以及后台通用宽幅弹窗壳尺寸与内部滚屏校验。",
+    icon: PanelTop,
+    items: [
+      {
+        id: "stream-detail-dialog",
+        name: "StreamDetailDialog",
+        label: "直播场次详情弹窗",
+      },
+      {
+        id: "admin-modal",
+        name: "AdminModal",
+        label: "后台通用宽幅弹窗壳",
+      },
+    ],
+    render: (props) => createElement(DialogsShowcase, props),
   },
 ];
 

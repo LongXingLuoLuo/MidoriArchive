@@ -10,14 +10,10 @@ import {
   Archive,
   ArrowLeft,
   ArrowRight,
-  Calendar as CalendarIcon,
   Check,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   Loader2,
-  MapPin,
-  MoreHorizontal,
   Pencil,
   Plus,
   Radio,
@@ -26,21 +22,17 @@ import {
   Search,
   Sparkles,
   Trash2,
-  Video,
   X,
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
-import {
-  buildBilibiliUrl,
-  formatSeconds,
-  normalizeBvid,
-} from "@/shared/bilibili";
+import { normalizeBvid } from "@/shared/bilibili";
 import type {
   DanmakusLiveDto,
   StreamDetailDto,
   StreamStatus,
   StreamVideoDto,
   StreamWorkDto,
+  VideoAvailability,
   WorkAnchor,
   WorkDto,
 } from "@/shared/types";
@@ -71,6 +63,11 @@ import {
   AdminStateView,
 } from "@/web/components/admin";
 import {
+  INBOX_STREAM_GRID_COLS,
+  InboxStreamRow,
+} from "@/web/components/admin/InboxStreamRow";
+import { InboxVideoRow } from "@/web/components/admin/InboxVideoRow";
+import {
   Badge,
   Button,
   Checkbox,
@@ -85,7 +82,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
   Popover,
@@ -111,11 +107,8 @@ import {
 import {
   STREAM_STATUS_META,
   VIDEO_AVAILABILITY_META,
-  WORK_ANCHOR_LEVEL_META,
-  buildWorkAnchorUrl,
   extractErrorMessage,
   formatDurationPadded,
-  formatDurationVerbosePadded,
   formatStreamWorkProgress,
   formatWorkAnchorSummary,
   getTodayBeijingDate,
@@ -123,7 +116,6 @@ import {
   inferEpisodeEndFromRange,
   isAbortError,
   parseDurationFields,
-  parseTimecodeToSeconds,
   splitDurationSec,
 } from "@/web/pages/admin/adminUtils";
 
@@ -135,64 +127,14 @@ const STATUS_TABS: readonly { value: StreamStatus; label: string }[] = [
 
 const MAX_DANMAKUS_BATCH = 50;
 
-const INBOX_GRID_COLS =
-  "lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1.05fr)_auto] lg:items-start lg:gap-4";
-
 function getStatusDotClass(status: StreamStatus): string {
   if (status === "published") return "bg-status-ok";
   if (status === "draft") return "bg-status-warn";
   return "bg-ink-muted";
 }
 
-function formatCompactWorkProgress(
-  episodeEnd: number | null,
-  progressNote: string | null,
-): string | null {
-  return formatStreamWorkProgress(episodeEnd, progressNote);
-}
-
-function formatVideoCompactAnchorText(
-  video: StreamVideoDto,
-  linkedWorks: StreamWorkDto[],
-): string {
-  if (linkedWorks.length === 0) return "未关联作品";
-  const configured = linkedWorks
-    .map((link) => video.workAnchors[link.workId])
-    .filter((anchor): anchor is WorkAnchor => Boolean(anchor && anchor.level !== 4));
-
-  if (configured.length === 0) return "默认开头";
-
-  if (configured.length === 1) {
-    const a = configured[0];
-    if (a.level === 1) return "独立稿件";
-    if (a.level === 2) return a.page ? `P${a.page} 直达` : "分 P 定位";
-    if (a.level === 3) {
-      const p = a.page ? `P${a.page} ` : "";
-      const t = a.startSec !== undefined ? formatSeconds(a.startSec) : "00:00";
-      return `${p}${t}`;
-    }
-  }
-  return `已设 ${configured.length} 项落点`;
-}
-
 interface WorkProgressDraft {
   progressNote: string;
-}
-
-interface AnchorDraft {
-  level: 1 | 2 | 3 | 4;
-  page: string;
-  timecode: string;
-}
-
-function anchorToDraft(anchor?: WorkAnchor | null): AnchorDraft {
-  if (!anchor) return { level: 4, page: "1", timecode: "00:00" };
-  return {
-    level: anchor.level,
-    page: anchor.page !== undefined ? String(anchor.page) : "1",
-    timecode:
-      anchor.startSec !== undefined ? formatSeconds(anchor.startSec) : "00:00",
-  };
 }
 
 // ============================================================================
@@ -288,449 +230,6 @@ function DurationFields({
         </span>
       </div>
       {error ? <p className="text-xs text-status-danger">{error}</p> : null}
-    </div>
-  );
-}
-
-// ============================================================================
-// Compact 2-Line Video Source Row (Right Column in Edit Stream Dialog)
-// ============================================================================
-
-interface StreamVideoRowProps {
-  streamId: string;
-  video: StreamVideoDto;
-  linkedWorks: StreamWorkDto[];
-  onVideoUpdated: (video: StreamVideoDto) => void;
-  onRequestDeleteVideo: (video: StreamVideoDto) => void;
-}
-
-function StreamVideoRow({
-  streamId,
-  video,
-  linkedWorks,
-  onVideoUpdated,
-  onRequestDeleteVideo,
-}: StreamVideoRowProps) {
-  const [syncing, setSyncing] = useState(false);
-  const [togglingAvail, setTogglingAvail] = useState(false);
-  const [anchorPopoverOpen, setAnchorPopoverOpen] = useState(false);
-  const [savingAnchorWorkId, setSavingAnchorWorkId] = useState<string | null>(
-    null,
-  );
-
-  const [anchorDrafts, setAnchorDrafts] = useState<Record<string, AnchorDraft>>(
-    () =>
-      Object.fromEntries(
-        linkedWorks.map((link) => [
-          link.workId,
-          anchorToDraft(video.workAnchors[link.workId]),
-        ]),
-      ),
-  );
-
-  useEffect(() => {
-    setAnchorDrafts(
-      Object.fromEntries(
-        linkedWorks.map((link) => [
-          link.workId,
-          anchorToDraft(video.workAnchors[link.workId]),
-        ]),
-      ),
-    );
-  }, [linkedWorks, video.workAnchors]);
-
-  const handleSync = async () => {
-    setSyncing(true);
-    try {
-      const updated = await syncStreamVideo(streamId, video.id);
-      onVideoUpdated(updated);
-      toast.success(
-        updated.availability === "broken"
-          ? `录播 ${updated.bvid} 在 B 站已不可访问，已标记为失效`
-          : `已同步刷新录播 ${updated.bvid} 的元信息与分 P`,
-      );
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleToggleAvailability = async () => {
-    const next = video.availability === "active" ? "broken" : "active";
-    setTogglingAvail(true);
-    try {
-      const updated = await updateStreamVideo(streamId, video.id, {
-        availability: next,
-      });
-      onVideoUpdated(updated);
-      toast.success(
-        `已将 ${updated.bvid} 标记为「${VIDEO_AVAILABILITY_META[next].label}」`,
-      );
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setTogglingAvail(false);
-    }
-  };
-
-  const handleSaveAnchor = async (workId: string, workTitle: string) => {
-    const draft = anchorDrafts[workId] ?? anchorToDraft(null);
-    let nextAnchor: WorkAnchor = { level: draft.level };
-
-    if (draft.level === 2 || draft.level === 3) {
-      const parsedPage = Number(draft.page.trim() || "1");
-      if (!Number.isSafeInteger(parsedPage) || parsedPage < 1) {
-        toast.error(`《${workTitle}》的落点分 P 需为正整数`);
-        return;
-      }
-      nextAnchor = { ...nextAnchor, page: parsedPage };
-    }
-
-    if (draft.level === 3) {
-      const parsedSec = parseTimecodeToSeconds(draft.timecode);
-      if (parsedSec === null) {
-        toast.error(
-          `《${workTitle}》的时间点格式无效，请输入 MM:SS、HH:MM:SS 或纯秒数`,
-        );
-        return;
-      }
-      nextAnchor = { ...nextAnchor, startSec: parsedSec };
-    }
-
-    setSavingAnchorWorkId(workId);
-    try {
-      const updated = await updateStreamVideo(streamId, video.id, {
-        workAnchors: {
-          ...video.workAnchors,
-          [workId]: nextAnchor,
-        },
-      });
-      onVideoUpdated(updated);
-      toast.success(
-        `已保存《${workTitle}》落点（${formatWorkAnchorSummary(nextAnchor)}）`,
-      );
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setSavingAnchorWorkId(null);
-    }
-  };
-
-  const isBroken = video.availability === "broken";
-  const isBusy = syncing || togglingAvail;
-  const compactAnchorSummary = formatVideoCompactAnchorText(video, linkedWorks);
-
-  return (
-    <div className="py-2.5 first:pt-0 last:pb-0 space-y-1 min-w-0">
-      {/* 第 1 行：状态小点 + UP 名 + 分 P + BV 外链 + ··· 菜单 */}
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            aria-label={isBroken ? "已失效" : "可用"}
-            title={isBroken ? "录播已失效" : "录播可用"}
-            className={cn(
-              "size-2 rounded-full shrink-0",
-              isBroken ? "bg-ink-muted/60" : "bg-status-ok",
-            )}
-          />
-          <span
-            title={video.uploaderName}
-            className={cn(
-              "text-[13px] font-medium truncate min-w-0",
-              isBroken ? "text-ink-muted line-through" : "text-ink",
-            )}
-          >
-            {video.uploaderName}
-          </span>
-          <span className="shrink-0 text-[11px] font-mono tabular-nums text-ink-muted">
-            {video.pages.length || 1}P
-          </span>
-          <a
-            href={buildBilibiliUrl(video.bvid)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`在 B 站打开 ${video.bvid}`}
-            className={cn(
-              "inline-flex items-center gap-0.5 shrink-0 font-mono text-[11px] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent rounded-[2px]",
-              isBroken
-                ? "text-ink-muted line-through"
-                : "text-ink-secondary hover:text-ink",
-            )}
-          >
-            <span>{video.bvid}</span>
-            <ExternalLink
-              className="size-2.5 shrink-0"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          </a>
-        </div>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={isBusy}
-              aria-label={`录播 ${video.bvid} 更多操作`}
-              className="size-6 shrink-0 text-ink-muted hover:text-ink"
-            >
-              {isBusy ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <MoreHorizontal
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              )}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => void handleSync()}>
-              <RefreshCw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              同步刷新
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void handleToggleAvailability()}>
-              <Video
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              {isBroken ? "恢复可用" : "标为失效"}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => onRequestDeleteVideo(video)}
-            >
-              <Trash2
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              删除录播
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      {/* 第 2 行：单行截断标题 + 极简落点摘要 + 调落点 Popover */}
-      <div className="flex items-center justify-between gap-2 pl-3.5 min-w-0">
-        <a
-          href={buildBilibiliUrl(video.bvid)}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={video.title}
-          className="text-xs text-ink-secondary hover:text-ink truncate min-w-0 flex-1 transition-colors"
-        >
-          {video.title}
-        </a>
-
-        {linkedWorks.length > 0 ? (
-          <Popover
-            open={anchorPopoverOpen}
-            onOpenChange={setAnchorPopoverOpen}
-          >
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
-              >
-                <MapPin
-                  className="size-3 shrink-0"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="max-w-[96px] truncate tabular-nums">
-                  {compactAnchorSummary}
-                </span>
-                <span className="text-ink font-medium">调落点</span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="end"
-              sideOffset={6}
-              className="w-[340px] sm:w-[390px] p-3.5 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-ink truncate">
-                    调整作品落点 · {video.bvid}
-                  </p>
-                  <p className="text-[11px] text-ink-muted truncate">
-                    {video.uploaderName} · {video.pages.length || 1}P
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="关闭落点面板"
-                  onClick={() => setAnchorPopoverOpen(false)}
-                  className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
-                >
-                  <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="max-h-72 overflow-y-auto divide-y divide-line">
-                {linkedWorks.map((link) => {
-                  const saved = video.workAnchors[link.workId];
-                  const draft =
-                    anchorDrafts[link.workId] ?? anchorToDraft(saved);
-                  const previewAnchor: WorkAnchor = {
-                    level: draft.level,
-                    ...(draft.level === 2 || draft.level === 3
-                      ? { page: Number(draft.page) || 1 }
-                      : {}),
-                    ...(draft.level === 3
-                      ? { startSec: parseTimecodeToSeconds(draft.timecode) ?? 0 }
-                      : {}),
-                  };
-                  const isSavingThis = savingAnchorWorkId === link.workId;
-
-                  return (
-                    <div
-                      key={link.workId}
-                      className="py-2.5 first:pt-0 last:pb-0 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2 min-w-0">
-                        <span className="text-xs font-medium text-ink truncate">
-                          {link.work.title}
-                        </span>
-                        <Badge
-                          variant={
-                            WORK_ANCHOR_LEVEL_META[saved?.level ?? 4].variant
-                          }
-                          className="shrink-0"
-                        >
-                          {WORK_ANCHOR_LEVEL_META[saved?.level ?? 4].short}
-                        </Badge>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <div className="w-32">
-                          <Select
-                            value={String(draft.level)}
-                            disabled={isSavingThis}
-                            onValueChange={(val) => {
-                              const nextLevel = Number(val) as 1 | 2 | 3 | 4;
-                              setAnchorDrafts((prev) => ({
-                                ...prev,
-                                [link.workId]: { ...draft, level: nextLevel },
-                              }));
-                            }}
-                          >
-                            <SelectTrigger
-                              aria-label={`选择《${link.work.title}》落点级别`}
-                              className="h-7 text-xs"
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="1">L1 · 独立稿件</SelectItem>
-                              <SelectItem value="2">L2 · 分 P 定位</SelectItem>
-                              <SelectItem value="3">L3 · 时间空降</SelectItem>
-                              <SelectItem value="4">L4 · 原稿开头</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        {draft.level === 2 || draft.level === 3 ? (
-                          <div className="inline-flex items-center gap-1">
-                            <span className="text-[11px] font-mono text-ink-muted">
-                              P
-                            </span>
-                            <Input
-                              type="number"
-                              min={1}
-                              step={1}
-                              aria-label={`《${link.work.title}》分 P`}
-                              value={draft.page}
-                              disabled={isSavingThis}
-                              onChange={(e) =>
-                                setAnchorDrafts((prev) => ({
-                                  ...prev,
-                                  [link.workId]: {
-                                    ...draft,
-                                    page: e.target.value,
-                                  },
-                                }))
-                              }
-                              className="h-7 w-12 px-1.5 text-center font-mono tabular-nums text-xs"
-                            />
-                          </div>
-                        ) : null}
-
-                        {draft.level === 3 ? (
-                          <Input
-                            type="text"
-                            aria-label={`《${link.work.title}》空降时间`}
-                            placeholder="MM:SS"
-                            value={draft.timecode}
-                            disabled={isSavingThis}
-                            onChange={(e) =>
-                              setAnchorDrafts((prev) => ({
-                                ...prev,
-                                [link.workId]: {
-                                  ...draft,
-                                  timecode: e.target.value,
-                                },
-                              }))
-                            }
-                            className="h-7 w-[72px] px-1.5 font-mono tabular-nums text-xs"
-                          />
-                        ) : null}
-
-                        <Button
-                          size="sm"
-                          disabled={isSavingThis}
-                          onClick={() =>
-                            void handleSaveAnchor(link.workId, link.work.title)
-                          }
-                          className="h-7 px-2 text-xs ml-auto"
-                        >
-                          {isSavingThis ? (
-                            <Loader2
-                              className="size-3 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : null}
-                          保存
-                        </Button>
-
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          asChild
-                          className="h-7 px-1.5 text-xs text-ink-secondary hover:text-ink"
-                        >
-                          <a
-                            href={buildWorkAnchorUrl(video.bvid, previewAnchor)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="打开 B 站核验落点"
-                          >
-                            <ExternalLink
-                              className="size-3"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </a>
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </PopoverContent>
-          </Popover>
-        ) : null}
-      </div>
     </div>
   );
 }
@@ -1511,11 +1010,20 @@ function EditStreamDialog({
   const [workSearchFocused, setWorkSearchFocused] = useState(false);
   const [linkingWorkId, setLinkingWorkId] = useState<string | null>(null);
 
-  // 右栏 · 补挂 BV Popover
+  // 右栏 · 补挂 BV Popover & 录播行忙碌状态
   const [bvidPopoverOpen, setBvidPopoverOpen] = useState(false);
   const [bvidInput, setBvidInput] = useState("");
   const [bvidError, setBvidError] = useState<string | null>(null);
   const [addingVideo, setAddingVideo] = useState(false);
+  const [syncingVideoIds, setSyncingVideoIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [togglingVideoIds, setTogglingVideoIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [savingAnchorByVideo, setSavingAnchorByVideo] = useState<
+    Record<string, string | null>
+  >({});
 
   // 状态流转
   const [statusBusy, setStatusBusy] = useState<StreamStatus | null>(null);
@@ -1547,6 +1055,9 @@ function EditStreamDialog({
       setBvidPopoverOpen(false);
       setBvidInput("");
       setBvidError(null);
+      setSyncingVideoIds({});
+      setTogglingVideoIds({});
+      setSavingAnchorByVideo({});
     }
   }, [stream]);
 
@@ -1752,6 +1263,93 @@ function EditStreamDialog({
       toast.error(extractErrorMessage(err));
     } finally {
       setBusyWorkId(null);
+    }
+  };
+
+  const replaceVideoInStream = (updatedVideo: StreamVideoDto) => {
+    if (!stream) return;
+    onStreamReplaced({
+      ...stream,
+      videos: stream.videos.map((v) =>
+        v.id === updatedVideo.id ? updatedVideo : v,
+      ),
+    });
+  };
+
+  const handleSyncVideo = async (video: StreamVideoDto) => {
+    if (!stream) return;
+    setSyncingVideoIds((prev) => ({ ...prev, [video.id]: true }));
+    try {
+      const updated = await syncStreamVideo(stream.id, video.id);
+      replaceVideoInStream(updated);
+      toast.success(
+        updated.availability === "broken"
+          ? `录播 ${updated.bvid} 在 B 站已不可访问，已标记为失效`
+          : `已同步刷新录播 ${updated.bvid} 的元信息与分 P`,
+      );
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSyncingVideoIds((prev) => {
+        const next = { ...prev };
+        delete next[video.id];
+        return next;
+      });
+    }
+  };
+
+  const handleToggleVideoAvailability = async (
+    video: StreamVideoDto,
+    nextAvailability: VideoAvailability,
+  ) => {
+    if (!stream) return;
+    setTogglingVideoIds((prev) => ({ ...prev, [video.id]: true }));
+    try {
+      const updated = await updateStreamVideo(stream.id, video.id, {
+        availability: nextAvailability,
+      });
+      replaceVideoInStream(updated);
+      toast.success(
+        `已将 ${updated.bvid} 标记为「${VIDEO_AVAILABILITY_META[nextAvailability].label}」`,
+      );
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setTogglingVideoIds((prev) => {
+        const next = { ...prev };
+        delete next[video.id];
+        return next;
+      });
+    }
+  };
+
+  const handleSaveVideoAnchor = async (
+    video: StreamVideoDto,
+    workId: string,
+    workTitle: string,
+    nextAnchor: WorkAnchor,
+  ) => {
+    if (!stream) return;
+    setSavingAnchorByVideo((prev) => ({ ...prev, [video.id]: workId }));
+    try {
+      const updated = await updateStreamVideo(stream.id, video.id, {
+        workAnchors: {
+          ...video.workAnchors,
+          [workId]: nextAnchor,
+        },
+      });
+      replaceVideoInStream(updated);
+      toast.success(
+        `已保存《${workTitle}》落点（${formatWorkAnchorSummary(nextAnchor)}）`,
+      );
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSavingAnchorByVideo((prev) => {
+        const next = { ...prev };
+        delete next[video.id];
+        return next;
+      });
     }
   };
 
@@ -2522,20 +2120,33 @@ function EditStreamDialog({
                 ) : (
                   <div className="divide-y divide-line">
                     {stream.videos.map((video) => (
-                      <StreamVideoRow
+                      <InboxVideoRow
                         key={video.id}
-                        streamId={stream.id}
                         video={video}
                         linkedWorks={stream.works}
-                        onVideoUpdated={(updatedVideo) =>
-                          onStreamReplaced({
-                            ...stream,
-                            videos: stream.videos.map((v) =>
-                              v.id === updatedVideo.id ? updatedVideo : v,
-                            ),
-                          })
+                        syncing={Boolean(syncingVideoIds[video.id])}
+                        togglingAvailability={Boolean(
+                          togglingVideoIds[video.id],
+                        )}
+                        savingAnchorWorkId={
+                          savingAnchorByVideo[video.id] ?? null
                         }
-                        onRequestDeleteVideo={(target) =>
+                        onSync={(target) => void handleSyncVideo(target)}
+                        onToggleAvailability={(target, nextAvailability) =>
+                          void handleToggleVideoAvailability(
+                            target,
+                            nextAvailability,
+                          )
+                        }
+                        onSaveAnchor={(target, workId, workTitle, nextAnchor) =>
+                          void handleSaveVideoAnchor(
+                            target,
+                            workId,
+                            workTitle,
+                            nextAnchor,
+                          )
+                        }
+                        onRequestDelete={(target) =>
                           onRequestDeleteVideo(stream.id, target)
                         }
                       />
@@ -2643,312 +2254,6 @@ function EditStreamDialog({
         ) : null}
       </DialogContent>
     </Dialog>
-  );
-}
-
-// ============================================================================
-// Notion Database Row (Main Inbox Table)
-// ============================================================================
-
-interface StreamSummaryRowProps {
-  stream: StreamDetailDto;
-  selected: boolean;
-  statusBusy: boolean;
-  onToggleSelect: (id: string) => void;
-  onEdit: (stream: StreamDetailDto) => void;
-  onChangeStatus: (stream: StreamDetailDto, nextStatus: StreamStatus) => void;
-  onRequestDelete: (stream: StreamDetailDto) => void;
-}
-
-function StreamSummaryRow({
-  stream,
-  selected,
-  statusBusy,
-  onToggleSelect,
-  onEdit,
-  onChangeStatus,
-  onRequestDelete,
-}: StreamSummaryRowProps) {
-  const durationVerbose = formatDurationVerbosePadded(stream.durationSec);
-  const sortedVideos = useMemo(
-    () =>
-      [...stream.videos].sort(
-        (a, b) =>
-          VIDEO_AVAILABILITY_META[a.availability].order -
-          VIDEO_AVAILABILITY_META[b.availability].order,
-      ),
-    [stream.videos],
-  );
-  const visibleVideos = sortedVideos.slice(0, 3);
-  const extraVideoCount = Math.max(0, sortedVideos.length - visibleVideos.length);
-
-  return (
-    <div
-      className={cn(
-        "px-2 py-3 flex flex-col gap-2.5 transition-colors duration-150 min-w-0",
-        INBOX_GRID_COLS,
-        selected ? "bg-accent-soft/65" : "hover:bg-surface-muted/50",
-      )}
-    >
-      {/* 第 1 列 · 场次 */}
-      <div className="flex items-start gap-3 min-w-0">
-        <div className="pt-0.5 shrink-0">
-          <Checkbox
-            checked={selected}
-            onCheckedChange={() => onToggleSelect(stream.id)}
-            aria-label={`选择场次 ${stream.title}`}
-          />
-        </div>
-
-        <div className="min-w-0 flex-1 space-y-1">
-          <button
-            type="button"
-            title={stream.title}
-            onClick={() => onEdit(stream)}
-            className="block max-w-full text-left text-[13px] font-medium leading-snug text-ink hover:underline underline-offset-4 line-clamp-2 lg:truncate cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-[2px]"
-          >
-            {stream.title}
-          </button>
-
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-muted min-w-0">
-            <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-              <CalendarIcon
-                className="size-3 shrink-0"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <span>
-                {stream.streamDate}
-                {stream.startTime ? ` ${stream.startTime}` : ""}
-              </span>
-            </span>
-
-            {durationVerbose ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{durationVerbose}</span>
-              </>
-            ) : null}
-          </div>
-
-          {stream.quickTags.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              {stream.quickTags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center rounded bg-surface-muted px-1.5 py-0.5 text-[11px] leading-3.5 font-medium text-ink-secondary"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      {/* 第 2 列 · 关联作品 */}
-      <div className="pl-7 lg:pl-0 min-w-0">
-        {stream.works.length > 0 ? (
-          <ul className="space-y-1 min-w-0">
-            {stream.works.map((link) => {
-              const progressText = formatCompactWorkProgress(
-                link.episodeEnd,
-                link.progressNote,
-              );
-              return (
-                <li
-                  key={link.workId}
-                  className="flex items-center justify-between gap-2 min-w-0 text-xs"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span className="inline-flex shrink-0 items-center rounded bg-surface-muted px-1.5 py-0.5 text-[11px] leading-3.5 text-ink-muted">
-                      {getWorkCategoryLabel(link.work.category)}
-                    </span>
-                    <span
-                      title={link.work.title}
-                      className="font-medium text-ink truncate min-w-0"
-                    >
-                      {link.work.title}
-                    </span>
-                  </div>
-                  {progressText ? (
-                    <span
-                      title={progressText}
-                      className="shrink-0 max-w-[110px] truncate font-mono tabular-nums text-[11px] text-ink-muted"
-                    >
-                      {progressText}
-                    </span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <span className="block text-xs text-ink-muted/75 lg:pt-0.5">—</span>
-        )}
-      </div>
-
-      {/* 第 3 列 · 关联录播 */}
-      <div className="pl-7 lg:pl-0 min-w-0">
-        {visibleVideos.length > 0 ? (
-          <div className="space-y-1 min-w-0">
-            <ul className="space-y-1 min-w-0">
-              {visibleVideos.map((video) => {
-                const isBroken = video.availability === "broken";
-                return (
-                  <li
-                    key={video.id}
-                    title={video.title}
-                    className="flex items-center gap-1.5 min-w-0 text-xs"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "size-1.5 rounded-full shrink-0",
-                        isBroken ? "bg-status-danger" : "bg-status-ok",
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "truncate min-w-0",
-                        isBroken ? "text-ink-muted line-through" : "text-ink-secondary",
-                      )}
-                    >
-                      {video.uploaderName}
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums text-[11px] text-ink-muted">
-                      {video.pages.length || 1}P
-                    </span>
-                    <a
-                      href={buildBilibiliUrl(video.bvid)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={video.title}
-                      className={cn(
-                        "shrink-0 font-mono text-[11px] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent rounded-[2px]",
-                        isBroken
-                          ? "text-ink-muted line-through"
-                          : "text-ink-secondary hover:text-ink",
-                      )}
-                    >
-                      {video.bvid}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-            {extraVideoCount > 0 ? (
-              <p className="text-[11px] font-mono tabular-nums text-ink-muted">
-                +{extraVideoCount} 条录播
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <span className="block text-xs text-ink-muted/75 lg:pt-0.5">—</span>
-        )}
-      </div>
-
-      {/* 第 4 列 · 操作 */}
-      <div className="flex items-center justify-end gap-1 shrink-0 pl-7 lg:pl-0 lg:w-[156px]">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={statusBusy}
-          onClick={() => onEdit(stream)}
-          className="text-ink-secondary hover:text-ink"
-        >
-          <Pencil
-            className="size-3"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          编辑
-        </Button>
-
-        {stream.status === "draft" ? (
-          <Button
-            size="sm"
-            disabled={statusBusy}
-            onClick={() => onChangeStatus(stream, "published")}
-          >
-            {statusBusy ? (
-              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-            ) : (
-              <Check className="size-3" strokeWidth={2} aria-hidden="true" />
-            )}
-            发布
-          </Button>
-        ) : null}
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={statusBusy}
-              aria-label={`场次「${stream.title}」更多操作`}
-              className="size-7 text-ink-muted hover:text-ink"
-            >
-              <MoreHorizontal
-                className="size-4"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {stream.status === "archived" ? (
-              <DropdownMenuItem
-                onSelect={() => onChangeStatus(stream, "published")}
-              >
-                <Check
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                恢复发布
-              </DropdownMenuItem>
-            ) : null}
-            {stream.status !== "draft" ? (
-              <DropdownMenuItem
-                onSelect={() => onChangeStatus(stream, "draft")}
-              >
-                <RotateCcw
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                退回草稿
-              </DropdownMenuItem>
-            ) : null}
-            {stream.status !== "archived" ? (
-              <DropdownMenuItem
-                onSelect={() => onChangeStatus(stream, "archived")}
-              >
-                <Archive
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                归档隐藏
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => onRequestDelete(stream)}
-            >
-              <Trash2
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              删除场次
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
   );
 }
 
@@ -3415,7 +2720,7 @@ export function InboxManager() {
             <div
               className={cn(
                 "px-2 py-2 border-b border-line flex items-center justify-between gap-2 min-h-[38px]",
-                INBOX_GRID_COLS,
+                INBOX_STREAM_GRID_COLS,
                 "lg:items-center",
               )}
             >
@@ -3439,7 +2744,7 @@ export function InboxManager() {
                   key={idx}
                   className={cn(
                     "px-2 py-3 flex flex-col gap-2.5 min-w-0",
-                    INBOX_GRID_COLS,
+                    INBOX_STREAM_GRID_COLS,
                   )}
                 >
                   <div className="flex items-start gap-3 min-w-0">
@@ -3504,7 +2809,7 @@ export function InboxManager() {
             <div
               className={cn(
                 "px-2 py-2 border-b border-line flex flex-wrap items-center justify-between gap-2 min-h-[38px]",
-                INBOX_GRID_COLS,
+                INBOX_STREAM_GRID_COLS,
                 "lg:items-center",
               )}
             >
@@ -3614,7 +2919,7 @@ export function InboxManager() {
 
             <div className="divide-y divide-line border-b border-line">
               {streams.map((stream) => (
-                <StreamSummaryRow
+                <InboxStreamRow
                   key={stream.id}
                   stream={stream}
                   selected={selectedIds.has(stream.id)}

@@ -326,9 +326,9 @@ export function DomainShowcasePage() {
       {/* 桌面端左侧固定侧边栏 */}
       <aside
         aria-label="领域组件导航"
-        className="hidden lg:block w-60 shrink-0"
+        className="hidden lg:block lg:sticky lg:top-16 lg:self-start w-60 shrink-0"
       >
-        <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-4 border-r border-line space-y-4">
+        <div className="max-h-[calc(100vh-5.5rem)] overflow-y-auto pr-4 pb-4 border-r border-line space-y-4">
           {/* 侧边栏紧凑抬头 */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2 min-w-0">
