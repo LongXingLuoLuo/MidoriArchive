@@ -120,9 +120,11 @@ import {
   extractErrorMessage,
   formatDurationPadded,
   formatDurationVerbosePadded,
+  formatStreamWorkProgress,
   formatWorkAnchorSummary,
   getTodayBeijingDate,
   getWorkCategoryLabel,
+  inferEpisodeEndFromRange,
   isAbortError,
   parseDurationFields,
   parseTimecodeToSeconds,
@@ -150,14 +152,7 @@ function formatCompactWorkProgress(
   episodeEnd: number | null,
   progressNote: string | null,
 ): string | null {
-  const note = progressNote?.trim() || null;
-  if (episodeEnd !== null && note) {
-    return `EP ${episodeEnd} · ${note}`;
-  }
-  if (episodeEnd !== null) {
-    return `EP ${episodeEnd}`;
-  }
-  return note;
+  return formatStreamWorkProgress(episodeEnd, progressNote);
 }
 
 function formatVideoCompactAnchorText(
@@ -185,7 +180,6 @@ function formatVideoCompactAnchorText(
 }
 
 interface WorkProgressDraft {
-  episodeEnd: string;
   progressNote: string;
 }
 
@@ -1574,8 +1568,9 @@ function EditStreamDialog({
         stream.works.map((w) => [
           w.workId,
           {
-            episodeEnd: w.episodeEnd !== null ? String(w.episodeEnd) : "",
-            progressNote: w.progressNote ?? "",
+            progressNote: w.progressNote?.trim()
+              ? w.progressNote
+              : w.episodeEnd !== null ? `EP${w.episodeEnd}` : "",
           },
         ]),
       ),
@@ -1718,46 +1713,25 @@ function EditStreamDialog({
     }
   };
 
-  // 静默进度保存（集数或备注回车 / 失焦触发）
+  // 静默进度保存（回车 / 失焦触发）
   const commitWorkProgress = async (link: StreamWorkDto) => {
     if (!stream || savingWorkIdsRef.current.has(link.workId)) return;
     const draft = workDrafts[link.workId] ?? {
-      episodeEnd: "",
       progressNote: "",
     };
 
-    const savedEpStr = link.episodeEnd !== null ? String(link.episodeEnd) : "";
-    const savedNoteStr = link.progressNote ?? "";
-    if (
-      draft.episodeEnd.trim() === savedEpStr &&
-      draft.progressNote.trim() === savedNoteStr
-    ) {
+    const savedNoteStr = formatStreamWorkProgress(link.episodeEnd, link.progressNote) ?? "";
+    const trimmed = draft.progressNote.trim();
+    if (trimmed === savedNoteStr) {
       return;
-    }
-
-    let episodeEnd: number | null = null;
-    if (draft.episodeEnd.trim()) {
-      const parsed = Number(draft.episodeEnd.trim());
-      if (!Number.isSafeInteger(parsed) || parsed < 1) {
-        toast.error(`《${link.work.title}》集数需为正整数`);
-        setWorkDrafts((prev) => ({
-          ...prev,
-          [link.workId]: {
-            episodeEnd: savedEpStr,
-            progressNote: draft.progressNote,
-          },
-        }));
-        return;
-      }
-      episodeEnd = parsed;
     }
 
     savingWorkIdsRef.current.add(link.workId);
     setBusyWorkId(link.workId);
     try {
       const updated = await upsertStreamWork(stream.id, link.workId, {
-        episodeEnd,
-        progressNote: draft.progressNote.trim() || null,
+        episodeEnd: inferEpisodeEndFromRange(trimmed),
+        progressNote: trimmed || null,
         syncCurrentEpisode: true,
       });
       onStreamReplaced({
@@ -2209,7 +2183,6 @@ function EditStreamDialog({
                     <div className="divide-y divide-line/70">
                       {stream.works.map((link) => {
                         const draft = workDrafts[link.workId] ?? {
-                          episodeEnd: "",
                           progressNote: "",
                         };
                         const isBusy = busyWorkId === link.workId;
@@ -2247,45 +2220,12 @@ function EditStreamDialog({
                               </div>
                             </div>
 
-                            {/* 右侧静默内联输入：集数 + 简短备注（回车或失焦自动保存） */}
+                            {/* 右侧静默内联输入（回车或失焦自动保存） */}
                             <div className="flex items-center gap-1 shrink-0 pl-13 sm:pl-0">
-                              <div className="inline-flex items-center gap-0.5 text-xs text-ink-muted">
-                                <span>第</span>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  aria-label={`《${link.work.title}》本场看到第几集`}
-                                  placeholder="—"
-                                  value={draft.episodeEnd}
-                                  disabled={isBusy}
-                                  onChange={(e) =>
-                                    setWorkDrafts((prev) => ({
-                                      ...prev,
-                                      [link.workId]: {
-                                        ...draft,
-                                        episodeEnd: e.target.value.replace(
-                                          /\D/g,
-                                          "",
-                                        ),
-                                      },
-                                    }))
-                                  }
-                                  onBlur={() => void commitWorkProgress(link)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      e.currentTarget.blur();
-                                    }
-                                  }}
-                                  className="h-6 w-10 rounded border border-transparent bg-transparent px-1 text-center font-mono tabular-nums text-xs text-ink placeholder:text-ink-muted/60 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none transition-colors"
-                                />
-                                <span>集</span>
-                              </div>
-
                               <input
                                 type="text"
-                                aria-label={`《${link.work.title}》本场简短备注`}
-                                placeholder="备注..."
+                                aria-label={`《${link.work.title}》本场范围`}
+                                placeholder="本场范围（如 EP1-2、第一章）"
                                 value={draft.progressNote}
                                 disabled={isBusy}
                                 onChange={(e) =>

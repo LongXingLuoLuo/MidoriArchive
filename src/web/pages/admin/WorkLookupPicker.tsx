@@ -32,6 +32,7 @@ import {
   WORK_STATUSES,
   extractErrorMessage,
   getWorkCategoryLabel,
+  inferEpisodeEndFromRange,
   isAbortError,
   parseAliasesInput,
 } from "@/web/pages/admin/adminUtils";
@@ -79,7 +80,6 @@ interface ManualFormState {
   aliasesText: string;
   coverUrl: string;
   posterUrl: string;
-  streamEpisodeEnd: string;
   streamProgressNote: string;
 }
 
@@ -88,7 +88,6 @@ interface ManualFormErrors {
   totalEpisodes?: string;
   coverUrl?: string;
   posterUrl?: string;
-  streamEpisodeEnd?: string;
 }
 
 const EMPTY_MANUAL_FORM: ManualFormState = {
@@ -99,7 +98,6 @@ const EMPTY_MANUAL_FORM: ManualFormState = {
   aliasesText: "",
   coverUrl: "",
   posterUrl: "",
-  streamEpisodeEnd: "",
   streamProgressNote: "",
 };
 
@@ -180,10 +178,6 @@ export function WorkLookupPicker({
     Map<string, SelectedCandidateEntry>
   >(() => new Map());
   const [batchStatus, setBatchStatus] = useState<WorkStatus>("in_progress");
-  const [singleEpisodeEnd, setSingleEpisodeEnd] = useState("");
-  const [singleEpisodeError, setSingleEpisodeError] = useState<string | null>(
-    null,
-  );
   const [singleProgressNote, setSingleProgressNote] = useState("");
 
   // 冷门手动兜底表单状态
@@ -350,20 +344,10 @@ export function WorkLookupPicker({
 
   const handleConfirmBatch = async () => {
     if (selectedCount === 0 || submitting) return;
-    setSingleEpisodeError(null);
-
     let singleStreamProgress: SingleStreamProgressInput | undefined;
     if (mode === "stream" && selectedCount === 1) {
-      const epParsed = parsePositiveEpisode(
-        singleEpisodeEnd,
-        "本场看到第几集",
-      );
-      if (!epParsed.ok) {
-        setSingleEpisodeError(epParsed.error);
-        return;
-      }
       singleStreamProgress = {
-        episodeEnd: epParsed.value,
+        episodeEnd: inferEpisodeEndFromRange(singleProgressNote),
         progressNote: singleProgressNote.trim() || null,
       };
     }
@@ -428,18 +412,10 @@ export function WorkLookupPicker({
 
     let streamProgress: SingleStreamProgressInput | undefined;
     if (mode === "stream") {
-      const streamEpParsed = parsePositiveEpisode(
-        manualForm.streamEpisodeEnd,
-        "本场看到第几集",
-      );
-      if (!streamEpParsed.ok) {
-        errors.streamEpisodeEnd = streamEpParsed.error;
-      } else {
-        streamProgress = {
-          episodeEnd: streamEpParsed.value,
-          progressNote: manualForm.streamProgressNote.trim() || null,
-        };
-      }
+      streamProgress = {
+        episodeEnd: inferEpisodeEndFromRange(manualForm.streamProgressNote),
+        progressNote: manualForm.streamProgressNote.trim() || null,
+      };
     }
 
     if (Object.keys(errors).length > 0) {
@@ -718,51 +694,16 @@ export function WorkLookupPicker({
 
           {mode === "stream" ? (
             <div className="border-t border-line pt-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-4 space-y-1">
-                <label
-                  htmlFor="manual-stream-ep"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  本场看到第几集（选填）
-                </label>
-                <Input
-                  id="manual-stream-ep"
-                  type="number"
-                  min={1}
-                  step={1}
-                  placeholder="例如：1"
-                  aria-invalid={Boolean(manualErrors.streamEpisodeEnd)}
-                  value={manualForm.streamEpisodeEnd}
-                  onChange={(e) => {
-                    setManualForm((prev) => ({
-                      ...prev,
-                      streamEpisodeEnd: e.target.value,
-                    }));
-                    if (manualErrors.streamEpisodeEnd) {
-                      setManualErrors((prev) => ({
-                        ...prev,
-                        streamEpisodeEnd: undefined,
-                      }));
-                    }
-                  }}
-                  className="font-mono tabular-nums"
-                />
-                {manualErrors.streamEpisodeEnd ? (
-                  <p className="text-xs text-status-danger">
-                    {manualErrors.streamEpisodeEnd}
-                  </p>
-                ) : null}
-              </div>
               <div className="sm:col-span-8 space-y-1">
                 <label
                   htmlFor="manual-stream-note"
                   className="block text-xs font-medium text-ink-secondary"
                 >
-                  本场进度说明（选填）
+                  本场范围（选填）
                 </label>
                 <Input
                   id="manual-stream-note"
-                  placeholder="例如：初见试玩 / EP01-02"
+                  placeholder="本场范围（如 EP1-2、第一章）"
                   value={manualForm.streamProgressNote}
                   onChange={(e) =>
                     setManualForm((prev) => ({
@@ -1191,41 +1132,16 @@ export function WorkLookupPicker({
       <div className="rounded-control border border-line bg-surface-muted p-3.5 space-y-3">
         {mode === "stream" && selectedCount === 1 ? (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pb-3 border-b border-line">
-            <div className="sm:col-span-4 space-y-1">
-              <label
-                htmlFor="picker-single-ep"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                本场看到第几集（选填）
-              </label>
-              <Input
-                id="picker-single-ep"
-                type="number"
-                min={1}
-                step={1}
-                placeholder="例如：12"
-                aria-invalid={Boolean(singleEpisodeError)}
-                value={singleEpisodeEnd}
-                onChange={(e) => {
-                  setSingleEpisodeEnd(e.target.value);
-                  if (singleEpisodeError) setSingleEpisodeError(null);
-                }}
-                className="h-8 font-mono tabular-nums text-xs"
-              />
-              {singleEpisodeError ? (
-                <p className="text-xs text-status-danger">{singleEpisodeError}</p>
-              ) : null}
-            </div>
             <div className="sm:col-span-8 space-y-1">
               <label
                 htmlFor="picker-single-note"
                 className="block text-xs font-medium text-ink-secondary"
               >
-                本场进度说明（选填）
+                本场范围（选填）
               </label>
               <Input
                 id="picker-single-note"
-                placeholder="例如：EP11-12 / 主线一周目通关"
+                placeholder="本场范围（如 EP1-2、第一章）"
                 value={singleProgressNote}
                 onChange={(e) => setSingleProgressNote(e.target.value)}
                 className="h-8 text-xs"

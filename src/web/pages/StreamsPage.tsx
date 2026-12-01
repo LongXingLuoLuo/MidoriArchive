@@ -419,14 +419,8 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
                   <div className="divide-y divide-line border-t border-b border-line">
                     {detail.works.map((sw) => {
                       const subtitle =
-                        [
-                          sw.episodeEnd !== null
-                            ? `看到第 ${sw.episodeEnd} 集`
-                            : null,
-                          sw.progressNote,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || null;
+                        sw.progressNote?.trim() ||
+                        (sw.episodeEnd !== null ? `EP${sw.episodeEnd}` : null);
 
                       return (
                         <WorkCompactRow

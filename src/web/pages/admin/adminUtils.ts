@@ -702,21 +702,26 @@ export function computeEpisodePercent(
   );
 }
 
-export function formatStreamWorkBadge(
+export function inferEpisodeEndFromRange(
+  range: string | null | undefined,
+): number | null {
+  if (!range) return null;
+  const match =
+    /EP\s*(\d+)(?:\s*[-~～到至]\s*(\d+))?/i.exec(range) ??
+    /第\s*(\d+)(?:\s*[-~～到至]\s*(\d+))?\s*集/.exec(range);
+  if (!match) return null;
+  const episode = Number(match[2] ?? match[1]);
+  return Number.isSafeInteger(episode) && episode > 0 ? episode : null;
+}
+
+export function formatStreamWorkProgress(
   episodeEnd: number | null,
   progressNote: string | null,
 ): string | null {
-  if (episodeEnd !== null && progressNote) {
-    return `第 ${episodeEnd} 集 · ${progressNote}`;
-  }
-  if (episodeEnd !== null) {
-    return `看到第 ${episodeEnd} 集`;
-  }
-  if (progressNote) {
-    return progressNote;
-  }
-  return null;
+  return progressNote?.trim() || (episodeEnd !== null ? `EP${episodeEnd}` : null);
 }
+
+export const formatStreamWorkBadge = formatStreamWorkProgress;
 
 export function formatWorkAnchorSummary(anchor?: WorkAnchor | null): string {
   if (!anchor) return "L4 · 原稿开头（未设定落点）";

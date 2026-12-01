@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import type { VideoAvailability } from "@/shared/types";
 import { safeBuildBilibiliVideoUrl } from "@/web/api/public";
-import { Button } from "@/web/components/ui";
+import { Button, buttonVariants } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 
 export interface RecordingJumpAction {
@@ -32,6 +32,7 @@ export interface RecordingJumpButtonProps {
   size?: "sm" | "default";
   variant?: "auto" | "default" | "outline";
   showPlayIcon?: boolean;
+  interactive?: boolean;
   className?: string;
 }
 
@@ -41,6 +42,7 @@ export function RecordingJumpButton({
   size = "sm",
   variant = "auto",
   showPlayIcon = true,
+  interactive = true,
   className,
 }: RecordingJumpButtonProps) {
   const resolvedVariant =
@@ -50,12 +52,38 @@ export function RecordingJumpButton({
         : "default"
       : variant;
 
+  if (!interactive) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          buttonVariants({ variant: resolvedVariant, size }),
+          "pointer-events-none tabular-nums",
+          resolvedVariant === "default"
+            ? "group-hover/row:border-accent-hover group-hover/row:bg-accent-hover"
+            : "group-hover/row:bg-surface-elevated group-hover/row:border-line-strong group-hover/row:text-ink",
+          className,
+        )}
+      >
+        {showPlayIcon && (
+          <Play className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+        )}
+        <span>{action.label}</span>
+        <ExternalLink
+          className="size-3.5 opacity-80 transition-transform duration-150 group-hover/row:translate-x-0.5 group-hover/row:-translate-y-0.5 motion-reduce:transform-none"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+      </span>
+    );
+  }
+
   return (
     <Button
       asChild
       size={size}
       variant={resolvedVariant}
-      className={cn("tabular-nums", className)}
+      className={cn("group/jump tabular-nums", className)}
     >
       <a
         href={action.href}
@@ -68,7 +96,7 @@ export function RecordingJumpButton({
         )}
         <span>{action.label}</span>
         <ExternalLink
-          className="size-3.5 opacity-80"
+          className="size-3.5 opacity-80 transition-transform duration-150 group-hover/jump:translate-x-0.5 group-hover/jump:-translate-y-0.5 motion-reduce:transform-none"
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -104,12 +132,12 @@ export function RecordingMissingNotice({
     return (
       <div
         className={cn(
-          "py-4 px-3 rounded-control border border-line bg-surface-muted flex items-center gap-2 text-xs text-ink-muted",
+          "py-4 px-3 rounded-control border border-line bg-surface-muted flex items-center gap-2 text-xs text-ink-secondary",
           className,
         )}
       >
         <VideoOff
-          className="size-4 shrink-0"
+          className="size-4 shrink-0 text-status-warn"
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -121,7 +149,7 @@ export function RecordingMissingNotice({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-line bg-surface-muted text-xs text-ink-muted",
+        "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:min-w-[120px] rounded-control border border-status-warn-border bg-status-warn-soft text-xs font-medium text-status-warn whitespace-nowrap shrink-0",
         className,
       )}
     >

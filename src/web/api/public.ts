@@ -212,7 +212,7 @@ export function resolveWorkAnchorAction(
 
   return {
     href: safeBuildBilibiliVideoUrl(bvid),
-    label: "原稿开头 · 暂无精准定位",
+    label: "原稿开头",
     level: 4,
   };
 }

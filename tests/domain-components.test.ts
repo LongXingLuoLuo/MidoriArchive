@@ -2,13 +2,16 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
+import type { PublicWorkStreamEntryDto, StreamVideoDto } from "../src/shared/types";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
+import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
 import {
   BrokenRecordingsDisclosure,
   ClipCard,
   RecordingJumpButton,
   RecordingMissingNotice,
   RecordingSourceRow,
+  WatchlistRow,
   WorkCard,
   WorkCompactRow,
   type ClipCardData,
@@ -52,7 +55,108 @@ const clip: ClipCardData = {
   pubDate: "2025-02-03T12:34:56Z",
 };
 
+const primaryVideo: StreamVideoDto = {
+  id: "primary", streamId: "stream-1", bvid: "BV1xx411c7mD",
+  title: "主录播", uploaderName: "主录播员", uploaderUid: null, coverUrl: null,
+  availability: "active", pages: [], workAnchors: {}, chapterNotes: null,
+  lastCheckedAt: null, createdAt: "", updatedAt: "",
+};
+const backupVideo: StreamVideoDto = { ...primaryVideo, id: "backup", title: "备用录播", uploaderName: "备用录播员" };
+const brokenVideo: StreamVideoDto = { ...primaryVideo, id: "broken", title: "失效录播", availability: "broken" };
+const watchlistEntry: PublicWorkStreamEntryDto = {
+  streamId: "stream-1", streamDate: "2026-04-12", startTime: "20:00",
+  durationSec: 7200, title: "一起看", quickTags: [], episodeEnd: 18,
+  progressNote: "EP17-18 滴血验亲", videos: [primaryVideo, backupVideo, brokenVideo],
+  primaryVideo, primaryAnchor: { level: 3, page: 1, startSec: 860 },
+  hasActiveVideo: true,
+};
+
 describe("domain components", () => {
+  it("renders the watchlist row and its collapsed source switcher", () => {
+    const markup = render(createElement(WatchlistRow, { entry: watchlistEntry, workId: "work-1", orderNumber: 1, className: "test-row" }));
+    for (const text of ["2026-04-12", "20:00", "2 小时", "EP17-18 滴血验亲", "空降 P1 14:20", "切换源 (2)", "test-row", "主录播员"]) {
+      expect(markup).toContain(text);
+    }
+    expect(markup.split("<h3")[0]).toMatch(/<span[^>]*title="EP17-18 滴血验亲"[^>]*><span[^>]*>EP17-18 滴血验亲<\/span><\/span>/);
+    expect(markup).not.toContain("#01");
+    expect(markup).not.toContain("备用源 (2)");
+    expect(markup).not.toContain("看到第");
+    expect(markup).not.toContain('title="EP18"');
+    expect(markup).not.toContain("当场详情");
+    expect(markup).not.toContain("/streams?stream=");
+    expect(markup).toMatch(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD[^"]*" target="_blank" rel="noopener noreferrer" aria-label="前往 B 站观看：一起看（空降 P1 14:20）" class="absolute inset-0 z-0 [^"]*"><\/a>/);
+    expect(markup.match(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD/g)).toHaveLength(1);
+    expect(markup).toMatch(/<span aria-hidden="true" class="[^"]*pointer-events-none[^"]*">.*?<span>空降 P1 14:20<\/span>/);
+    expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><span title="当前录播来源：主录播员"/);
+    expect(markup).toMatch(/<svg[^>]*class="[^"]*lucide-clock[^"]*"[^>]*>.*?<\/svg><span>2 小时<\/span>/);
+    expect(markup).not.toContain("space.bilibili.com/");
+    expect(markup).not.toContain("备用录播员");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('rel="noopener noreferrer"');
+  });
+
+  it("links the primary uploader space in the collapsed row when a UID exists", () => {
+    const primaryWithUid = { ...primaryVideo, uploaderUid: "12345" };
+    const entry = { ...watchlistEntry, primaryVideo: primaryWithUid, videos: [primaryWithUid, backupVideo, brokenVideo] };
+    const markup = render(createElement(WatchlistRow, { entry, workId: "work-1", orderNumber: 1 }));
+    expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><a href="https:\/\/space\.bilibili\.com\/12345" target="_blank" rel="noopener noreferrer"[^>]*class="relative z-10 [^"]*"[^>]*>.*?主录播员.*?<\/a>/);
+    expect(markup).not.toContain("当场详情");
+    expect(markup).not.toContain("/streams?stream=");
+    expect(markup).toContain('aria-expanded="false"');
+  });
+
+  it("falls back to the episode end only when the progress note is absent", () => {
+    for (const progressNote of [null, "   "]) {
+      const entry = { ...watchlistEntry, progressNote, episodeEnd: 20 };
+      const markup = render(createElement(WatchlistRow, { entry, workId: "work-1", orderNumber: 2 }));
+      expect(markup.split("<h3")[0]).toMatch(/<span[^>]*title="EP20"[^>]*><span[^>]*>EP20<\/span><\/span>/);
+      expect(markup).not.toContain("#02");
+      expect(markup).not.toContain("看到第");
+    }
+    const entry = { ...watchlistEntry, progressNote: null, episodeEnd: null };
+    const markup = render(createElement(WatchlistRow, { entry, workId: "work-1" }));
+    const firstColumn = markup.split("<h3")[0];
+    expect(firstColumn).not.toContain("—");
+    expect(firstColumn).not.toContain("title=");
+    expect(markup).not.toContain("EP18");
+    expect(markup).not.toContain("看到第");
+  });
+
+  it("renders expanded selectable sources, direct links and historical disclosure", () => {
+    const markup = render(createElement(WatchlistRow, { entry: watchlistEntry, workId: "work-1", orderNumber: 1, defaultExpanded: true }));
+    expect(markup).toContain("主录播员");
+    expect(markup).not.toContain("查看当场完整记录");
+    expect(markup).not.toContain(">主录播来源");
+    expect(markup).not.toContain("/streams?stream=");
+    expect(markup).not.toContain("当场详情");
+    expect(markup).toContain("备用录播员");
+    expect(markup).toContain("选择本场录播源（共 2 个可用）");
+    const sourceRows = markup.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
+    expect(sourceRows).toHaveLength(2);
+    expect(sourceRows[0]).toMatch(/<button[^>]*aria-pressed="true"[^>]*>.*主录播.*>当前<\/span>.*<\/button>/);
+    expect(sourceRows[1]).toMatch(/<button[^>]*aria-pressed="false"[^>]*>.*备用录播.*<\/button>/);
+    expect(sourceRows[1]).not.toContain(">当前</span>");
+    for (const row of sourceRows) {
+      expect(row).toMatch(/<\/button><a href="[^"]+" target="_blank" rel="noopener noreferrer" aria-label="直接打开此稿件"/);
+    }
+    expect(markup).toContain("展开已失效历史源（1）");
+    expect(markup).not.toContain("失效录播");
+    expect(markup).toContain('aria-expanded="true"');
+  });
+
+  it("distinguishes broken historical recordings from missing recordings", () => {
+    const entry = { ...watchlistEntry, primaryVideo: null, primaryAnchor: null, hasActiveVideo: false, videos: [brokenVideo] };
+    const broken = render(createElement(WatchlistRow, { entry, workId: "work-1", orderNumber: 3, defaultExpanded: true }));
+    expect(broken).toContain("本场录播已失效");
+    expect(broken).toContain("历史源 (1)");
+    expect(broken).toContain("失效录播");
+    expect(broken).not.toContain("前往 B 站观看：");
+    const missing = render(createElement(WatchlistRow, { entry: { ...entry, videos: [] }, workId: "work-1", orderNumber: 4 }));
+    expect(missing).toContain("本场暂缺 B 站录播");
+    expect(missing).not.toContain("历史源 (1)");
+    expect(missing).not.toContain("前往 B 站观看：");
+  });
+
   it.each([
     [{}, "default", false, false, false],
     [{ tone: "live" as const }, "live", true, false, false],
@@ -169,11 +273,21 @@ describe("domain components", () => {
     const markup = render(createElement(RecordingJumpButton, {
       action: { href: "https://www.bilibili.com/video/BV1xx411c7mD", label: "跳转", level },
     }));
-    expect(markup).toContain('href="https://www.bilibili.com/video/BV1xx411c7mD"');
+    expect(markup).toMatch(/^<a [^>]*href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD"/);
     expect(markup).toContain('target="_blank"');
     expect(markup).toContain('rel="noopener noreferrer"');
     expect(markup).toContain(level === 4 ? "border-line bg-surface text-ink" : "border-accent bg-accent text-accent-ink");
     expect(markup).not.toContain(level === 4 ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface text-ink");
+  });
+
+  it("renders a decorative non-interactive recording jump button", () => {
+    const markup = render(createElement(RecordingJumpButton, {
+      action: { href: "https://www.bilibili.com/video/BV1xx411c7mD", label: "跳转", level: 1 },
+      interactive: false,
+    }));
+    expect(markup).toMatch(/^<span aria-hidden="true"/);
+    expect(markup).toContain("跳转");
+    expect(markup).not.toContain("<a ");
   });
 
   it.each([
@@ -185,6 +299,11 @@ describe("domain components", () => {
     const markup = render(createElement(RecordingMissingNotice, { variant, reason }));
     expect(markup).toMatch(new RegExp(`^<${tag}[ >]`));
     expect(markup).toContain(label);
+    if (variant === "pill") {
+      expect(markup).toMatch(/^<span class="[^"]*\btext-status-warn\b[^"]*"/);
+      expect(markup).toMatch(/^<span class="[^"]*\bbg-status-warn-soft\b[^"]*"/);
+      expect(markup).toMatch(/^<span class="[^"]*\bborder-status-warn-border\b[^"]*"/);
+    }
     const custom = render(createElement(RecordingMissingNotice, { variant, reason, label: "自定义提示" }));
     expect(custom).toContain("自定义提示");
     expect(custom).not.toContain(label);
@@ -245,5 +364,24 @@ describe("domain components", () => {
     expect(markup).toContain("2025-02-03");
     expect(markup).not.toContain("12:34:56");
     expect(render(createElement(ClipCard, { clip, showPubDate: false }))).not.toContain("2025-02-03");
+  });
+});
+
+describe("inferEpisodeEndFromRange", () => {
+  it.each([
+    ["EP1-2", 2],
+    ["ep 17~18 滴血验亲", 18],
+    ["EP12", 12],
+    ["第3-5集", 5],
+    ["第 12 集", 12],
+    ["赛博朋克 2077 一周目", null],
+    ["1984 完整观看", null],
+    ["", null],
+    [null, null],
+    [undefined, null],
+    ["EP0", null],
+    ["EP9007199254740992", null],
+  ])("infers %s as %s", (range, expected) => {
+    expect(inferEpisodeEndFromRange(range)).toBe(expected);
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Film, Layers, Scissors, Video } from "lucide-react";
+import type { PublicWorkStreamEntryDto, StreamVideoDto } from "@/shared/types";
 import { resolveWorkAnchorAction } from "@/web/api/public";
 import {
   BrokenRecordingsDisclosure,
@@ -8,6 +9,7 @@ import {
   RecordingJumpButton,
   RecordingMissingNotice,
   RecordingSourceRow,
+  WatchlistRow,
   WorkCard,
   WorkCardSkeleton,
   WorkCompactRow,
@@ -175,6 +177,110 @@ const SAMPLE_RECORDINGS: readonly RecordingSourceData[] = [
     uploaderName: "历史录播员",
     availability: "broken",
     pages: [{ page: 1 }, { page: 2 }],
+  },
+];
+
+const WATCHLIST_WORK_ID = "dev-work-1";
+const watchlistVideo = (
+  id: string,
+  title: string,
+  uploaderName: string,
+  options?: {
+    bvid?: string;
+    availability?: StreamVideoDto["availability"];
+    uploaderUid?: string | null;
+    pages?: StreamVideoDto["pages"];
+    workAnchors?: StreamVideoDto["workAnchors"];
+  },
+): StreamVideoDto => ({
+  id,
+  streamId: "dev-stream-1",
+  bvid: options?.bvid ?? "BV1xx411c7mD",
+  title,
+  uploaderName,
+  availability: options?.availability ?? "active",
+  uploaderUid: options?.uploaderUid ?? null,
+  coverUrl: null,
+  pages: options?.pages ?? [],
+  workAnchors: options?.workAnchors ?? {},
+  chapterNotes: null,
+  lastCheckedAt: null,
+  createdAt: "",
+  updatedAt: "",
+});
+const watchlistPrimary = watchlistVideo(
+  "primary",
+  "【明前奶绿录播】2026-04-12 一起看甄嬛传（主源高码全程）",
+  "奶绿录播组",
+  {
+    bvid: "BV1xx411c7mD",
+    uploaderUid: "3546669201656045",
+    pages: [{ page: 1, part: "P1 完整全程", durationSec: 7200 }],
+    workAnchors: {
+      [WATCHLIST_WORK_ID]: { level: 3, page: 1, startSec: 860 },
+    },
+  },
+);
+const watchlistPrimaryNoUid = watchlistVideo(
+  "primary-no-uid",
+  "主录播（无 UID）",
+  "野生录播员",
+  {
+    workAnchors: {
+      [WATCHLIST_WORK_ID]: { level: 4 },
+    },
+  },
+);
+const watchlistBackup = watchlistVideo(
+  "backup",
+  "【明前奶绿补档】2026-04-12 晚间场多 P 分段版",
+  "小绿茶档案馆",
+  {
+    bvid: "BV1yy411c7mE",
+    uploaderUid: "208259",
+    pages: [
+      { page: 1, part: "P1 开场杂谈", durationSec: 1800 },
+      { page: 2, part: "P2 一起看甄嬛传", durationSec: 5400 },
+    ],
+    workAnchors: {
+      [WATCHLIST_WORK_ID]: { level: 2, page: 2 },
+    },
+  },
+);
+const watchlistBroken = watchlistVideo(
+  "broken",
+  "【已失效原稿】2026-04-12 早期录播留档",
+  "历史录播员",
+  {
+    bvid: "BV1zz411c7mF",
+    availability: "broken",
+  },
+);
+const WATCHLIST_EXAMPLES: PublicWorkStreamEntryDto[] = [
+  {
+    streamId: "dev-stream-1", streamDate: "2026-04-12", startTime: "20:00",
+    durationSec: 7200, title: "一起看甄嬛传", quickTags: [], episodeEnd: 18,
+    progressNote: "EP17-18 滴血验亲", videos: [watchlistPrimary, watchlistBackup, watchlistBroken],
+    primaryVideo: watchlistPrimary, primaryAnchor: { level: 3, page: 1, startSec: 860 },
+    hasActiveVideo: true,
+  },
+  {
+    streamId: "dev-stream-2", streamDate: "2026-04-13", startTime: "20:00",
+    durationSec: 5400, title: "一起看续集（无范围胶囊对照与无 UID 作者名）", quickTags: [], episodeEnd: null,
+    progressNote: null, videos: [watchlistPrimaryNoUid], primaryVideo: watchlistPrimaryNoUid,
+    primaryAnchor: { level: 4 }, hasActiveVideo: true,
+  },
+  {
+    streamId: "dev-stream-3", streamDate: "2026-04-14", startTime: null,
+    durationSec: null, title: "失效录播留档（静默兜底 EP20）", quickTags: [], episodeEnd: 20,
+    progressNote: null, videos: [watchlistBroken], primaryVideo: null,
+    primaryAnchor: null, hasActiveVideo: false,
+  },
+  {
+    streamId: "dev-stream-4", streamDate: "2026-04-15", startTime: null,
+    durationSec: null, title: "暂缺录播", quickTags: [], episodeEnd: null,
+    progressNote: null, videos: [], primaryVideo: null, primaryAnchor: null,
+    hasActiveVideo: false,
   },
 ];
 
@@ -437,8 +543,20 @@ export function DomainShowcasePage() {
           id="section-recordings"
           icon={<Video className="size-4" strokeWidth={1.75} aria-hidden="true" />}
           title="录播视频组件"
-          meta="RecordingJumpButton / RecordingSourceRow / RecordingMissingNotice / BrokenRecordingsDisclosure"
+          meta="WatchlistRow / RecordingJumpButton / RecordingSourceRow / RecordingMissingNotice / BrokenRecordingsDisclosure"
         />
+
+        <div className="space-y-2.5">
+          <SubBlockLabel
+            title="WatchlistRow · 追更清单行（整行直跳 B 站 + 多源实时切换）"
+            note="自适应范围胶囊（无范围不留占位） / 标题后置录播员 / 时钟图标时长 / 整行直跳 B 站与外链箭头微位移反馈 / 多源实时切换与缺源降噪"
+          />
+          <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+            {WATCHLIST_EXAMPLES.map((entry, index) => (
+              <WatchlistRow key={entry.streamId} entry={entry} workId={WATCHLIST_WORK_ID} orderNumber={index + 1} />
+            ))}
+          </div>
+        </div>
 
         <div className="space-y-2.5">
           <SubBlockLabel
@@ -459,17 +577,11 @@ export function DomainShowcasePage() {
                     {item.description}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex items-center shrink-0">
                   <RecordingJumpButton
                     action={item.action}
                     uploaderName={item.uploaderName}
-                    size="sm"
-                  />
-                  <RecordingJumpButton
-                    action={item.action}
-                    uploaderName={item.uploaderName}
-                    size="default"
-                    showPlayIcon={false}
+                    size={density === "compact" ? "sm" : "default"}
                   />
                 </div>
               </div>
@@ -500,7 +612,7 @@ export function DomainShowcasePage() {
         <div className="space-y-2.5">
           <SubBlockLabel
             title="RecordingMissingNotice · 缺源与失效诚实提示"
-            note="pill（追更清单行内）与 banner（场次详情空录播池）"
+            note="pill（追更清单暖琥珀警示与 120px 对齐）与 banner（场次详情中性底 + 暖琥珀图标点缀）"
           />
           <div className="rounded-card border border-line bg-surface p-4 space-y-4">
             <div className="flex flex-wrap items-center gap-2.5">

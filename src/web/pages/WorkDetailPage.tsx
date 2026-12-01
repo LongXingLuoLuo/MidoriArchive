@@ -3,8 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowUpDown,
-  ChevronDown,
-  ChevronUp,
   Film,
   RotateCcw,
   Scissors,
@@ -13,24 +11,18 @@ import { Link, useParams } from "react-router";
 import { siteConfig } from "@/config/site.config";
 import type {
   PublicWorkDetailDto,
-  PublicWorkStreamEntryDto,
   WorkStatus,
 } from "@/shared/types";
 import {
   fetchPublicWorkDetail,
-  formatStreamDuration,
   formatWorkProgressSummary,
   isAbortError,
   PublicApiError,
-  resolveWorkAnchorAction,
 } from "@/web/api/public";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
-  BrokenRecordingsDisclosure,
   ClipCard,
-  RecordingJumpButton,
-  RecordingMissingNotice,
-  RecordingSourceRow,
+  WatchlistRow,
 } from "@/web/components/domain";
 import { Badge, Button, Skeleton } from "@/web/components/ui";
 
@@ -72,180 +64,6 @@ function WorkDetailSkeleton() {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-interface WatchlistRowProps {
-  entry: PublicWorkStreamEntryDto;
-  workId: string;
-  orderNumber: number;
-}
-
-function WatchlistRow({ entry, workId, orderNumber }: WatchlistRowProps) {
-  const [expanded, setExpanded] = useState(false);
-
-  const activeVideos = useMemo(
-    () => entry.videos.filter((v) => v.availability === "active"),
-    [entry.videos],
-  );
-  const brokenVideos = useMemo(
-    () => entry.videos.filter((v) => v.availability !== "active"),
-    [entry.videos],
-  );
-
-  const primaryAction = entry.primaryVideo
-    ? resolveWorkAnchorAction(entry.primaryVideo.bvid, entry.primaryAnchor)
-    : null;
-
-  const extraActiveVideos = useMemo(
-    () =>
-      entry.primaryVideo
-        ? activeVideos.filter((v) => v.id !== entry.primaryVideo?.id)
-        : activeVideos,
-    [activeVideos, entry.primaryVideo],
-  );
-
-  const backupCount = extraActiveVideos.length + brokenVideos.length;
-  const durationLabel = formatStreamDuration(entry.durationSec);
-
-  return (
-    <div className="px-4 py-3.5 sm:px-5 sm:py-4 transition-colors duration-150 hover:bg-surface-elevated/45">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-        {/* 左侧信息区 */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted tabular-nums">
-            <span className="font-mono font-medium text-ink-secondary">
-              #{String(orderNumber).padStart(2, "0")}
-            </span>
-            <span className="text-ink-secondary font-medium">
-              {entry.streamDate}
-            </span>
-            {entry.startTime && <span>{entry.startTime}</span>}
-            {durationLabel && <span>{durationLabel}</span>}
-            {entry.episodeEnd !== null && (
-              <span className="text-accent font-medium">
-                看到第 {entry.episodeEnd} 集
-              </span>
-            )}
-            {entry.progressNote && (
-              <span className="text-ink-secondary truncate max-w-full">
-                {entry.progressNote}
-              </span>
-            )}
-          </div>
-
-          <h3 className="text-sm font-medium text-ink leading-snug line-clamp-2">
-            {entry.title}
-          </h3>
-        </div>
-
-        {/* 右侧主操作与备用源展开 */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          {primaryAction && entry.primaryVideo ? (
-            <RecordingJumpButton
-              action={primaryAction}
-              uploaderName={entry.primaryVideo.uploaderName}
-            />
-          ) : (
-            <RecordingMissingNotice
-              reason={brokenVideos.length > 0 ? "broken" : "missing"}
-              variant="pill"
-            />
-          )}
-
-          {backupCount > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setExpanded((prev) => !prev)}
-              aria-expanded={expanded}
-              className="text-ink-secondary tabular-nums"
-            >
-              <span>
-                {extraActiveVideos.length > 0
-                  ? `备用源 (${backupCount})`
-                  : `历史源 (${brokenVideos.length})`}
-              </span>
-              {expanded ? (
-                <ChevronUp
-                  className="size-4"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              ) : (
-                <ChevronDown
-                  className="size-4"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              )}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* 行内展开的备用源与失效源留档（单层分割线，不嵌套卡片） */}
-      {expanded && backupCount > 0 && (
-        <div className="mt-3 pt-3 border-t border-line space-y-2.5 text-xs">
-          {entry.primaryVideo && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-ink-muted">
-              <span className="truncate min-w-0">
-                主录播来源：{entry.primaryVideo.uploaderName}
-              </span>
-              <Link
-                to={`/streams?stream=${encodeURIComponent(entry.streamId)}`}
-                className="text-accent hover:underline shrink-0 ui-focus-ring rounded-control"
-              >
-                查看当场完整记录
-              </Link>
-            </div>
-          )}
-
-          {extraActiveVideos.length > 0 && (
-            <ul className="divide-y divide-line">
-              {extraActiveVideos.map((video) => {
-                const action = resolveWorkAnchorAction(
-                  video.bvid,
-                  video.workAnchors[workId],
-                );
-                return (
-                  <li
-                    key={video.id}
-                    className="first:[&>div]:pt-0 last:[&>div]:pb-0"
-                  >
-                    <RecordingSourceRow
-                      video={video}
-                      density="compact"
-                      action={{
-                        href: action.href,
-                        label: action.label,
-                        style: "link",
-                      }}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          {brokenVideos.length > 0 && (
-            <BrokenRecordingsDisclosure
-              videos={brokenVideos}
-              collapsible={extraActiveVideos.length > 0}
-              defaultOpen={extraActiveVideos.length === 0}
-              collapsedLabel={`展开已失效历史源（${brokenVideos.length}）`}
-              expandedLabel={
-                extraActiveVideos.length > 0
-                  ? `收起已失效历史源（${brokenVideos.length}）`
-                  : `已失效历史源留档（${brokenVideos.length}）`
-              }
-              density="compact"
-              className="pt-1"
-            />
-          )}
-        </div>
-      )}
     </div>
   );
 }

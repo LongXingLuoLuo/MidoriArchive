@@ -29,6 +29,8 @@ export {
   type BrokenRecordingsDisclosureProps,
 } from "./RecordingItem";
 
+export { WatchlistRow, type WatchlistRowProps } from "./WatchlistRow";
+
 export {
   ClipCard,
   ClipCardSkeleton,
