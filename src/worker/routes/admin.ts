@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { normalizeBvid } from "../../shared/bilibili";
-import { buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
+import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES } from "../../shared/types";
 import { createDb } from "../db";
 import { blocklist, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
@@ -12,6 +12,7 @@ import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
 import { getWorkLookupConfig, saveWorkLookupConfig, resetWorkLookupConfig, workLookupConfigPatchSchema, getStreamQuickTags, saveStreamQuickTags, resetStreamQuickTags, streamQuickTagsSchema, getClipFilterConfig, saveClipFilterConfig, resetClipFilterConfig, clipFilterConfigSchema } from "../services/siteSettings";
 import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfile } from "../services/bilibili";
+import { fetchDanmakusLives } from "../services/danmakus";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => createDb(c.env.DB!);
@@ -143,6 +144,24 @@ async function insertVideo(database: ReturnType<typeof createDb>, streamId: stri
     lastCheckedAt: timestamp, createdAt: timestamp, updatedAt: timestamp });
   const [row] = await database.select().from(streamVideos).where(eq(streamVideos.id, id)); return toStreamVideoDto(row);
 }
+adminRoutes.get("/danmakus/lives", async c => {
+  const date = c.req.query("date")?.trim();
+  if (date && !z.iso.date().safeParse(date).success) invalid("Invalid date");
+  const rawLimit = c.req.query("limit");
+  if (rawLimit !== undefined && !/^[1-9]\d*$/.test(rawLimit)) invalid("Invalid limit");
+  const limit = rawLimit ? Math.min(Number(rawLimit), 100) : 50;
+  let lives: Awaited<ReturnType<typeof fetchDanmakusLives>>;
+  try { lives = await fetchDanmakusLives(undefined, { forceRefresh: c.req.query("refresh") === "1" }); }
+  catch { return c.json({ ok: false, error: "Danmakus 直播数据暂时不可用" }, 502); }
+  const q = c.req.query("q")?.trim().toLowerCase();
+  const day = date ? Date.parse(`${date}T00:00:00Z`) : 0;
+  const filtered = lives.filter(item => (!date || Math.abs(Date.parse(`${item.streamDate}T00:00:00Z`) - day) <= 86_400_000)
+    && (!q || item.title.toLowerCase().includes(q) || item.streamDate.includes(q)));
+  if (date) filtered.sort((a, b) => Number(b.streamDate === date) - Number(a.streamDate === date) || b.startMs - a.startMs);
+  const rows = await db(c).select({ id: streams.id, externalLiveId: streams.externalLiveId }).from(streams);
+  const existing = new Map(rows.filter(row => row.externalLiveId !== null).map(row => [row.externalLiveId, row.id]));
+  return c.json({ ok: true, items: filtered.slice(0, limit).map(item => ({ ...item, existingStreamId: existing.get(item.liveId) ?? null })) });
+});
 adminRoutes.get("/streams", async c => {
   const database = db(c); const { status, q, quickTag, includeDetail } = c.req.query();
   const rows = (await database.select().from(streams).orderBy(desc(streams.streamDate), desc(streams.startTime), desc(streams.createdAt)))
@@ -155,8 +174,35 @@ adminRoutes.post("/streams/batch-status", async c => {
   for (const id of new Set(data.ids)) await database.update(streams).set({ status: data.status, updatedAt: now() }).where(eq(streams.id, id));
   return c.json({ ok: true, ids: data.ids });
 });
+adminRoutes.post("/streams/batch-danmakus", async c => {
+  const itemSchema = streamSchema.pick({ title: true, streamDate: true, startTime: true, durationSec: true })
+    .extend({ externalLiveId: nonempty }).strict();
+  const { items } = await body(c, z.object({ items: z.array(itemSchema).min(1).max(50) }).strict());
+  const database = db(c);
+  const rows = await database.select({ externalLiveId: streams.externalLiveId }).from(streams);
+  const existing = new Set(rows.map(row => row.externalLiveId).filter((id): id is string => id !== null));
+  const created: NonNullable<Awaited<ReturnType<typeof getStreamDetail>>>[] = [];
+  const skippedLiveIds: string[] = [];
+  for (const item of items) {
+    if (existing.has(item.externalLiveId)) { skippedLiveIds.push(item.externalLiveId); continue; }
+    const id = crypto.randomUUID(), timestamp = now();
+    try {
+      await database.insert(streams).values({ ...item, id, status: "draft", quickTagsJson: "[]",
+        searchText: buildStreamSearchText({ title: item.title }), createdAt: timestamp, updatedAt: timestamp });
+    } catch (error) {
+      if (!isUniqueConstraintError(error) || !(await database.select({ id: streams.id }).from(streams).where(eq(streams.externalLiveId, item.externalLiveId)))[0]) throw error;
+      existing.add(item.externalLiveId); skippedLiveIds.push(item.externalLiveId); continue;
+    }
+    existing.add(item.externalLiveId);
+    created.push((await getStreamDetail(database, id))!);
+  }
+  return c.json({ ok: true, created, skippedLiveIds }, created.length ? 201 : 200);
+});
 adminRoutes.post("/streams", async c => {
   const data = await body(c, streamSchema.partial({ title: true, streamDate: true })); const database = db(c); const { works: links = [], quickTags = [], bvid, ...rest } = data;
+  const findExisting = async () => rest.externalLiveId ? (await database.select({ id: streams.id }).from(streams).where(eq(streams.externalLiveId, rest.externalLiveId)))[0] : undefined;
+  const existing = await findExisting();
+  if (existing) return c.json({ ok: false, error: "该 Danmakus 直播场次已存在于档案库中", existingStreamId: existing.id }, 409);
   for (const link of links) { const [work] = await database.select().from(works).where(eq(works.id, link.workId)); if (!work) invalid("Unknown work ID"); }
   const metadata = bvid ? await videoMetadata(database, bvid) : null;
   if (!rest.title && !metadata) invalid("Title is required");
@@ -164,7 +210,14 @@ adminRoutes.post("/streams", async c => {
   const id = crypto.randomUUID(), timestamp = now();
   // A publication date is only a draft placeholder; administrators can correct it.
   const streamDate = rest.streamDate ?? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(metadata!.pubDate!));
-  await database.insert(streams).values({ ...rest, title: rest.title ?? metadata!.title, streamDate, id, quickTagsJson: JSON.stringify(quickTags), createdAt: timestamp, updatedAt: timestamp });
+  try { await database.insert(streams).values({ ...rest, title: rest.title ?? metadata!.title, streamDate, id, quickTagsJson: JSON.stringify(quickTags), createdAt: timestamp, updatedAt: timestamp }); }
+  catch (error) {
+    if (isUniqueConstraintError(error)) {
+      const duplicate = await findExisting();
+      if (duplicate) return c.json({ ok: false, error: "该 Danmakus 直播场次已存在于档案库中", existingStreamId: duplicate.id }, 409);
+    }
+    throw error;
+  }
   for (const { workId, ...link } of links) await linkWork(database, id, workId, link);
   if (metadata && bvid) await insertVideo(database, id, { bvid }, metadata);
   await rebuildStreamSearchText(database, id); return c.json({ ok: true, item: await getStreamDetail(database, id) }, 201);

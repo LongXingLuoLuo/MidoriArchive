@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CalendarDays,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Clock,
   ExternalLink,
   Film,
@@ -32,7 +30,13 @@ import {
   PublicApiError,
   safeBuildBilibiliVideoUrl,
 } from "@/web/api/public";
-import { CoverMedia } from "@/web/components/CoverMedia";
+import {
+  BrokenRecordingsDisclosure,
+  ClipCard,
+  RecordingMissingNotice,
+  RecordingSourceRow,
+  WorkCompactRow,
+} from "@/web/components/domain";
 import {
   Badge,
   Button,
@@ -260,7 +264,6 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [showBroken, setShowBroken] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
@@ -269,7 +272,6 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
       setError(null);
       setNotFound(false);
       setLoading(false);
-      setShowBroken(false);
       return;
     }
 
@@ -277,7 +279,6 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
     setLoading(true);
     setError(null);
     setNotFound(false);
-    setShowBroken(false);
 
     fetchPublicStreamDetail(streamId, controller.signal)
       .then((item) => {
@@ -416,44 +417,27 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
                     当晚关联作品
                   </h3>
                   <div className="divide-y divide-line border-t border-b border-line">
-                    {detail.works.map((sw) => (
-                      <Link
-                        key={sw.workId}
-                        to={`/works/${encodeURIComponent(sw.work.slug)}`}
-                        onClick={onClose}
-                        className="group py-2.5 flex items-center gap-3 min-w-0 hover:bg-surface-elevated/50 transition-colors duration-150 ui-focus-ring"
-                      >
-                        <div className="w-24 sm:w-28 shrink-0">
-                          <CoverMedia
-                            coverUrl={sw.work.coverUrl}
-                            posterUrl={sw.work.posterUrl}
-                            title={sw.work.title}
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <p className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
-                            {sw.work.title}
-                          </p>
-                          {(sw.episodeEnd !== null || sw.progressNote) && (
-                            <p className="text-xs text-ink-secondary truncate tabular-nums">
-                              {[
-                                sw.episodeEnd !== null
-                                  ? `看到第 ${sw.episodeEnd} 集`
-                                  : null,
-                                sw.progressNote,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
-                        </div>
-                        <ChevronRight
-                          className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
+                    {detail.works.map((sw) => {
+                      const subtitle =
+                        [
+                          sw.episodeEnd !== null
+                            ? `看到第 ${sw.episodeEnd} 集`
+                            : null,
+                          sw.progressNote,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || null;
+
+                      return (
+                        <WorkCompactRow
+                          key={sw.workId}
+                          work={sw.work}
+                          subtitle={subtitle}
+                          to={`/works/${encodeURIComponent(sw.work.slug)}`}
+                          onNavigate={onClose}
                         />
-                      </Link>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
@@ -476,117 +460,29 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
                 </div>
 
                 {activeVideos.length === 0 ? (
-                  <div className="py-4 px-3 rounded-control border border-line bg-surface-muted flex items-center gap-2 text-xs text-ink-muted">
-                    <VideoOff
-                      className="size-4 shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <span>本场暂无可用 B 站录播。</span>
-                  </div>
+                  <RecordingMissingNotice
+                    reason={brokenVideos.length > 0 ? "broken" : "missing"}
+                    variant="banner"
+                  />
                 ) : (
                   <ul className="divide-y divide-line border-t border-b border-line">
                     {activeVideos.map((video) => (
-                      <li
-                        key={video.id}
-                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0"
-                      >
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <p className="text-sm font-medium text-ink line-clamp-2 leading-snug">
-                            {video.title}
-                          </p>
-                          <p className="text-xs text-ink-muted truncate tabular-nums">
-                            UP 主：{video.uploaderName}
-                            {video.pages.length > 1
-                              ? ` · 共 ${video.pages.length}P`
-                              : ""}
-                          </p>
-                        </div>
-                        <Button
-                          asChild
-                          variant="outline"
-                          size="sm"
-                          className="shrink-0 self-start sm:self-center"
-                        >
-                          <a
-                            href={safeBuildBilibiliVideoUrl(video.bvid)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <span>直跳 B 站</span>
-                            <ExternalLink
-                              className="size-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </a>
-                        </Button>
+                      <li key={video.id}>
+                        <RecordingSourceRow video={video} />
                       </li>
                     ))}
                   </ul>
                 )}
 
                 {brokenVideos.length > 0 && (
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowBroken((prev) => !prev)}
-                      aria-expanded={showBroken}
-                      className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-ink cursor-pointer transition-colors ui-focus-ring rounded-control"
-                    >
-                      <span>
-                        {showBroken
-                          ? "收起已失效录播"
-                          : `展开已失效录播（${brokenVideos.length}）`}
-                      </span>
-                      {showBroken ? (
-                        <ChevronUp
-                          className="size-3.5"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <ChevronDown
-                          className="size-3.5"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-
-                    {showBroken && (
-                      <ul className="mt-2 divide-y divide-line border-t border-line">
-                        {brokenVideos.map((video) => (
-                          <li
-                            key={video.id}
-                            className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 text-xs text-ink-muted"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate line-through">
-                                {video.title}
-                              </p>
-                              <p className="truncate">
-                                UP 主：{video.uploaderName} · 已失效
-                              </p>
-                            </div>
-                            <a
-                              href={safeBuildBilibiliVideoUrl(video.bvid)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 hover:text-ink shrink-0 ui-focus-ring rounded-control"
-                            >
-                              <span>原稿链接</span>
-                              <ExternalLink
-                                className="size-3.5"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  <BrokenRecordingsDisclosure
+                    key={detail.id}
+                    videos={brokenVideos}
+                    collapsedLabel={`展开已失效录播（${brokenVideos.length}）`}
+                    expandedLabel="收起已失效录播"
+                    density="default"
+                    className="pt-1"
+                  />
                 )}
               </section>
 
@@ -699,33 +595,12 @@ function StreamDetailDialog({ streamId, onClose }: StreamDetailDialogProps) {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {detail.clips.map((clip) => (
-                      <a
+                      <ClipCard
                         key={clip.id}
-                        href={safeBuildBilibiliVideoUrl(clip.bvid)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group block min-w-0 rounded-control ui-focus-ring"
-                      >
-                        <CoverMedia
-                          coverUrl={clip.coverUrl}
-                          title={clip.title}
-                          badge={
-                            clip.durationSec !== null && clip.durationSec > 0 ? (
-                              <span className="inline-block rounded-control border border-line bg-surface/90 px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink tabular-nums backdrop-blur-xs">
-                                {formatSeconds(clip.durationSec)}
-                              </span>
-                            ) : null
-                          }
-                        />
-                        <div className="pt-1.5 space-y-0.5 min-w-0">
-                          <p className="text-xs sm:text-sm font-medium text-ink line-clamp-2 group-hover:text-accent transition-colors">
-                            {clip.title}
-                          </p>
-                          <p className="text-xs text-ink-muted truncate">
-                            {clip.uploaderName}
-                          </p>
-                        </div>
-                      </a>
+                        clip={clip}
+                        density="compact"
+                        showPubDate={false}
+                      />
                     ))}
                   </div>
                 </section>

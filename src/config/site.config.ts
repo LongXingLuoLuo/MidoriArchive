@@ -6,6 +6,7 @@ export const siteConfig = {
   name: "MidoriArchive",
   subtitle: "明前奶绿非官方直播档案站",
   streamerName: "明前奶绿",
+  streamerUid: "2132180406",
   timezone: "Asia/Shanghai",
   license: "MIT",
   phase: "S1 · 瘦身底座",
@@ -28,6 +29,6 @@ export const siteConfig = {
     series: { label: "剧集 / 纪录片" }, other: { label: "其他" },
   } satisfies Record<WorkCategory, { label: string }>,
   workStatuses: {
-    in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "暂停" },
+    in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "断章中" },
   } satisfies Record<WorkStatus, { label: string }>,
 } as const;

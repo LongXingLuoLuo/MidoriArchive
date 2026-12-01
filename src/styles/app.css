@@ -21,7 +21,8 @@
   --color-accent: var(--accent-primary);
   --color-accent-hover: var(--accent-primary-hover);
   --color-accent-soft: var(--accent-soft);
-  --color-accent-ink: var(--accent-on-primary);
+  --color-accent-soft-text: var(--accent-soft-text);
+  --color-accent-ink: var(--accent-on);
 
   --color-status-ok: var(--status-ok);
   --color-status-ok-soft: var(--status-ok-soft);

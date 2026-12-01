@@ -5,16 +5,12 @@ import {
   ArrowUpDown,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Film,
-  Play,
   RotateCcw,
   Scissors,
-  VideoOff,
 } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { siteConfig } from "@/config/site.config";
-import { formatSeconds } from "@/shared/bilibili";
 import type {
   PublicWorkDetailDto,
   PublicWorkStreamEntryDto,
@@ -27,11 +23,16 @@ import {
   isAbortError,
   PublicApiError,
   resolveWorkAnchorAction,
-  safeBuildBilibiliVideoUrl,
 } from "@/web/api/public";
 import { CoverMedia } from "@/web/components/CoverMedia";
+import {
+  BrokenRecordingsDisclosure,
+  ClipCard,
+  RecordingJumpButton,
+  RecordingMissingNotice,
+  RecordingSourceRow,
+} from "@/web/components/domain";
 import { Badge, Button, Skeleton } from "@/web/components/ui";
-import { cn } from "@/web/lib/utils";
 
 function statusBadgeVariant(
   status: WorkStatus,
@@ -83,7 +84,6 @@ interface WatchlistRowProps {
 
 function WatchlistRow({ entry, workId, orderNumber }: WatchlistRowProps) {
   const [expanded, setExpanded] = useState(false);
-  const [showBroken, setShowBroken] = useState(false);
 
   const activeVideos = useMemo(
     () => entry.videos.filter((v) => v.availability === "active"),
@@ -143,40 +143,15 @@ function WatchlistRow({ entry, workId, orderNumber }: WatchlistRowProps) {
         {/* 右侧主操作与备用源展开 */}
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           {primaryAction && entry.primaryVideo ? (
-            <Button
-              asChild
-              size="sm"
-              variant={primaryAction.level === 4 ? "outline" : "default"}
-              className="tabular-nums"
-            >
-              <a
-                href={primaryAction.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`UP 主：${entry.primaryVideo.uploaderName}`}
-              >
-                <Play className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>{primaryAction.label}</span>
-                <ExternalLink
-                  className="size-3.5 opacity-80"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </a>
-            </Button>
+            <RecordingJumpButton
+              action={primaryAction}
+              uploaderName={entry.primaryVideo.uploaderName}
+            />
           ) : (
-            <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-line bg-surface-muted text-xs text-ink-muted">
-              <VideoOff
-                className="size-3.5 shrink-0"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <span>
-                {brokenVideos.length > 0
-                  ? "本场录播已失效"
-                  : "本场暂缺 B 站录播"}
-              </span>
-            </span>
+            <RecordingMissingNotice
+              reason={brokenVideos.length > 0 ? "broken" : "missing"}
+              variant="pill"
+            />
           )}
 
           {backupCount > 0 && (
@@ -237,32 +212,17 @@ function WatchlistRow({ entry, workId, orderNumber }: WatchlistRowProps) {
                 return (
                   <li
                     key={video.id}
-                    className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0"
+                    className="first:[&>div]:pt-0 last:[&>div]:pb-0"
                   >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-ink font-medium truncate">
-                        {video.title}
-                      </p>
-                      <p className="text-ink-muted truncate">
-                        UP 主：{video.uploaderName}
-                        {video.pages.length > 1
-                          ? ` · 共 ${video.pages.length}P`
-                          : ""}
-                      </p>
-                    </div>
-                    <a
-                      href={action.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-accent hover:underline shrink-0 tabular-nums ui-focus-ring rounded-control"
-                    >
-                      <span>{action.label}</span>
-                      <ExternalLink
-                        className="size-3.5"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    </a>
+                    <RecordingSourceRow
+                      video={video}
+                      density="compact"
+                      action={{
+                        href: action.href,
+                        label: action.label,
+                        style: "link",
+                      }}
+                    />
                   </li>
                 );
               })}
@@ -270,67 +230,19 @@ function WatchlistRow({ entry, workId, orderNumber }: WatchlistRowProps) {
           )}
 
           {brokenVideos.length > 0 && (
-            <div className="pt-1">
-              {extraActiveVideos.length > 0 && !showBroken ? (
-                <button
-                  type="button"
-                  onClick={() => setShowBroken(true)}
-                  className="inline-flex items-center gap-1 text-ink-muted hover:text-ink cursor-pointer transition-colors ui-focus-ring rounded-control"
-                >
-                  <span>展开已失效历史源（{brokenVideos.length}）</span>
-                  <ChevronDown
-                    className="size-3.5"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                </button>
-              ) : (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink-muted">
-                      已失效历史源留档（{brokenVideos.length}）
-                    </span>
-                    {extraActiveVideos.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowBroken(false)}
-                        className="text-ink-muted hover:text-ink cursor-pointer"
-                      >
-                        收起
-                      </button>
-                    )}
-                  </div>
-                  <ul className="divide-y divide-line">
-                    {brokenVideos.map((video) => (
-                      <li
-                        key={video.id}
-                        className="py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 min-w-0 text-ink-muted"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate line-through">{video.title}</p>
-                          <p className="truncate">
-                            UP 主：{video.uploaderName} · 已失效
-                          </p>
-                        </div>
-                        <a
-                          href={safeBuildBilibiliVideoUrl(video.bvid)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-ink-muted hover:text-ink shrink-0 ui-focus-ring rounded-control"
-                        >
-                          <span>查看原稿链接</span>
-                          <ExternalLink
-                            className="size-3.5"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+            <BrokenRecordingsDisclosure
+              videos={brokenVideos}
+              collapsible={extraActiveVideos.length > 0}
+              defaultOpen={extraActiveVideos.length === 0}
+              collapsedLabel={`展开已失效历史源（${brokenVideos.length}）`}
+              expandedLabel={
+                extraActiveVideos.length > 0
+                  ? `收起已失效历史源（${brokenVideos.length}）`
+                  : `已失效历史源留档（${brokenVideos.length}）`
+              }
+              density="compact"
+              className="pt-1"
+            />
           )}
         </div>
       )}
@@ -620,40 +532,7 @@ export function WorkDetailPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-5">
             {clips.map((clip) => (
-              <a
-                key={clip.id}
-                href={safeBuildBilibiliVideoUrl(clip.bvid)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group block min-w-0 rounded-control ui-focus-ring"
-              >
-                <CoverMedia
-                  coverUrl={clip.coverUrl}
-                  title={clip.title}
-                  badge={
-                    clip.durationSec !== null && clip.durationSec > 0 ? (
-                      <span
-                        className={cn(
-                          "inline-block rounded-control border border-line bg-surface/90 px-1.5 py-0.5",
-                          "font-mono text-[11px] leading-none text-ink tabular-nums backdrop-blur-xs",
-                        )}
-                      >
-                        {formatSeconds(clip.durationSec)}
-                      </span>
-                    ) : null
-                  }
-                  className="transition-[border-color] duration-150 group-hover:border-line-strong"
-                />
-                <div className="pt-2 space-y-1 min-w-0">
-                  <h3 className="text-sm font-medium leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
-                    {clip.title}
-                  </h3>
-                  <p className="text-xs text-ink-muted truncate tabular-nums">
-                    {clip.uploaderName}
-                    {clip.pubDate ? ` · ${clip.pubDate.slice(0, 10)}` : ""}
-                  </p>
-                </div>
-              </a>
+              <ClipCard key={clip.id} clip={clip} />
             ))}
           </div>
         </section>

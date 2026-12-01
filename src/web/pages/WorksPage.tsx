@@ -1,18 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Film, RotateCcw, Search, X } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import {
   WORK_CATEGORY_VALUES,
   type PublicWorkSummaryDto,
   type WorkCategory,
   type WorkStatus,
 } from "@/shared/types";
-import {
-  fetchPublicWorks,
-  formatWorkProgressSummary,
-  isAbortError,
-} from "@/web/api/public";
-import { CoverMedia } from "@/web/components/CoverMedia";
+import { fetchPublicWorks, isAbortError } from "@/web/api/public";
+import { WorkCard, WorkCardSkeleton } from "@/web/components/domain";
 import {
   Button,
   Input,
@@ -21,7 +17,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Skeleton,
   Switch,
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
@@ -38,19 +33,11 @@ const CATEGORY_TABS: ReadonlyArray<{ key: CategoryFilter; label: string }> = [
   { key: "other", label: "其他" },
 ];
 
-const CATEGORY_SHORT_LABEL: Record<WorkCategory, string> = {
-  game: "游戏",
-  movie: "电影",
-  series: "剧集",
-  anime: "番剧",
-  other: "其他",
-};
-
 const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "all", label: "全部状态" },
   { value: "in_progress", label: "正在看" },
   { value: "completed", label: "已看完" },
-  { value: "paused", label: "暂停" },
+  { value: "paused", label: "断章中" },
 ];
 
 const EMPTY_COUNTS: Record<CategoryFilter, number> = {
@@ -87,13 +74,7 @@ function WorkGridSkeleton() {
       className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6"
     >
       {Array.from({ length: 6 }).map((_, idx) => (
-        <div key={idx} className="space-y-2.5">
-          <Skeleton className="w-full aspect-video rounded-control" />
-          <div className="space-y-1.5">
-            <Skeleton className="h-4 w-4/5" />
-            <Skeleton className="h-3.5 w-3/5" />
-          </div>
-        </div>
+        <WorkCardSkeleton key={idx} />
       ))}
     </div>
   );
@@ -418,44 +399,9 @@ export function WorksPage() {
       ) : (
         <section aria-label="作品列表">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
-            {items.map((work, index) => {
-              const progressText = formatWorkProgressSummary(work);
-              const metaParts = [
-                CATEGORY_SHORT_LABEL[work.category],
-                progressText,
-                work.streamCount > 0 ? `${work.streamCount} 场` : null,
-              ].filter(Boolean);
-
-              return (
-                <Link
-                  key={work.id}
-                  to={`/works/${encodeURIComponent(work.slug)}`}
-                  className="group block min-w-0 rounded-control ui-focus-ring"
-                >
-                  <CoverMedia
-                    coverUrl={work.coverUrl}
-                    posterUrl={work.posterUrl}
-                    title={work.title}
-                    fallbackLabel={CATEGORY_SHORT_LABEL[work.category]}
-                    priority={index < 3}
-                    className="transition-[border-color] duration-150 group-hover:border-line-strong"
-                  />
-                  <div className="pt-2.5 space-y-1 min-w-0">
-                    <h2 className="text-sm sm:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
-                      {work.title}
-                    </h2>
-                    <p className="flex items-center gap-1.5 text-xs text-ink-secondary min-w-0 tabular-nums">
-                      <span className="truncate">{metaParts.join(" · ")}</span>
-                      {work.activeVideoStreamCount === 0 && (
-                        <span className="shrink-0 text-ink-muted">
-                          · 暂缺录播
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                </Link>
-              );
-            })}
+            {items.map((work, index) => (
+              <WorkCard key={work.id} work={work} priority={index < 3} />
+            ))}
           </div>
         </section>
       )}

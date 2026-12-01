@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { FileQuestion } from "lucide-react";
 import { Link, Navigate, Route, Routes } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
@@ -13,6 +14,14 @@ import { InboxManager } from "@/web/pages/admin/InboxManager";
 import { SettingsManager } from "@/web/pages/admin/SettingsManager";
 import { TrackedUpsManager } from "@/web/pages/admin/TrackedUpsManager";
 import { WorksManager } from "@/web/pages/admin/WorksManager";
+
+const DomainShowcasePage = import.meta.env.DEV
+  ? lazy(() =>
+      import("@/web/pages/dev/DomainShowcasePage").then((mod) => ({
+        default: mod.DomainShowcasePage,
+      })),
+    )
+  : null;
 
 function NotFoundView() {
   return (
@@ -45,6 +54,16 @@ export function App() {
         <Route path="works/:slug" element={<WorkDetailPage />} />
         <Route path="streams" element={<StreamsPage />} />
         <Route path="about" element={<AboutPage />} />
+        {DomainShowcasePage && (
+          <Route
+            path="dev/components"
+            element={
+              <Suspense fallback={null}>
+                <DomainShowcasePage />
+              </Suspense>
+            }
+          />
+        )}
         <Route path="admin" element={<AdminStudio />}>
           <Route index element={<InboxManager />} />
           <Route path="works" element={<WorksManager />} />

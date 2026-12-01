@@ -76,7 +76,7 @@ const DIALOG_SIZE_CLASSES = {
   default: "max-w-lg",
   lg: "max-w-xl",
   "2xl": "max-w-2xl",
-  "3xl": "max-w-3xl",
+  "3xl": "max-w-4xl",
 } as const;
 
 export type DialogSize = keyof typeof DIALOG_SIZE_CLASSES;
@@ -116,13 +116,13 @@ export function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
-      <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+      <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
         <DialogPrimitive.Content
           data-slot="dialog-content"
           onCloseAutoFocus={handleCloseAutoFocus}
           className={cn(
-            "ui-dialog-motion pointer-events-auto relative flex max-h-[88vh] sm:max-h-[85vh] w-full flex-col overflow-hidden",
-            "rounded-card border border-line bg-surface text-ink shadow-drawer outline-none",
+            "ui-dialog-motion pointer-events-auto relative flex max-h-[88vh] sm:max-h-[86vh] w-full flex-col overflow-hidden",
+            "rounded-lg border border-line bg-surface text-ink shadow-drawer outline-none",
             DIALOG_SIZE_CLASSES[size],
             className,
           )}
@@ -133,7 +133,7 @@ export function DialogContent({
             <DialogPrimitive.Close
               aria-label={closeLabel}
               className={cn(
-                "absolute top-3 right-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-control",
+                "absolute top-3 right-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md",
                 "text-ink-muted cursor-pointer transition-[background-color,color] duration-150 ease-out",
                 "hover:bg-surface-muted hover:text-ink",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
@@ -156,7 +156,7 @@ export function DialogHeader({
     <div
       data-slot="dialog-header"
       className={cn(
-        "flex shrink-0 flex-col gap-1 border-b border-line bg-surface px-4 py-3.5 pr-12 sm:px-6 sm:py-4 sm:pr-14",
+        "flex shrink-0 flex-col gap-1 border-b border-line bg-surface px-5 py-3.5 pr-11 sm:px-6 sm:py-4 sm:pr-12",
         className,
       )}
       {...props}
@@ -169,7 +169,7 @@ export function DialogBody({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="dialog-body"
       className={cn(
-        "min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5",
+        "min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5",
         className,
       )}
       {...props}
@@ -185,7 +185,7 @@ export function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-muted px-4 py-3 sm:px-6 sm:py-3.5",
+        "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-muted/40 px-5 py-3 sm:px-6",
         className,
       )}
       {...props}
@@ -201,7 +201,7 @@ export function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "text-base font-semibold leading-snug tracking-tight text-ink",
+        "text-[15px] font-semibold leading-snug tracking-tight text-ink",
         className,
       )}
       {...props}
@@ -216,7 +216,7 @@ export function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-xs sm:text-sm leading-relaxed text-ink-secondary", className)}
+      className={cn("text-xs leading-relaxed text-ink-secondary", className)}
       {...props}
     />
   );

@@ -6,6 +6,7 @@ import type {
   ChapterNotes,
   ClipFilterConfig,
   ContributorDto,
+  DanmakusLiveDto,
   StreamDetailDto,
   StreamStatus,
   StreamSummaryDto,
@@ -96,6 +97,19 @@ export interface CreateStreamInput {
   externalLiveId?: string | null;
   works?: StreamWorkLinkInput[];
   bvid?: string;
+}
+
+export interface BatchImportDanmakusStreamItem {
+  externalLiveId: string;
+  title: string;
+  streamDate: string;
+  startTime?: string | null;
+  durationSec?: number | null;
+}
+
+export interface BatchImportDanmakusStreamsResult {
+  created: StreamDetailDto[];
+  skippedLiveIds: string[];
 }
 
 export interface UpdateStreamInput {
@@ -425,6 +439,35 @@ export async function lookupBilibiliVideo(
 }
 
 // ============================================================================
+// Danmakus Live Catalog
+// ============================================================================
+
+export async function listDanmakusLives(
+  params?: {
+    date?: string;
+    q?: string;
+    limit?: number;
+    refresh?: boolean;
+  },
+  signal?: AbortSignal,
+): Promise<DanmakusLiveDto[]> {
+  const query = buildQuery({
+    date: params?.date,
+    q: params?.q,
+    limit:
+      params?.limit !== undefined && Number.isFinite(params.limit)
+        ? String(Math.max(1, Math.round(params.limit)))
+        : undefined,
+    refresh: params?.refresh ? "1" : undefined,
+  });
+  const data = await requestJson<{ ok: true; items: DanmakusLiveDto[] }>(
+    `/api/admin/danmakus/lives${query}`,
+    { method: "GET", signal },
+  );
+  return data.items;
+}
+
+// ============================================================================
 // Streams, Stream Works & Stream Videos
 // ============================================================================
 
@@ -481,6 +524,23 @@ export async function batchUpdateStreamStatus(
     },
   );
   return data.ids;
+}
+
+export async function batchImportDanmakusStreams(
+  items: BatchImportDanmakusStreamItem[],
+): Promise<BatchImportDanmakusStreamsResult> {
+  const data = await requestJson<{
+    ok: true;
+    created: StreamDetailDto[];
+    skippedLiveIds: string[];
+  }>("/api/admin/streams/batch-danmakus", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
+  return {
+    created: data.created,
+    skippedLiveIds: data.skippedLiveIds,
+  };
 }
 
 export async function createStream(

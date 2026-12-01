@@ -18,13 +18,13 @@ export function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-control border border-line-strong bg-surface px-3 py-1.5",
-        "text-base sm:text-sm text-ink whitespace-nowrap cursor-pointer",
+        "flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-line bg-surface px-2.5 py-1 shadow-card",
+        "text-base sm:text-[13px] text-ink whitespace-nowrap cursor-pointer",
         "data-[placeholder]:text-ink-muted",
         "transition-[border-color,background-color,box-shadow] duration-150 ease-out",
         "hover:border-line-strong hover:bg-surface-elevated",
-        "focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/25",
-        "aria-[invalid=true]:border-status-danger aria-[invalid=true]:focus-visible:ring-status-danger/25",
+        "focus-visible:outline-none focus-visible:border-line-strong focus-visible:ring-2 focus-visible:ring-accent/15",
+        "aria-[invalid=true]:border-status-danger aria-[invalid=true]:focus-visible:ring-status-danger/20",
         "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-55",
         "[&>span]:line-clamp-1",
         className,
@@ -34,7 +34,7 @@ export function SelectTrigger({
       {children}
       <SelectPrimitive.Icon asChild>
         <ChevronDown
-          className="size-4 shrink-0 text-ink-muted"
+          className="size-3.5 shrink-0 text-ink-muted"
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -56,7 +56,7 @@ export function SelectScrollUpButton({
       )}
       {...props}
     >
-      <ChevronUp className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      <ChevronUp className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
     </SelectPrimitive.ScrollUpButton>
   );
 }
@@ -74,7 +74,7 @@ export function SelectScrollDownButton({
       )}
       {...props}
     >
-      <ChevronDown className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
     </SelectPrimitive.ScrollDownButton>
   );
 }
@@ -96,7 +96,7 @@ export function SelectContent({
         sideOffset={sideOffset}
         className={cn(
           "ui-popover-motion relative z-50 max-h-80 min-w-[8rem] overflow-x-hidden overflow-y-auto",
-          "rounded-control border border-line bg-surface text-ink shadow-popover",
+          "rounded-md border border-line bg-surface text-ink shadow-popover",
           position === "popper" &&
             "w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-1.5rem)]",
           className,
@@ -126,7 +126,7 @@ export function SelectLabel({
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn("px-2 py-1.5 text-xs font-medium text-ink-muted", className)}
+      className={cn("px-2 py-1 text-xs font-medium text-ink-muted", className)}
       {...props}
     />
   );
@@ -143,19 +143,19 @@ export function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-pointer select-none items-center rounded-[calc(var(--radius-control)-2px)] py-1.5 pr-8 pl-2.5",
-        "text-sm text-ink outline-none",
+        "relative flex w-full cursor-pointer select-none items-center rounded-[4px] py-1.5 pr-7 pl-2",
+        "text-[13px] text-ink outline-none",
         "transition-colors duration-120 ease-out",
         "focus:bg-surface-muted focus:text-ink",
-        "data-[state=checked]:font-medium data-[state=checked]:text-accent",
+        "data-[state=checked]:font-medium data-[state=checked]:text-ink",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
       {...props}
     >
-      <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center text-accent">
+      <span className="pointer-events-none absolute right-2 flex size-3.5 items-center justify-center text-ink">
         <SelectPrimitive.ItemIndicator>
-          <Check className="size-4" strokeWidth={2} aria-hidden="true" />
+          <Check className="size-3.5" strokeWidth={2} aria-hidden="true" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

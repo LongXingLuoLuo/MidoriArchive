@@ -3,6 +3,7 @@ import { buildBilibiliUrl, formatSeconds } from "@/shared/bilibili";
 import { WORK_CATEGORY_VALUES } from "@/shared/types";
 import type {
   BilibiliVideoLookupResult,
+  DanmakusLiveDto,
   StreamStatus,
   TrackedUpRole,
   VideoAvailability,
@@ -175,6 +176,123 @@ export function formatDurationLabel(durationSec: number | null): string | null {
   return `${Math.max(1, minutes)} 分钟`;
 }
 
+export function formatDurationCompactFromMin(
+  totalMinutes: number | null,
+): string | null {
+  if (
+    totalMinutes === null ||
+    !Number.isFinite(totalMinutes) ||
+    totalMinutes <= 0
+  ) {
+    return null;
+  }
+  const rounded = Math.round(totalMinutes);
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${Math.max(1, minutes)}m`;
+}
+
+export function formatDurationCompact(
+  durationSec: number | null,
+): string | null {
+  if (
+    durationSec === null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return null;
+  }
+  return formatDurationCompactFromMin(Math.max(1, Math.round(durationSec / 60)));
+}
+
+export function formatDurationPadded(durationSec: number | null): string | null {
+  if (
+    durationSec === null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return null;
+  }
+  const totalMinutes = Math.max(1, Math.round(durationSec / 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) {
+    return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  }
+  return `${minutes}m`;
+}
+
+export function formatDurationVerbosePadded(
+  durationSec: number | null,
+): string | null {
+  if (
+    durationSec === null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return null;
+  }
+  const totalMinutes = Math.max(1, Math.round(durationSec / 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) {
+    return `${hours} 小时 ${String(minutes).padStart(2, "0")} 分`;
+  }
+  if (hours > 0) {
+    return `${hours} 小时`;
+  }
+  return `${minutes} 分钟`;
+}
+
+export function splitDurationSec(durationSec: number | null): {
+  hours: string;
+  minutes: string;
+} {
+  if (
+    durationSec === null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return { hours: "", minutes: "" };
+  }
+  const totalMinutes = Math.max(1, Math.round(durationSec / 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return {
+    hours: hours > 0 ? String(hours) : "",
+    minutes: minutes > 0 || hours === 0 ? String(minutes) : "0",
+  };
+}
+
+export function parseDurationFields(
+  hoursInput: string,
+  minutesInput: string,
+): { ok: true; durationSec: number | null } | { ok: false; error: string } {
+  const hTrim = hoursInput.trim();
+  const mTrim = minutesInput.trim();
+  if (!hTrim && !mTrim) {
+    return { ok: true, durationSec: null };
+  }
+  if ((hTrim && !/^\d+$/.test(hTrim)) || (mTrim && !/^\d+$/.test(mTrim))) {
+    return { ok: false, error: "时长仅支持填写整数" };
+  }
+  const hours = hTrim ? Number(hTrim) : 0;
+  const minutes = mTrim ? Number(mTrim) : 0;
+  if (!Number.isSafeInteger(hours) || hours < 0 || hours > 48) {
+    return { ok: false, error: "小时需在 0–48 之间" };
+  }
+  if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > 59) {
+    return { ok: false, error: "分钟需在 0–59 之间" };
+  }
+  const totalMinutes = hours * 60 + minutes;
+  return {
+    ok: true,
+    durationSec: totalMinutes > 0 ? totalMinutes * 60 : 0,
+  };
+}
+
 function isValidCalendarDate(year: number, month: number, day: number): boolean {
   if (year < 2018 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
     return false;
@@ -191,14 +309,14 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function extractDateFromTitle(
+export function extractDateFromTitle(
   title: string,
   fallbackYear?: number,
   fallbackMonth?: number,
 ): string | null {
-  // 1. 完整年月日：2025年3月1日 / 2025.03.01 / 2025-03-01 / 2025/3/1
+  // 1. 完整年月日：2026年11月29日 / 2026.11.29 / 2026-11-29 / 2026/3/1
   const fullSep = title.match(
-    /(20\d{2})\s*[年./\-_]\s*(0?[1-9]|1[0-2])\s*[月./\-_]\s*(0?[1-9]|[12]\d|3[01])(?:\s*[日号])?/,
+    /(20\d{2})\s*[年./\-_]\s*(1[0-2]|0?[1-9])\s*[月./\-_]\s*(3[01]|[12]\d|0?[1-9])(?!\d)(?:\s*[日号])?/,
   );
   if (fullSep) {
     const y = Number(fullSep[1]);
@@ -209,9 +327,9 @@ function extractDateFromTitle(
     }
   }
 
-  // 2. 8 位紧凑日期：20250301
+  // 2. 8 位紧凑日期：20261129
   const fullCompact = title.match(
-    /(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/,
+    /(?<!\d)(20\d{2})(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?!\d)/,
   );
   if (fullCompact) {
     const y = Number(fullCompact[1]);
@@ -222,9 +340,9 @@ function extractDateFromTitle(
     }
   }
 
-  // 3. 两位年份分隔：25年3月1日 / 25.03.01 / 25-3-1
+  // 3. 两位年份分隔：26年11月29日 / 26.11.29 / 26-3-1
   const shortSep = title.match(
-    /(?<!\d)(2[0-9])\s*[年./\-]\s*(0?[1-9]|1[0-2])\s*[月./\-]\s*(0?[1-9]|[12]\d|3[01])(?:\s*[日号])?(?!\d)/,
+    /(?<!\d)(2[0-9])\s*[年./\-]\s*(1[0-2]|0?[1-9])\s*[月./\-]\s*(3[01]|[12]\d|0?[1-9])(?!\d)(?:\s*[日号])?/,
   );
   if (shortSep) {
     const y = 2000 + Number(shortSep[1]);
@@ -235,9 +353,9 @@ function extractDateFromTitle(
     }
   }
 
-  // 4. 6 位紧凑日期：250301
+  // 4. 6 位紧凑日期：261129
   const shortCompact = title.match(
-    /(?<!\d)(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/,
+    /(?<!\d)(2[0-9])(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?!\d)/,
   );
   if (shortCompact) {
     const y = 2000 + Number(shortCompact[1]);
@@ -248,9 +366,9 @@ function extractDateFromTitle(
     }
   }
 
-  // 5. 无年份月日：3月1日 / 03月01日（借助投稿年份补全，跨年自动回拨）
+  // 5. 无年份月日：11月29日 / 3月1日（借助投稿年份补全，跨年自动回拨）
   const monthDay = title.match(
-    /(?<!\d)(0?[1-9]|1[0-2])\s*月\s*(0?[1-9]|[12]\d|3[01])\s*[日号]?/,
+    /(?<!\d)(1[0-2]|0?[1-9])\s*月\s*(3[01]|[12]\d|0?[1-9])(?!\d)(?:\s*[日号])?/,
   );
   if (monthDay && fallbackYear) {
     const m = Number(monthDay[1]);
@@ -265,10 +383,10 @@ function extractDateFromTitle(
   return null;
 }
 
-function extractStartTimeFromTitle(title: string): string | null {
+export function extractStartTimeFromTitle(title: string): string | null {
   // 1. HH:MM 或 HH：MM（避开 MM:SS 常见切片时长语境，限制小时 0-23 且前面非数字）
   const colonMatch = title.match(
-    /(?:^|[^\d:])([01]?\d|2[0-3])\s*[:：]\s*([0-5]\d)(?:场|开播)?(?!\s*[:：]\d)/,
+    /(?:^|[^\d:])(2[0-3]|[01]?\d)\s*[:：]\s*([0-5]\d)(?:场|开播)?(?!\s*[:：]\d)/,
   );
   if (colonMatch) {
     const hour = Number(colonMatch[1]);
@@ -280,7 +398,7 @@ function extractStartTimeFromTitle(title: string): string | null {
 
   // 2. X点场 / X点半 / X点30分 / 晚上8点 / 下午3点
   const chineseMatch = title.match(
-    /(下午|傍晚|晚上|晚间|夜里|凌晨)?\s*([01]?\d|2[0-3])\s*[点时](?:(半)|([0-5]?\d)\s*分?)?\s*(?:场|开播)?/,
+    /(下午|傍晚|晚上|晚间|夜里|凌晨)?\s*(?<!\d)(2[0-3]|1\d|0?\d)\s*[点时](?:(半)|([0-5]?\d)\s*分?)?\s*(?:场|开播)?/,
   );
   if (chineseMatch) {
     const period = chineseMatch[1] ?? "";
@@ -306,6 +424,178 @@ function extractStartTimeFromTitle(title: string): string | null {
   }
 
   return null;
+}
+
+const REPLAY_PREFIX_RE =
+  /^(?:[【\[「（(]\s*(?:直播回放|直播录播|完整录播|全场录播|直播录像|录播|回放|录像)\s*[】\]」）)]|(?:直播回放|直播录播|完整录播|全场录播|录播|回放)\s*[:：|\-–—·/])\s*/;
+
+const DATE_SEGMENT_SRC =
+  "(?:(?:20\\d{2}\\s*[年./\\-_]\\s*(?:1[0-2]|0?[1-9])\\s*[月./\\-_]\\s*(?:3[01]|[12]\\d|0?[1-9])(?!\\d)(?:\\s*[日号])?)|(?:20\\d{2}(?:1[0-2]|0[1-9])(?:3[01]|[12]\\d|0[1-9])(?!\\d))|(?:2[0-9]\\s*[年./\\-]\\s*(?:1[0-2]|0?[1-9])\\s*[月./\\-]\\s*(?:3[01]|[12]\\d|0?[1-9])(?!\\d)(?:\\s*[日号])?)|(?:2[0-9](?:1[0-2]|0[1-9])(?:3[01]|[12]\\d|0[1-9])(?!\\d))|(?:(?:1[0-2]|0?[1-9])\\s*月\\s*(?:3[01]|[12]\\d|0?[1-9])(?!\\d)(?:\\s*[日号])?))";
+
+const TIME_SESSION_SRC =
+  "(?:(?:下午|傍晚|晚上|晚间|夜里|凌晨)?\\s*(?:(?:2[0-3]|1\\d|0?\\d)\\s*[:：]\\s*[0-5]\\d|(?:2[0-3]|1\\d|0?\\d)\\s*[点时](?:半|[0-5]?\\d\\s*分?)?)\\s*(?:场|开播)?)";
+
+const TRAILING_BRACKETED_DATE_RE = new RegExp(
+  `[\\s\\-–—·|｜/]*[（(\\[【]\\s*${DATE_SEGMENT_SRC}(?:[\\s\\-–—·]*${TIME_SESSION_SRC})?\\s*[）)\\]】]?\\s*$`,
+);
+
+const TRAILING_BARE_DATE_RE = new RegExp(
+  `(?:[\\s\\-–—·|｜/]+|(?<!\\d))${DATE_SEGMENT_SRC}(?:[\\s\\-–—·]*${TIME_SESSION_SRC})?\\s*$`,
+);
+
+const TRAILING_SESSION_ONLY_RE = new RegExp(
+  `[\\s\\-–—·|｜/]*[（(\\[【]?\\s*${TIME_SESSION_SRC}\\s*[）)\\]】]?\\s*$`,
+);
+
+const LEADING_DATE_RE = new RegExp(
+  `^${DATE_SEGMENT_SRC}(?:[\\s\\-–—·]*${TIME_SESSION_SRC})?[\\s\\-–—·|｜/:：]+`,
+);
+
+export function cleanReplayTitle(rawTitle: string): string {
+  const original = rawTitle.trim();
+  if (!original) return "";
+
+  let cleaned = original.replace(/\s+/g, " ");
+
+  // 1. 剥离【直播回放】【录播】等录播前缀（支持连续多层）
+  while (REPLAY_PREFIX_RE.test(cleaned)) {
+    const next = cleaned.replace(REPLAY_PREFIX_RE, "").trim();
+    if (!next || next === cleaned) break;
+    cleaned = next;
+  }
+
+  // 2. 剥离尾部（含成对括号或未闭合左括号）日期 + 几点场
+  for (let i = 0; i < 3; i += 1) {
+    const before = cleaned;
+    cleaned = cleaned.replace(TRAILING_BRACKETED_DATE_RE, "").trim();
+    cleaned = cleaned.replace(TRAILING_BARE_DATE_RE, "").trim();
+    if (cleaned === before) break;
+  }
+
+  // 3. 剥离尾部残留的独立“19点场 / 19:00场”标记
+  const afterTrailingSession = cleaned
+    .replace(TRAILING_SESSION_ONLY_RE, "")
+    .trim();
+  if (afterTrailingSession && /(?:[点时]|[:：]\d{2})\s*(?:场|开播)?\s*[）)\]]?$/.test(cleaned)) {
+    cleaned = afterTrailingSession;
+  }
+
+  // 4. 若开头是“2026.11.29 19点场 实际标题”，剥离前置日期
+  const afterLeadingDate = cleaned.replace(LEADING_DATE_RE, "").trim();
+  if (afterLeadingDate) {
+    cleaned = afterLeadingDate;
+  }
+
+  // 5. 清理首尾悬空符号及未闭合尾括号
+  cleaned = cleaned
+    .replace(/^[\s\-–—·|｜/：:]+/, "")
+    .replace(/[\s\-–—·|｜/：:（(\[【]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return cleaned || original;
+}
+
+function parseClockToMinutes(clock: string | null): number | null {
+  if (!clock) return null;
+  const match = clock.trim().match(/^(2[0-3]|[01]?\d):([0-5]\d)$/);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function toBeijingInstantMs(
+  streamDate: string,
+  startTime: string | null,
+): number | null {
+  const minutes = parseClockToMinutes(startTime);
+  const hh = minutes !== null ? pad2(Math.floor(minutes / 60)) : "12";
+  const mm = minutes !== null ? pad2(minutes % 60) : "00";
+  const parsed = Date.parse(`${streamDate}T${hh}:${mm}:00+08:00`);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function matchBestDanmakusLive(
+  lives: DanmakusLiveDto[],
+  inferred: {
+    streamDate: string | null;
+    startTime: string | null;
+    durationSec: number | null;
+  },
+): DanmakusLiveDto | null {
+  if (lives.length === 0) return null;
+
+  const inferredMinutes = parseClockToMinutes(inferred.startTime);
+  const inferredDurationSec =
+    inferred.durationSec !== null &&
+    Number.isFinite(inferred.durationSec) &&
+    inferred.durationSec > 0
+      ? inferred.durationSec
+      : null;
+
+  const sameDayCandidates = inferred.streamDate
+    ? lives.filter((live) => live.streamDate === inferred.streamDate)
+    : [];
+
+  const pool = sameDayCandidates.length > 0 ? sameDayCandidates : lives;
+  const inferredInstantMs =
+    inferred.streamDate && inferredMinutes !== null
+      ? toBeijingInstantMs(inferred.streamDate, inferred.startTime)
+      : null;
+
+  // 若无同日候选，仅接受与推断开播时间在 12 小时窗口内的跨日候选，防止误绑
+  const filteredPool =
+    sameDayCandidates.length > 0
+      ? pool
+      : inferredInstantMs !== null
+        ? pool.filter((live) => {
+            const liveInstant = toBeijingInstantMs(
+              live.streamDate,
+              live.startTime,
+            );
+            return (
+              liveInstant !== null &&
+              Math.abs(liveInstant - inferredInstantMs) <= 12 * 3600 * 1000
+            );
+          })
+        : [];
+
+  if (filteredPool.length === 0) return null;
+
+  let best: DanmakusLiveDto | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (const live of filteredPool) {
+    let score = 0;
+
+    if (inferredInstantMs !== null) {
+      const liveInstant = toBeijingInstantMs(live.streamDate, live.startTime);
+      if (liveInstant !== null) {
+        const diffMin = Math.abs(liveInstant - inferredInstantMs) / 60_000;
+        score += diffMin * 4;
+      }
+    } else if (inferredMinutes !== null) {
+      const liveMinutes = parseClockToMinutes(live.startTime);
+      if (liveMinutes !== null) {
+        score += Math.abs(liveMinutes - inferredMinutes) * 4;
+      }
+    }
+
+    if (inferredDurationSec !== null && live.durationSec > 0) {
+      const durationDiffMin =
+        Math.abs(live.durationSec - inferredDurationSec) / 60;
+      score += durationDiffMin;
+    }
+
+    if (
+      score < bestScore ||
+      (score === bestScore && best !== null && live.startMs > best.startMs)
+    ) {
+      best = live;
+      bestScore = score;
+    }
+  }
+
+  return best;
 }
 
 export interface InferredStreamMeta {

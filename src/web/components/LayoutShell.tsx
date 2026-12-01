@@ -41,23 +41,35 @@ function ThemeIcon({ theme }: { theme: ThemeId }) {
 export function LayoutShell() {
   const { theme, setTheme, themes } = useTheme();
   const { pathname } = useLocation();
+  const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
-      <header className="sticky top-0 z-30 h-14 border-b border-line bg-surface/92 backdrop-blur-md transition-colors duration-150">
-        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+      <header className="sticky top-0 z-30 h-12 border-b border-line bg-surface/92 backdrop-blur-md transition-colors duration-150">
+        <div
+          className={cn(
+            "h-full flex items-center justify-between gap-2 sm:gap-4",
+            isAdminRoute
+              ? "w-full px-3 sm:px-5"
+              : "max-w-6xl mx-auto px-3 sm:px-6",
+          )}
+        >
           <Link
             to="/"
-            className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink rounded-control py-1 ui-focus-ring"
+            className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink rounded-md py-1 ui-focus-ring"
           >
             <BookMarked
-              className="size-4 sm:size-[18px] shrink-0 text-accent"
+              className="size-4 shrink-0 text-ink"
               strokeWidth={1.75}
               aria-hidden="true"
             />
-            <span className="truncate text-[13px] sm:text-[15px] font-semibold tracking-tight ui-display-heading">
+            <span className="truncate text-[13px] sm:text-sm font-semibold tracking-tight ui-display-heading">
               {siteConfig.name}
             </span>
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block size-1.5 rounded-full bg-status-ok shrink-0"
+            />
           </Link>
 
           <nav
@@ -74,10 +86,10 @@ export function LayoutShell() {
                   to={item.to}
                   end={item.to === "/"}
                   className={cn(
-                    "px-2 sm:px-3 py-1.5 text-xs sm:text-sm rounded-control whitespace-nowrap transition-colors duration-150 ui-focus-ring",
+                    "px-2 sm:px-2.5 py-1 text-xs sm:text-[13px] rounded-md whitespace-nowrap transition-colors duration-150 ui-focus-ring",
                     isActive
-                      ? "bg-accent-soft text-accent font-medium"
-                      : "text-ink-secondary hover:text-ink hover:bg-surface-muted",
+                      ? "bg-accent-soft text-accent-soft-text font-medium"
+                      : "text-ink-secondary hover:text-ink hover:bg-surface-muted/70",
                   )}
                 >
                   {item.label}
@@ -86,7 +98,7 @@ export function LayoutShell() {
             })}
           </nav>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -109,7 +121,7 @@ export function LayoutShell() {
                   {themes.map((item) => (
                     <DropdownMenuRadioItem key={item.id} value={item.id}>
                       <span className="flex flex-col">
-                        <span className="text-sm leading-tight">
+                        <span className="text-[13px] leading-tight">
                           {item.label}
                         </span>
                         <span className="text-[11px] text-ink-muted leading-tight mt-0.5">
@@ -128,15 +140,15 @@ export function LayoutShell() {
               aria-label="进入管理后台"
               className={({ isActive }) =>
                 cn(
-                  "inline-flex items-center justify-center gap-1.5 h-8 min-w-8 px-2 sm:px-2.5 text-xs rounded-control border whitespace-nowrap transition-colors duration-150 ui-focus-ring",
+                  "inline-flex items-center justify-center gap-1.5 h-7 min-w-7 px-2 sm:px-2.5 text-xs rounded-md border whitespace-nowrap transition-colors duration-150 ui-focus-ring",
                   isActive
-                    ? "bg-accent-soft border-line-accent text-accent font-medium"
-                    : "border-transparent text-ink-muted hover:text-ink hover:bg-surface-muted",
+                    ? "bg-accent-soft border-line text-accent-soft-text font-medium"
+                    : "border-transparent text-ink-muted hover:text-ink hover:bg-surface-muted/70",
                 )
               }
             >
               <Shield
-                className="size-4 shrink-0"
+                className="size-3.5 shrink-0"
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
@@ -146,20 +158,30 @@ export function LayoutShell() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
-        <Outlet />
-      </main>
+      {isAdminRoute ? (
+        <main className="flex-1 w-full min-w-0 flex flex-col">
+          <Outlet />
+        </main>
+      ) : (
+        <>
+          <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+            <Outlet />
+          </main>
 
-      <footer className="mt-auto border-t border-line bg-surface/60">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-ink-muted">
-          <p className="leading-relaxed max-w-2xl">{siteConfig.disclaimer}</p>
-          <div className="flex items-center gap-3 shrink-0">
-            <span>北京时间记录</span>
-            <span aria-hidden="true">·</span>
-            <span>{siteConfig.license} 开源</span>
-          </div>
-        </div>
-      </footer>
+          <footer className="mt-auto border-t border-line bg-surface/60">
+            <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-ink-muted">
+              <p className="leading-relaxed max-w-2xl">
+                {siteConfig.disclaimer}
+              </p>
+              <div className="flex items-center gap-3 shrink-0">
+                <span>北京时间记录</span>
+                <span aria-hidden="true">·</span>
+                <span>{siteConfig.license} 开源</span>
+              </div>
+            </div>
+          </footer>
+        </>
+      )}
 
       <Toaster />
     </div>

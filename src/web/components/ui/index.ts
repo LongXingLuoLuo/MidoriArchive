@@ -77,3 +77,5 @@ export {
 } from "./popover";
 export { Skeleton, type SkeletonProps } from "./skeleton";
 export { Toaster, toast, type ToasterProps } from "./sonner";
+export { Calendar, type CalendarProps } from "./calendar";
+export { DatePicker, type DatePickerProps } from "./date-picker";

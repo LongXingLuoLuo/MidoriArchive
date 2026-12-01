@@ -344,15 +344,16 @@ export function SettingsManager() {
 
   if (loading) {
     return (
-      <div className="space-y-5">
+      <div className="max-w-3xl space-y-6">
+        <div className="border-b border-line pb-3 space-y-2">
+          <Skeleton className="h-6 w-28" />
+          <Skeleton className="h-3.5 w-64" />
+        </div>
         {Array.from({ length: 3 }).map((_, idx) => (
-          <div
-            key={idx}
-            className="rounded-card border border-line bg-surface p-5 space-y-3"
-          >
-            <Skeleton className="h-5 w-44" />
-            <Skeleton className="h-4 w-72" />
-            <Skeleton className="h-16 w-full" />
+          <div key={idx} className="space-y-3 border-b border-line pb-6">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3.5 w-72" />
+            <Skeleton className="h-14 w-full" />
           </div>
         ))}
       </div>
@@ -361,15 +362,19 @@ export function SettingsManager() {
 
   if (loadError) {
     return (
-      <div className="rounded-card border border-line bg-surface p-8 text-center space-y-3">
+      <div className="max-w-3xl py-12 text-center space-y-3 border-t border-line">
         <AlertCircle
-          className="mx-auto size-6 text-status-danger"
+          className="mx-auto size-5 text-status-danger"
           strokeWidth={1.75}
           aria-hidden="true"
         />
-        <p className="text-sm text-ink-secondary">{loadError}</p>
+        <p className="text-[13px] text-ink-secondary">{loadError}</p>
         <Button variant="outline" size="sm" onClick={() => void loadAll()}>
-          <RefreshCw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          <RefreshCw
+            className="size-3.5"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           重试
         </Button>
       </div>
@@ -398,399 +403,103 @@ export function SettingsManager() {
   };
 
   return (
-    <div className="space-y-5 min-w-0">
-      {/* 1. stream_quick_tags */}
-      <section className="rounded-card border border-line bg-surface p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-ink">
-                直播快捷筛选标签
-              </h2>
-              <Badge variant={quickTagsMeta?.customized ? "accent" : "default"}>
-                {quickTagsMeta?.customized ? "已自定义" : "系统默认"}
-              </Badge>
-            </div>
-            <p className="text-xs text-ink-muted">
-              用于审核收件箱打标与前台直播记录的非作品常驻场次筛选。
-            </p>
-          </div>
-          {quickTagsMeta?.updatedAt ? (
-            <span className="text-xs font-mono tabular-nums text-ink-muted">
-              更新于 {formatBeijingDateTime(quickTagsMeta.updatedAt)}
-            </span>
-          ) : null}
-        </div>
+    <div className="max-w-3xl space-y-0 min-w-0">
+      {/* 页面页头 */}
+      <header className="border-b border-line pb-4 space-y-1">
+        <h1 className="text-lg font-semibold tracking-tight text-ink">设置</h1>
+        <p className="text-xs text-ink-muted">
+          管理直播快捷标签、切片动态过滤规则与外部作品库数据源策略。
+        </p>
+      </header>
 
-        <div className="flex flex-wrap gap-1.5">
-          {quickTagsDraft.length === 0 ? (
-            <span className="text-xs text-ink-muted">当前无快捷标签</span>
-          ) : (
-            quickTagsDraft.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 rounded-pill border border-line-accent bg-accent-soft pl-2.5 pr-1.5 py-0.5 text-xs font-medium text-accent"
-              >
-                <span>{tag}</span>
-                <button
-                  type="button"
-                  disabled={savingTags}
-                  aria-label={`移除标签 ${tag}`}
-                  onClick={() =>
-                    setQuickTagsDraft((prev) =>
-                      prev.filter((item) => item !== tag),
-                    )
-                  }
-                  className="inline-flex size-4 items-center justify-center rounded-pill hover:bg-surface/60 cursor-pointer"
-                >
-                  <X className="size-3" strokeWidth={2} aria-hidden="true" />
-                </button>
-              </span>
-            ))
-          )}
-        </div>
-
-        <form onSubmit={handleAddQuickTag} className="space-y-1" noValidate>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Input
-              aria-label="新快捷标签名称"
-              aria-invalid={Boolean(newTagError)}
-              value={newTagInput}
-              onChange={(e) => {
-                setNewTagInput(e.target.value);
-                if (newTagError) setNewTagError(null);
-              }}
-              placeholder="输入新标签后回车即时添加（如：生日回 / 联动）"
-              className="sm:max-w-xs"
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              disabled={savingTags || !newTagInput.trim()}
-              className="shrink-0 self-start sm:self-auto"
-            >
-              <Plus className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-              添加
-            </Button>
-          </div>
-          {newTagError ? (
-            <p className="text-xs text-status-danger">{newTagError}</p>
-          ) : null}
-        </form>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={savingTags}
-            onClick={() => setResetTarget("tags")}
-          >
-            <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            恢复默认
-          </Button>
-          <Button
-            size="sm"
-            disabled={savingTags}
-            onClick={() => void handleSaveQuickTags()}
-          >
-            {savingTags ? (
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            ) : null}
-            保存标签配置
-          </Button>
-        </div>
-      </section>
-
-      {/* 2. clip_filter_config */}
-      <section className="rounded-card border border-line bg-surface p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-ink">
-                切片自动收录过滤参数
-              </h2>
-              <Badge variant={clipMeta?.customized ? "accent" : "default"}>
-                {clipMeta?.customized ? "已自定义" : "系统默认（不限门槛）"}
-              </Badge>
-            </div>
-            <p className="text-xs text-ink-muted">
-              所有参数均为动态可选，留空表示不做硬性限制，不写死播放量门槛。
-            </p>
-          </div>
-          {clipMeta?.updatedAt ? (
-            <span className="text-xs font-mono tabular-nums text-ink-muted">
-              更新于 {formatBeijingDateTime(clipMeta.updatedAt)}
-            </span>
-          ) : null}
-        </div>
-
-        <form onSubmit={handleSaveClipFilter} className="space-y-4" noValidate>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <div className="divide-y divide-line">
+        {/* 1. 直播快捷标签 */}
+        <section className="py-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
-              <label
-                htmlFor="clip-min-dur"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                最小时长（秒，留空不限）
-              </label>
-              <Input
-                id="clip-min-dur"
-                type="number"
-                min={0}
-                step={1}
-                placeholder="不限"
-                aria-invalid={Boolean(clipErrors.minDurationSec)}
-                value={clipForm.minDurationSec}
-                onChange={(e) => {
-                  setClipForm((prev) => ({
-                    ...prev,
-                    minDurationSec: e.target.value,
-                  }));
-                  if (clipErrors.minDurationSec) {
-                    setClipErrors((prev) => ({
-                      ...prev,
-                      minDurationSec: undefined,
-                    }));
-                  }
-                }}
-                className="font-mono tabular-nums"
-              />
-              {clipErrors.minDurationSec ? (
-                <p className="text-xs text-status-danger">
-                  {clipErrors.minDurationSec}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="clip-max-dur"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                最大时长（秒，留空不限）
-              </label>
-              <Input
-                id="clip-max-dur"
-                type="number"
-                min={0}
-                step={1}
-                placeholder="不限"
-                aria-invalid={Boolean(clipErrors.maxDurationSec)}
-                value={clipForm.maxDurationSec}
-                onChange={(e) => {
-                  setClipForm((prev) => ({
-                    ...prev,
-                    maxDurationSec: e.target.value,
-                  }));
-                  if (clipErrors.maxDurationSec) {
-                    setClipErrors((prev) => ({
-                      ...prev,
-                      maxDurationSec: undefined,
-                    }));
-                  }
-                }}
-                className="font-mono tabular-nums"
-              />
-              {clipErrors.maxDurationSec ? (
-                <p className="text-xs text-status-danger">
-                  {clipErrors.maxDurationSec}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="clip-min-views"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                最低播放量参考（留空不设门槛）
-              </label>
-              <Input
-                id="clip-min-views"
-                type="number"
-                min={0}
-                step={1}
-                placeholder="不限"
-                aria-invalid={Boolean(clipErrors.minViews)}
-                value={clipForm.minViews}
-                onChange={(e) => {
-                  setClipForm((prev) => ({ ...prev, minViews: e.target.value }));
-                  if (clipErrors.minViews) {
-                    setClipErrors((prev) => ({ ...prev, minViews: undefined }));
-                  }
-                }}
-                className="font-mono tabular-nums"
-              />
-              {clipErrors.minViews ? (
-                <p className="text-xs text-status-danger">
-                  {clipErrors.minViews}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="clip-max-work"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                单作品保留上限（条，留空不限）
-              </label>
-              <Input
-                id="clip-max-work"
-                type="number"
-                min={0}
-                step={1}
-                placeholder="不限"
-                aria-invalid={Boolean(clipErrors.maxPerWork)}
-                value={clipForm.maxPerWork}
-                onChange={(e) => {
-                  setClipForm((prev) => ({
-                    ...prev,
-                    maxPerWork: e.target.value,
-                  }));
-                  if (clipErrors.maxPerWork) {
-                    setClipErrors((prev) => ({
-                      ...prev,
-                      maxPerWork: undefined,
-                    }));
-                  }
-                }}
-                className="font-mono tabular-nums"
-              />
-              {clipErrors.maxPerWork ? (
-                <p className="text-xs text-status-danger">
-                  {clipErrors.maxPerWork}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="clip-max-stream"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                单场次保留上限（条，留空不限）
-              </label>
-              <Input
-                id="clip-max-stream"
-                type="number"
-                min={0}
-                step={1}
-                placeholder="不限"
-                aria-invalid={Boolean(clipErrors.maxPerStream)}
-                value={clipForm.maxPerStream}
-                onChange={(e) => {
-                  setClipForm((prev) => ({
-                    ...prev,
-                    maxPerStream: e.target.value,
-                  }));
-                  if (clipErrors.maxPerStream) {
-                    setClipErrors((prev) => ({
-                      ...prev,
-                      maxPerStream: undefined,
-                    }));
-                  }
-                }}
-                className="font-mono tabular-nums"
-              />
-              {clipErrors.maxPerStream ? (
-                <p className="text-xs text-status-danger">
-                  {clipErrors.maxPerStream}
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="border-t border-line pt-3.5 space-y-2.5">
-            <p className="text-xs font-medium text-ink-secondary">
-              排除噪音关键词
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {clipForm.excludeKeywords.length === 0 ? (
-                <span className="text-xs text-ink-muted">暂未配置排除词</span>
-              ) : (
-                clipForm.excludeKeywords.map((kw) => (
-                  <span
-                    key={kw}
-                    className="inline-flex items-center gap-1 rounded-pill border border-line bg-surface-muted pl-2.5 pr-1.5 py-0.5 text-xs text-ink-secondary"
-                  >
-                    <span>{kw}</span>
-                    <button
-                      type="button"
-                      disabled={savingClip}
-                      onClick={() =>
-                        setClipForm((prev) => ({
-                          ...prev,
-                          excludeKeywords: prev.excludeKeywords.filter(
-                            (x) => x !== kw,
-                          ),
-                        }))
-                      }
-                      aria-label={`移除排除词 ${kw}`}
-                      className="inline-flex size-4 items-center justify-center rounded-pill hover:bg-surface cursor-pointer"
-                    >
-                      <X className="size-3" strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  </span>
-                ))
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <Input
-                  aria-label="新增排除关键词"
-                  aria-invalid={Boolean(clipErrors.newKeyword)}
-                  value={newKeywordInput}
-                  onChange={(e) => {
-                    setNewKeywordInput(e.target.value);
-                    if (clipErrors.newKeyword) {
-                      setClipErrors((prev) => ({
-                        ...prev,
-                        newKeyword: undefined,
-                      }));
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddKeyword();
-                    }
-                  }}
-                  placeholder="输入要过滤的噪音词后回车添加..."
-                  className="sm:max-w-xs"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={savingClip || !newKeywordInput.trim()}
-                  onClick={handleAddKeyword}
-                  className="shrink-0 self-start sm:self-auto"
-                >
-                  <Plus
-                    className="size-3.5"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  添加排除词
-                </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-ink">
+                  直播快捷标签
+                </h2>
+                <Badge variant={quickTagsMeta?.customized ? "accent" : "default"}>
+                  {quickTagsMeta?.customized ? "已自定义" : "系统默认"}
+                </Badge>
               </div>
-              {clipErrors.newKeyword ? (
-                <p className="text-xs text-status-danger">
-                  {clipErrors.newKeyword}
-                </p>
-              ) : null}
+              <p className="text-xs text-ink-muted">
+                用于审核收件箱打标与前台直播记录的非作品常驻场次筛选。
+              </p>
             </div>
+            {quickTagsMeta?.updatedAt ? (
+              <span className="text-[11px] font-mono tabular-nums text-ink-muted">
+                更新于 {formatBeijingDateTime(quickTagsMeta.updatedAt)}
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line">
+          <div className="flex flex-wrap gap-1.5">
+            {quickTagsDraft.length === 0 ? (
+              <span className="text-xs text-ink-muted">当前无快捷标签</span>
+            ) : (
+              quickTagsDraft.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 rounded-md bg-surface-muted pl-2 pr-1 py-0.5 text-xs font-medium text-ink"
+                >
+                  <span>{tag}</span>
+                  <button
+                    type="button"
+                    disabled={savingTags}
+                    aria-label={`移除标签 ${tag}`}
+                    onClick={() =>
+                      setQuickTagsDraft((prev) =>
+                        prev.filter((item) => item !== tag),
+                      )
+                    }
+                    className="inline-flex size-4 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer transition-colors"
+                  >
+                    <X className="size-3" strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </span>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleAddQuickTag} className="space-y-1" noValidate>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                aria-label="新快捷标签名称"
+                aria-invalid={Boolean(newTagError)}
+                value={newTagInput}
+                onChange={(e) => {
+                  setNewTagInput(e.target.value);
+                  if (newTagError) setNewTagError(null);
+                }}
+                placeholder="输入新标签后回车添加（如：生日回 / 联动）"
+                className="sm:max-w-xs border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface"
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={savingTags || !newTagInput.trim()}
+                className="shrink-0 self-start sm:self-auto"
+              >
+                <Plus className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                添加
+              </Button>
+            </div>
+            {newTagError ? (
+              <p className="text-xs text-status-danger">{newTagError}</p>
+            ) : null}
+          </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <Button
               variant="ghost"
               size="sm"
-              disabled={savingClip}
-              onClick={() => setResetTarget("clip")}
+              disabled={savingTags}
+              onClick={() => setResetTarget("tags")}
+              className="text-ink-muted hover:text-ink"
             >
               <RotateCcw
                 className="size-3.5"
@@ -799,52 +508,384 @@ export function SettingsManager() {
               />
               恢复默认
             </Button>
-            <Button type="submit" size="sm" disabled={savingClip}>
-              {savingClip ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            <Button
+              size="sm"
+              disabled={savingTags}
+              onClick={() => void handleSaveQuickTags()}
+            >
+              {savingTags ? (
+                <Loader2
+                  className="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
               ) : null}
-              保存过滤配置
+              保存标签配置
             </Button>
           </div>
-        </form>
-      </section>
+        </section>
 
-      {/* 3. work_lookup_config */}
-      {lookupMeta ? (
-        <section className="rounded-card border border-line bg-surface p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-3">
+        {/* 2. 切片动态过滤规则 */}
+        <section className="py-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-ink">
-                  外部作品库检索配置
+                  切片动态过滤规则
                 </h2>
-                <Badge variant={lookupMeta.customized ? "accent" : "default"}>
-                  {lookupMeta.customized ? "已自定义" : "系统默认"}
+                <Badge variant={clipMeta?.customized ? "accent" : "default"}>
+                  {clipMeta?.customized ? "已自定义" : "系统默认（不限门槛）"}
                 </Badge>
               </div>
               <p className="text-xs text-ink-muted">
-                控制外部多源检索的数据源开关、分类优先顺序与 TMDB 集数补全。
+                所有参数均为动态可选，留空表示不做硬性限制，不写死播放量门槛。
               </p>
             </div>
-            {lookupMeta.updatedAt ? (
-              <span className="text-xs font-mono tabular-nums text-ink-muted">
-                更新于 {formatBeijingDateTime(lookupMeta.updatedAt)}
+            {clipMeta?.updatedAt ? (
+              <span className="text-[11px] font-mono tabular-nums text-ink-muted">
+                更新于 {formatBeijingDateTime(clipMeta.updatedAt)}
               </span>
             ) : null}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {ARTWORK_PROVIDERS.map((provider) => {
-              const cfg = lookupMeta.config.providers[provider];
-              return (
-                <div
-                  key={provider}
-                  className="rounded-control bg-surface-muted p-3 space-y-2 min-w-0"
+          <form onSubmit={handleSaveClipFilter} className="space-y-4" noValidate>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="clip-min-dur"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-ink">
-                      {WORK_ARTWORK_PROVIDER_LABEL[provider]}
+                  最小时长（秒，留空不限）
+                </label>
+                <Input
+                  id="clip-min-dur"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="不限"
+                  aria-invalid={Boolean(clipErrors.minDurationSec)}
+                  value={clipForm.minDurationSec}
+                  onChange={(e) => {
+                    setClipForm((prev) => ({
+                      ...prev,
+                      minDurationSec: e.target.value,
+                    }));
+                    if (clipErrors.minDurationSec) {
+                      setClipErrors((prev) => ({
+                        ...prev,
+                        minDurationSec: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
+                />
+                {clipErrors.minDurationSec ? (
+                  <p className="text-xs text-status-danger">
+                    {clipErrors.minDurationSec}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="clip-max-dur"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  最大时长（秒，留空不限）
+                </label>
+                <Input
+                  id="clip-max-dur"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="不限"
+                  aria-invalid={Boolean(clipErrors.maxDurationSec)}
+                  value={clipForm.maxDurationSec}
+                  onChange={(e) => {
+                    setClipForm((prev) => ({
+                      ...prev,
+                      maxDurationSec: e.target.value,
+                    }));
+                    if (clipErrors.maxDurationSec) {
+                      setClipErrors((prev) => ({
+                        ...prev,
+                        maxDurationSec: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
+                />
+                {clipErrors.maxDurationSec ? (
+                  <p className="text-xs text-status-danger">
+                    {clipErrors.maxDurationSec}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="clip-min-views"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  最低播放量参考（留空不设门槛）
+                </label>
+                <Input
+                  id="clip-min-views"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="不限"
+                  aria-invalid={Boolean(clipErrors.minViews)}
+                  value={clipForm.minViews}
+                  onChange={(e) => {
+                    setClipForm((prev) => ({
+                      ...prev,
+                      minViews: e.target.value,
+                    }));
+                    if (clipErrors.minViews) {
+                      setClipErrors((prev) => ({
+                        ...prev,
+                        minViews: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
+                />
+                {clipErrors.minViews ? (
+                  <p className="text-xs text-status-danger">
+                    {clipErrors.minViews}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="clip-max-work"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  单作品保留上限（条，留空不限）
+                </label>
+                <Input
+                  id="clip-max-work"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="不限"
+                  aria-invalid={Boolean(clipErrors.maxPerWork)}
+                  value={clipForm.maxPerWork}
+                  onChange={(e) => {
+                    setClipForm((prev) => ({
+                      ...prev,
+                      maxPerWork: e.target.value,
+                    }));
+                    if (clipErrors.maxPerWork) {
+                      setClipErrors((prev) => ({
+                        ...prev,
+                        maxPerWork: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
+                />
+                {clipErrors.maxPerWork ? (
+                  <p className="text-xs text-status-danger">
+                    {clipErrors.maxPerWork}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="clip-max-stream"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  单场次保留上限（条，留空不限）
+                </label>
+                <Input
+                  id="clip-max-stream"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="不限"
+                  aria-invalid={Boolean(clipErrors.maxPerStream)}
+                  value={clipForm.maxPerStream}
+                  onChange={(e) => {
+                    setClipForm((prev) => ({
+                      ...prev,
+                      maxPerStream: e.target.value,
+                    }));
+                    if (clipErrors.maxPerStream) {
+                      setClipErrors((prev) => ({
+                        ...prev,
+                        maxPerStream: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
+                />
+                {clipErrors.maxPerStream ? (
+                  <p className="text-xs text-status-danger">
+                    {clipErrors.maxPerStream}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <p className="text-xs font-medium text-ink-secondary">
+                排除噪音关键词
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {clipForm.excludeKeywords.length === 0 ? (
+                  <span className="text-xs text-ink-muted">暂未配置排除词</span>
+                ) : (
+                  clipForm.excludeKeywords.map((kw) => (
+                    <span
+                      key={kw}
+                      className="inline-flex items-center gap-1 rounded-md bg-surface-muted pl-2 pr-1 py-0.5 text-xs text-ink-secondary"
+                    >
+                      <span>{kw}</span>
+                      <button
+                        type="button"
+                        disabled={savingClip}
+                        onClick={() =>
+                          setClipForm((prev) => ({
+                            ...prev,
+                            excludeKeywords: prev.excludeKeywords.filter(
+                              (x) => x !== kw,
+                            ),
+                          }))
+                        }
+                        aria-label={`移除排除词 ${kw}`}
+                        className="inline-flex size-4 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer transition-colors"
+                      >
+                        <X className="size-3" strokeWidth={2} aria-hidden="true" />
+                      </button>
                     </span>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Input
+                    aria-label="新增排除关键词"
+                    aria-invalid={Boolean(clipErrors.newKeyword)}
+                    value={newKeywordInput}
+                    onChange={(e) => {
+                      setNewKeywordInput(e.target.value);
+                      if (clipErrors.newKeyword) {
+                        setClipErrors((prev) => ({
+                          ...prev,
+                          newKeyword: undefined,
+                        }));
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddKeyword();
+                      }
+                    }}
+                    placeholder="输入要过滤的噪音词后回车添加..."
+                    className="sm:max-w-xs border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={savingClip || !newKeywordInput.trim()}
+                    onClick={handleAddKeyword}
+                    className="shrink-0 self-start sm:self-auto"
+                  >
+                    <Plus
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    添加排除词
+                  </Button>
+                </div>
+                {clipErrors.newKeyword ? (
+                  <p className="text-xs text-status-danger">
+                    {clipErrors.newKeyword}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={savingClip}
+                onClick={() => setResetTarget("clip")}
+                className="text-ink-muted hover:text-ink"
+              >
+                <RotateCcw
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                恢复默认
+              </Button>
+              <Button type="submit" size="sm" disabled={savingClip}>
+                {savingClip ? (
+                  <Loader2
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                保存过滤配置
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        {/* 3. 外部作品库检索配置 */}
+        {lookupMeta ? (
+          <section className="py-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-semibold text-ink">
+                    外部作品库检索配置
+                  </h2>
+                  <Badge variant={lookupMeta.customized ? "accent" : "default"}>
+                    {lookupMeta.customized ? "已自定义" : "系统默认"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-ink-muted">
+                  控制外部多源检索的数据源开关、分类优先顺序与 TMDB 集数补全。
+                </p>
+              </div>
+              {lookupMeta.updatedAt ? (
+                <span className="text-[11px] font-mono tabular-nums text-ink-muted">
+                  更新于 {formatBeijingDateTime(lookupMeta.updatedAt)}
+                </span>
+              ) : null}
+            </div>
+
+            {/* 数据源开关行 */}
+            <div className="divide-y divide-line border-y border-line">
+              {ARTWORK_PROVIDERS.map((provider) => {
+                const cfg = lookupMeta.config.providers[provider];
+                return (
+                  <div
+                    key={provider}
+                    className="py-2.5 flex items-center justify-between gap-4 min-w-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-ink">
+                        {WORK_ARTWORK_PROVIDER_LABEL[provider]}
+                      </p>
+                      <p
+                        className="text-xs font-mono tabular-nums text-ink-muted truncate"
+                        title={cfg.apiBaseUrl ?? "官方默认接口"}
+                      >
+                        单源上限 {cfg.maxResults} 条 ·{" "}
+                        {cfg.apiBaseUrl ?? "官方默认接口"}
+                      </p>
+                    </div>
                     <Switch
                       checked={cfg.enabled}
                       disabled={savingLookup}
@@ -852,40 +893,41 @@ export function SettingsManager() {
                       onCheckedChange={() => void handleToggleProvider(provider)}
                     />
                   </div>
-                  <div className="text-xs text-ink-muted space-y-0.5 font-mono tabular-nums">
-                    <p>上限：{cfg.maxResults} 条</p>
-                    <p className="truncate" title={cfg.apiBaseUrl ?? "官方默认"}>
-                      {cfg.apiBaseUrl ?? "官方默认接口"}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
 
-          <div className="border-t border-line pt-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs font-medium text-ink-secondary">
-                分类检索源优先级
-              </span>
-              <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer select-none">
+              <div className="py-2.5 flex items-center justify-between gap-4 min-w-0">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-ink">
+                    TMDB 剧集总集数自动补全
+                  </p>
+                  <p className="text-xs text-ink-muted">
+                    检索剧集候选时自动拉取详情接口以补充总集数元数据。
+                  </p>
+                </div>
                 <Switch
                   checked={lookupMeta.config.enrichTmdbTvEpisodes}
                   disabled={savingLookup}
+                  aria-label="切换 TMDB 剧集自动补全总集数"
                   onCheckedChange={() => void handleToggleTmdbEnrich()}
                 />
-                <span>TMDB 剧集自动补全总集数</span>
-              </label>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-              {(["all", ...WORK_CATEGORIES] as Array<WorkCategory | "all">).map(
-                (cat) => (
+            {/* 5 类来源优先级概要 */}
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-ink-secondary">
+                分类检索源优先级
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1.5 text-xs">
+                {(
+                  ["all", ...WORK_CATEGORIES] as Array<WorkCategory | "all">
+                ).map((cat) => (
                   <div
                     key={cat}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-control bg-surface-muted min-w-0"
+                    className="flex items-center justify-between gap-2 py-1.5 border-b border-line/60 min-w-0"
                   >
-                    <span className="text-ink-secondary shrink-0">
+                    <span className="text-ink-muted shrink-0">
                       {cat === "all" ? "全部分类" : getWorkCategoryLabel(cat)}
                     </span>
                     <span className="font-mono text-ink truncate">
@@ -894,33 +936,34 @@ export function SettingsManager() {
                         .join(" / ")}
                     </span>
                   </div>
-                ),
-              )}
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line">
-            <span className="text-xs text-ink-muted tabular-nums">
-              排序权重：含集数 {lookupMeta.config.ranking.hasEpisodesWeight} ·
-              双图 {lookupMeta.config.ranking.hasDualArtworkWeight} · 降权噪音
-              {lookupMeta.config.ranking.demoteUnmatchedNoise ? "开启" : "关闭"}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={savingLookup}
-              onClick={() => setResetTarget("lookup")}
-            >
-              <RotateCcw
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              恢复默认
-            </Button>
-          </div>
-        </section>
-      ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-xs font-mono tabular-nums text-ink-muted">
+                排序权重：含集数 {lookupMeta.config.ranking.hasEpisodesWeight} ·
+                双图 {lookupMeta.config.ranking.hasDualArtworkWeight} · 降权噪音
+                {lookupMeta.config.ranking.demoteUnmatchedNoise ? "开启" : "关闭"}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={savingLookup}
+                onClick={() => setResetTarget("lookup")}
+                className="text-ink-muted hover:text-ink"
+              >
+                <RotateCcw
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                恢复默认
+              </Button>
+            </div>
+          </section>
+        ) : null}
+      </div>
 
       {/* 恢复默认确认 AlertDialog */}
       <AlertDialog
@@ -949,7 +992,10 @@ export function SettingsManager() {
               }}
             >
               {resetting ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                <Loader2
+                  className="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
               ) : null}
               确认恢复默认
             </AlertDialogAction>

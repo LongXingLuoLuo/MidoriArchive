@@ -13,8 +13,12 @@ export interface CoverMediaProps {
   title?: string;
   /** 双图缺失时的简短回退标签（如分类名），可选 */
   fallbackLabel?: string;
-  /** 可选单一极克制角标（如切片时长，遵循设计契约最多 0–1 个） */
+  /** 可选右下角状态/进度或切片时长角标 */
   badge?: ReactNode;
+  /** 可选右上角异常告警角标 */
+  topRightBadge?: ReactNode;
+  /** 可选封面底沿 2px 极细进度条百分比（0 < p <= 100 时显示） */
+  progressPercent?: number | null;
   /** 是否开启圆角与 1px 边框（默认 true） */
   framed?: boolean;
   /** 首屏高优先级加载（默认 false，使用 lazy） */
@@ -32,6 +36,8 @@ export function CoverMedia({
   title,
   fallbackLabel,
   badge,
+  topRightBadge,
+  progressPercent,
   framed = true,
   priority = false,
   className,
@@ -69,6 +75,12 @@ export function CoverMedia({
     isUsingPosterFallback || (measuredRatio !== null && measuredRatio < 1.15);
 
   const resolvedAlt = alt ?? (title ? `${title}封面` : "视频封面");
+  const clampedProgress =
+    typeof progressPercent === "number" &&
+    Number.isFinite(progressPercent) &&
+    progressPercent > 0
+      ? Math.min(100, Math.max(0, progressPercent))
+      : null;
 
   const handleLoad = (event: SyntheticEvent<HTMLImageElement>) => {
     const img = event.currentTarget;
@@ -152,9 +164,33 @@ export function CoverMedia({
         </div>
       )}
 
+      {topRightBadge ? (
+        <div className="pointer-events-none absolute top-2 right-2 z-20">
+          {topRightBadge}
+        </div>
+      ) : null}
+
       {badge ? (
-        <div className="pointer-events-none absolute right-2 bottom-2 z-20">
+        <div
+          className={cn(
+            "pointer-events-none absolute right-2 z-20",
+            clampedProgress !== null ? "bottom-2.5" : "bottom-2",
+          )}
+        >
           {badge}
+        </div>
+      ) : null}
+
+      {clampedProgress !== null ? (
+        <div
+          aria-hidden="true"
+          data-slot="cover-progress"
+          className="ui-cover-progress-track pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5"
+        >
+          <div
+            className="ui-cover-progress-fill h-full"
+            style={{ width: `${clampedProgress}%` }}
+          />
         </div>
       ) : null}
     </div>

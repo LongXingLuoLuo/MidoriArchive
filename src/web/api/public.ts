@@ -251,7 +251,7 @@ export function formatWorkProgressSummary(work: {
     return "已看完";
   }
   if (work.status === "paused") {
-    return "暂停中";
+    return "断章中";
   }
   return "正在看";
 }

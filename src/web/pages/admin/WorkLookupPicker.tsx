@@ -173,6 +173,7 @@ export function WorkLookupPicker({
   const [hasSearched, setHasSearched] = useState(false);
 
   const searchAbortRef = useRef<AbortController | null>(null);
+  const autoSearchedQueryRef = useRef<string | null>(null);
 
   // 多选购物篮状态（跨多次搜索与本地筛选保留已选条目）
   const [selectedMap, setSelectedMap] = useState<
@@ -190,8 +191,48 @@ export function WorkLookupPicker({
     useState<ManualFormState>(EMPTY_MANUAL_FORM);
   const [manualErrors, setManualErrors] = useState<ManualFormErrors>({});
 
+  const executeLookup = async (
+    rawQuery: string,
+    requestedCategory: WorkCategory | "all",
+  ) => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) {
+      setQueryError("请输入作品名称或关键词");
+      return;
+    }
+    setQueryError(null);
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
+    setSearching(true);
+    try {
+      const res = await lookupExternalWorks(
+        { q: trimmed, category: requestedCategory },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setResults(res.items);
+      setWarnings(res.warnings);
+      setTmdbConfigured(res.tmdbConfigured);
+      setLastFetchedCategory(requestedCategory);
+      setProviderFilter("all");
+      setHasSearched(true);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      toast.error(extractErrorMessage(err));
+    } finally {
+      if (!controller.signal.aborted) setSearching(false);
+    }
+  };
+
   useEffect(() => {
-    if (initialQuery) setQuery(initialQuery);
+    const trimmed = initialQuery.trim();
+    if (!trimmed) return;
+    setQuery(trimmed);
+    if (autoSearchedQueryRef.current === trimmed) return;
+    autoSearchedQueryRef.current = trimmed;
+    void executeLookup(trimmed, "all");
   }, [initialQuery]);
 
   useEffect(() => {
@@ -271,35 +312,7 @@ export function WorkLookupPicker({
 
   const handleSearch = async (e?: FormEvent) => {
     e?.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setQueryError("请输入作品名称或关键词");
-      return;
-    }
-    setQueryError(null);
-    searchAbortRef.current?.abort();
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
-
-    setSearching(true);
-    try {
-      const requestedCategory = categoryFilter;
-      const res = await lookupExternalWorks(
-        { q: trimmed, category: requestedCategory },
-        controller.signal,
-      );
-      setResults(res.items);
-      setWarnings(res.warnings);
-      setTmdbConfigured(res.tmdbConfigured);
-      setLastFetchedCategory(requestedCategory);
-      setProviderFilter("all");
-      setHasSearched(true);
-    } catch (err) {
-      if (isAbortError(err)) return;
-      toast.error(extractErrorMessage(err));
-    } finally {
-      if (!controller.signal.aborted) setSearching(false);
-    }
+    await executeLookup(query, categoryFilter);
   };
 
   const toggleCandidate = (item: WorkLookupCandidate) => {
@@ -847,16 +860,16 @@ export function WorkLookupPicker({
 
       {/* 三维本地瞬时筛选条（有搜索结果时展示，零网络请求，跨筛选保留已勾选） */}
       {!searching && results.length > 0 ? (
-        <div className="rounded-control border border-line bg-surface-muted p-3 space-y-2.5">
+        <div className="rounded-md border border-line bg-surface-muted/50 p-3 space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-ink-muted shrink-0">分类：</span>
             <button
               type="button"
               onClick={() => setCategoryFilter("all")}
               className={cn(
-                "inline-flex items-center gap-1 rounded-pill border px-2.5 py-0.5 text-xs font-medium cursor-pointer transition-colors",
+                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
                 categoryFilter === "all"
-                  ? "border-line-accent bg-accent-soft text-accent"
+                  ? "border-accent bg-accent text-accent-ink"
                   : "border-line bg-surface text-ink-secondary hover:text-ink",
               )}
             >
@@ -871,9 +884,9 @@ export function WorkLookupPicker({
                 type="button"
                 onClick={() => setCategoryFilter(category)}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-pill border px-2.5 py-0.5 text-xs font-medium cursor-pointer transition-colors",
+                  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
                   categoryFilter === category
-                    ? "border-line-accent bg-accent-soft text-accent"
+                    ? "border-accent bg-accent text-accent-ink"
                     : "border-line bg-surface text-ink-secondary hover:text-ink",
                 )}
               >
@@ -892,9 +905,9 @@ export function WorkLookupPicker({
                 type="button"
                 onClick={() => setProviderFilter("all")}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-pill border px-2.5 py-0.5 text-xs font-medium cursor-pointer transition-colors",
+                  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
                   providerFilter === "all"
-                    ? "border-line-accent bg-accent-soft text-accent"
+                    ? "border-accent bg-accent text-accent-ink"
                     : "border-line bg-surface text-ink-secondary hover:text-ink",
                 )}
               >
@@ -909,9 +922,9 @@ export function WorkLookupPicker({
                   type="button"
                   onClick={() => setProviderFilter(provider)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-pill border px-2.5 py-0.5 text-xs font-medium cursor-pointer transition-colors",
+                    "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
                     providerFilter === provider
-                      ? "border-line-accent bg-accent-soft text-accent"
+                      ? "border-accent bg-accent text-accent-ink"
                       : "border-line bg-surface text-ink-secondary hover:text-ink",
                   )}
                 >
@@ -1064,13 +1077,13 @@ export function WorkLookupPicker({
                     }
                   }}
                   className={cn(
-                    "flex items-start gap-3 rounded-control border p-3 text-left transition-colors duration-150",
+                    "flex items-start gap-3 rounded-md border p-3 text-left transition-colors duration-150",
                     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                     disabled
-                      ? "border-line bg-surface-muted/50 opacity-60 cursor-not-allowed"
+                      ? "border-line bg-surface-muted/45 opacity-60 cursor-not-allowed"
                       : isSelected
-                        ? "border-accent bg-accent-soft/40 cursor-pointer"
-                        : "border-line bg-surface hover:border-line-strong cursor-pointer",
+                        ? "border-accent bg-accent-soft/60 cursor-pointer"
+                        : "border-line bg-surface hover:border-line-strong hover:bg-surface-muted/30 cursor-pointer",
                   )}
                 >
                   <WorkPosterThumb

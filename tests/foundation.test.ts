@@ -7,7 +7,7 @@ import type { AppBindings } from "../src/worker/env";
 import type { ThemeId } from "../src/shared/types";
 import { getThemeSnapshot, setThemeStore, subscribeTheme } from "../src/web/hooks/useTheme";
 
-describe("M1 foundation", () => {
+describe("foundation", () => {
   it("synchronizes all theme subscribers and rejects invalid themes", () => {
     setThemeStore("neutral-mint");
     const first = vi.fn(() => getThemeSnapshot());
