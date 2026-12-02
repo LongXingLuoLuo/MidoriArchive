@@ -36,6 +36,17 @@
   --raw-ok-dark-bg: rgba(52, 211, 153, 0.12);
   --raw-ok-dark-border: rgba(52, 211, 153, 0.28);
 
+  --raw-heatmap-light-0: #f4f4f5;
+  --raw-heatmap-light-1: #d1fae5;
+  --raw-heatmap-light-2: #6ee7b7;
+  --raw-heatmap-light-3: #10b981;
+  --raw-heatmap-light-4: #047857;
+  --raw-heatmap-dark-0: #18181b;
+  --raw-heatmap-dark-1: rgba(16, 185, 129, 0.22);
+  --raw-heatmap-dark-2: rgba(16, 185, 129, 0.44);
+  --raw-heatmap-dark-3: rgba(16, 185, 129, 0.70);
+  --raw-heatmap-dark-4: #34d399;
+
   /* 警示琥珀状态色 */
   --raw-warn-light-fg: #b45309;
   --raw-warn-light-bg: #fffbeb;

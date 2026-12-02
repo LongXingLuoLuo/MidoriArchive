@@ -1,39 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertCircle,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Film,
-  List,
-  RotateCcw,
-  Search,
-  VideoOff,
-  X,
-} from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Clock, RotateCcw, Search, X } from "lucide-react";
+import { useSearchParams } from "react-router";
 import type {
-  PublicCalendarDayDto,
+  PublicStreamActivityDayDto,
   PublicStreamDetailDto,
   PublicStreamSummaryDto,
 } from "@/shared/types";
 import {
   fetchPublicStreamDetail,
   fetchPublicStreams,
-  formatStreamDuration,
   isAbortError,
   PublicApiError,
 } from "@/web/api/public";
-import { StreamDetailDialog } from "@/web/components/domain/StreamDetailDialog";
-import { Badge, Button, Input, Skeleton } from "@/web/components/ui";
+import {
+  StateView,
+  StreamActivityHeatmap,
+  StreamDetailDialog,
+  StreamMiniCalendar,
+  StreamTimelineCard,
+  StreamTimelineCardSkeleton,
+} from "@/web/components/domain";
+import {
+  Button,
+  Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Skeleton,
+  Switch,
+} from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 
-type ViewMode = "list" | "calendar";
-
-const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"] as const;
 const LIST_PAGE_SIZE = 30;
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 function getCurrentBeijingMonth(): string {
   try {
@@ -52,202 +52,85 @@ function getCurrentBeijingMonth(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function getCurrentBeijingDate(): string {
-  try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(new Date());
-    const year = parts.find((p) => p.type === "year")?.value;
-    const month = parts.find((p) => p.type === "month")?.value;
-    const day = parts.find((p) => p.type === "day")?.value;
-    if (year && month && day) return `${year}-${month}-${day}`;
-  } catch {
-    // Fallback
-  }
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
-function parseMonth(raw: string | null): string {
+function parseValidMonth(raw: string | null): string | null {
   if (raw && MONTH_REGEX.test(raw)) return raw;
-  return getCurrentBeijingMonth();
+  return null;
 }
 
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const next = new Date(Date.UTC(y, m - 1 + delta, 1));
-  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+function parseValidDate(raw: string | null): string | null {
+  if (raw && DATE_REGEX.test(raw)) return raw;
+  return null;
+}
+
+function parseHasActiveVideo(raw: string | null): boolean {
+  return raw === "1" || raw === "true";
 }
 
 function formatMonthHeading(month: string): string {
-  const [y, m] = month.split("-").map(Number);
-  return `${y} 年 ${m} 月`;
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!match) return month;
+  return `${match[1]} 年 ${Number(match[2])} 月`;
 }
 
-interface CalendarCell {
-  key: string;
-  date: string | null;
-  dayNumber: number | null;
+interface MonthStreamGroup {
+  month: string;
+  items: PublicStreamSummaryDto[];
 }
 
-function buildMonthGrid(month: string): CalendarCell[] {
-  const [year, monthNum] = month.split("-").map(Number);
-  const firstDow = new Date(Date.UTC(year, monthNum - 1, 1)).getUTCDay();
-  const leadingBlanks = (firstDow + 6) % 7;
-  const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
-  const trailingBlanks = (7 - ((leadingBlanks + daysInMonth) % 7)) % 7;
+function groupStreamsByMonth(
+  streams: readonly PublicStreamSummaryDto[],
+): MonthStreamGroup[] {
+  const groups: MonthStreamGroup[] = [];
+  const indexByMonth = new Map<string, number>();
 
-  const cells: CalendarCell[] = [];
-  for (let i = 0; i < leadingBlanks; i++) {
-    cells.push({ key: `lead-${i}`, date: null, dayNumber: null });
+  for (const stream of streams) {
+    const monthKey = stream.streamDate.slice(0, 7);
+    const existingIndex = indexByMonth.get(monthKey);
+    if (existingIndex !== undefined) {
+      groups[existingIndex].items.push(stream);
+    } else {
+      indexByMonth.set(monthKey, groups.length);
+      groups.push({ month: monthKey, items: [stream] });
+    }
   }
-  for (let day = 1; day <= daysInMonth; day++) {
-    const date = `${year}-${String(monthNum).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    cells.push({ key: date, date, dayNumber: day });
-  }
-  for (let i = 0; i < trailingBlanks; i++) {
-    cells.push({ key: `trail-${i}`, date: null, dayNumber: null });
-  }
-  return cells;
-}
 
-function StreamListSkeleton() {
-  return (
-    <div
-      aria-label="正在加载直播记录"
-      className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden"
-    >
-      {Array.from({ length: 6 }).map((_, idx) => (
-        <div
-          key={idx}
-          className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center gap-3"
-        >
-          <div className="sm:w-28 space-y-1.5 shrink-0">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-3 w-16" />
-          </div>
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-3/4" />
-            <div className="flex gap-1.5">
-              <Skeleton className="h-5 w-16 rounded-pill" />
-              <Skeleton className="h-5 w-14 rounded-pill" />
-            </div>
-          </div>
-          <Skeleton className="h-8 w-20 shrink-0" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-interface StreamRowProps {
-  stream: PublicStreamSummaryDto;
-  onOpenDetail: (id: string) => void;
-}
-
-function StreamRow({ stream, onOpenDetail }: StreamRowProps) {
-  const durationLabel = formatStreamDuration(stream.durationSec);
-
-  return (
-    <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center gap-3 transition-colors duration-150 hover:bg-surface-elevated/45 min-w-0">
-      {/* 左侧日期与时刻 */}
-      <div className="flex sm:flex-col items-baseline sm:items-start gap-2 sm:gap-0.5 sm:w-28 shrink-0 tabular-nums">
-        <span className="text-sm font-semibold text-ink">
-          {stream.streamDate}
-        </span>
-        <span className="text-xs text-ink-muted">
-          {[stream.startTime, durationLabel].filter(Boolean).join(" · ") ||
-            "北京时间"}
-        </span>
-      </div>
-
-      {/* 中间标题、关联作品与快捷标签 */}
-      <div className="min-w-0 flex-1 space-y-2">
-        <button
-          type="button"
-          onClick={() => onOpenDetail(stream.id)}
-          className="block max-w-full text-left text-sm sm:text-[15px] font-medium text-ink leading-snug line-clamp-2 hover:text-accent transition-colors duration-150 cursor-pointer rounded-control ui-focus-ring"
-        >
-          {stream.title}
-        </button>
-
-        {(stream.works.length > 0 || stream.quickTags.length > 0) && (
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            {stream.works.map((work) => (
-              <Link
-                key={work.id}
-                to={`/works/${encodeURIComponent(work.slug)}`}
-                className="inline-flex items-center gap-1 max-w-[200px] px-2 py-0.5 rounded-pill border border-line bg-surface-muted text-xs text-ink-secondary hover:border-line-strong hover:text-ink transition-colors duration-150 ui-focus-ring"
-              >
-                <Film
-                  className="size-3 shrink-0 text-ink-muted"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{work.title}</span>
-              </Link>
-            ))}
-            {stream.quickTags.map((tag) => (
-              <Badge key={tag} variant="default">
-                {tag}
-              </Badge>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* 右侧录播计数与详情入口 */}
-      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-1 sm:pt-0">
-        <div className="flex items-center gap-2 text-xs tabular-nums">
-          {stream.activeVideoCount > 0 ? (
-            <span className="text-ink-secondary">
-              {stream.activeVideoCount} 录播
-              {stream.clipCount > 0 ? ` · ${stream.clipCount} 切片` : ""}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-ink-muted">
-              <VideoOff
-                className="size-3.5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <span>暂缺录播</span>
-              {stream.clipCount > 0 ? ` · ${stream.clipCount} 切片` : ""}
-            </span>
-          )}
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onOpenDetail(stream.id)}
-        >
-          详情
-        </Button>
-      </div>
-    </div>
-  );
+  return groups;
 }
 
 export function StreamsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const view: ViewMode =
-    searchParams.get("view") === "calendar" ? "calendar" : "list";
-  const month = parseMonth(searchParams.get("month"));
+  const currentMonthBeijing = useMemo(() => getCurrentBeijingMonth(), []);
+
+  const activeDate = parseValidDate(searchParams.get("date"));
+  const activeMonth = activeDate
+    ? null
+    : parseValidMonth(searchParams.get("month"));
   const quickTag = searchParams.get("quickTag") ?? "";
+  const hasActiveVideo = parseHasActiveVideo(
+    searchParams.get("hasActiveVideo"),
+  );
   const qParam = searchParams.get("q") ?? "";
   const activeStreamId = searchParams.get("stream");
 
+  const [viewMonth, setViewMonth] = useState<string>(
+    () => activeDate?.slice(0, 7) ?? activeMonth ?? currentMonthBeijing,
+  );
+  const userNavigatedMonthRef = useRef(false);
+
+  const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
   const [searchInput, setSearchInput] = useState(qParam);
   const [items, setItems] = useState<PublicStreamSummaryDto[]>([]);
   const [total, setTotal] = useState(0);
+  const [loadedRange, setLoadedRange] = useState<{ date: string | null; month: string | null }>({
+    date: null,
+    month: null,
+  });
   const [availableQuickTags, setAvailableQuickTags] = useState<string[]>([]);
-  const [calendarDays, setCalendarDays] = useState<PublicCalendarDayDto[]>([]);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [activityDays, setActivityDays] = useState<
+    PublicStreamActivityDayDto[]
+  >([]);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -267,45 +150,67 @@ export function StreamsPage() {
 
   const debounceRef = useRef<number | null>(null);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
-  const todayBeijing = useMemo(() => getCurrentBeijingDate(), []);
-  const currentMonthBeijing = useMemo(() => getCurrentBeijingMonth(), []);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const pendingRangeRef = useRef<{ date: string | null; month: string | null } | null>(null);
+  const settledRangeRef = useRef(false);
 
   useEffect(() => {
     setSearchInput(qParam);
   }, [qParam]);
 
+  // URL 中 date 或 month 变化时（如浏览器前进后退），同步左侧月历浏览月份
+  useEffect(() => {
+    if (activeDate) {
+      setViewMonth(activeDate.slice(0, 7));
+    } else if (activeMonth) {
+      setViewMonth(activeMonth);
+    }
+  }, [activeDate, activeMonth]);
+
+  const latestActiveMonth = useMemo(() => {
+    if (activityDays.length === 0) return null;
+    let latestDate = "";
+    for (const day of activityDays) {
+      if (day.streamCount > 0 && day.date > latestDate) {
+        latestDate = day.date;
+      }
+    }
+    return latestDate ? latestDate.slice(0, 7) : null;
+  }, [activityDays]);
+
   const updateParams = useCallback(
     (patch: {
-      view?: ViewMode;
       month?: string | null;
+      date?: string | null;
       quickTag?: string;
+      hasActiveVideo?: boolean;
       q?: string;
       stream?: string | null;
     }) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-
-          if (patch.view !== undefined) {
-            if (patch.view === "list") {
-              next.delete("view");
-              next.delete("month");
-            } else {
-              next.set("view", "calendar");
-              if (!next.get("month") && patch.month === undefined) {
-                next.set("month", getCurrentBeijingMonth());
-              }
-            }
-          }
+          // 清理遗留的旧双视图参数
+          next.delete("view");
 
           if (patch.month !== undefined) {
             if (patch.month) next.set("month", patch.month);
             else next.delete("month");
           }
 
+          if (patch.date !== undefined) {
+            if (patch.date) next.set("date", patch.date);
+            else next.delete("date");
+          }
+
           if (patch.quickTag !== undefined) {
             if (patch.quickTag) next.set("quickTag", patch.quickTag);
             else next.delete("quickTag");
+          }
+
+          if (patch.hasActiveVideo !== undefined) {
+            if (patch.hasActiveVideo) next.set("hasActiveVideo", "1");
+            else next.delete("hasActiveVideo");
           }
 
           if (patch.q !== undefined) {
@@ -321,7 +226,7 @@ export function StreamsPage() {
 
           return next;
         },
-        { replace: true },
+        { replace: true, preventScrollReset: true },
       );
     },
     [setSearchParams],
@@ -358,28 +263,46 @@ export function StreamsPage() {
 
     fetchPublicStreams(
       {
-        month: view === "calendar" ? month : null,
+        month: activeMonth,
+        date: activeDate,
+        hasActiveVideo,
         quickTag: quickTag || null,
         q: qParam,
-        limit: view === "calendar" ? 100 : LIST_PAGE_SIZE,
+        limit: LIST_PAGE_SIZE,
         offset: 0,
       },
       controller.signal,
     )
       .then((res) => {
+        if (controller.signal.aborted) return;
+        const pending = pendingRangeRef.current;
+        settledRangeRef.current = Boolean(
+          pending && pending.date === activeDate && pending.month === activeMonth,
+        );
+        pendingRangeRef.current = null;
         setItems(res.items);
         setTotal(res.total);
+        setLoadedRange({ date: activeDate, month: activeMonth });
         setAvailableQuickTags(res.availableQuickTags);
-        setCalendarDays(res.calendarDays);
+        setActivityDays(res.activityDays);
+        setHasLoadedOnce(true);
 
-        if (view === "calendar") {
-          setSelectedDate((prev) => {
-            if (prev && res.calendarDays.some((d) => d.date === prev)) {
-              return prev;
+        // 首次加载且未指定 URL month/date 且用户尚未手动翻月时，对齐最新有记录的月份
+        if (
+          !activeDate &&
+          !activeMonth &&
+          !userNavigatedMonthRef.current &&
+          res.activityDays.length > 0
+        ) {
+          let latestDate = "";
+          for (const day of res.activityDays) {
+            if (day.streamCount > 0 && day.date > latestDate) {
+              latestDate = day.date;
             }
-            const latestDay = res.calendarDays[res.calendarDays.length - 1];
-            return latestDay ? latestDay.date : null;
-          });
+          }
+          if (latestDate) {
+            setViewMonth(latestDate.slice(0, 7));
+          }
         }
       })
       .catch((err: unknown) => {
@@ -399,7 +322,16 @@ export function StreamsPage() {
     return () => {
       controller.abort();
     };
-  }, [view, month, quickTag, qParam, reloadTick]);
+  }, [activeMonth, activeDate, hasActiveVideo, quickTag, qParam, reloadTick]);
+
+  useLayoutEffect(() => {
+    if (!settledRangeRef.current) return;
+    settledRangeRef.current = false;
+    const top = timelineRef.current?.getBoundingClientRect().top;
+    if (top !== undefined && top < 120) {
+      window.scrollTo({ top: window.scrollY + top - 120, behavior: "smooth" });
+    }
+  }, [items]);
 
   const handleLoadMore = async () => {
     if (loadingMore || items.length >= total) return;
@@ -411,7 +343,9 @@ export function StreamsPage() {
     try {
       const res = await fetchPublicStreams(
         {
-          month: null,
+          month: activeMonth,
+          date: activeDate,
+          hasActiveVideo,
           quickTag: quickTag || null,
           q: qParam,
           limit: LIST_PAGE_SIZE,
@@ -512,13 +446,45 @@ export function StreamsPage() {
     setDetailReloadTick((n) => n + 1);
   }, []);
 
-  const isCurrentDetailState =
-    Boolean(activeStreamId) && detailState.streamId === activeStreamId;
-  const activeDetail = isCurrentDetailState ? detailState.detail : null;
-  const activeDetailError = isCurrentDetailState ? detailState.error : null;
-  const activeDetailLoading =
-    Boolean(activeStreamId) &&
-    (!isCurrentDetailState || detailState.loading);
+  const handleViewMonthChange = useCallback((nextMonth: string) => {
+    userNavigatedMonthRef.current = true;
+    setViewMonth(nextMonth);
+  }, []);
+
+  const handleSelectDate = useCallback(
+    (nextDate: string | null) => {
+      if (nextDate !== activeDate || activeMonth !== null) {
+        pendingRangeRef.current = { date: nextDate, month: null };
+      }
+      if (nextDate) {
+        userNavigatedMonthRef.current = true;
+        setViewMonth(nextDate.slice(0, 7));
+      }
+      updateParams({ date: nextDate, month: null });
+      setMobileCalendarOpen(false);
+    },
+    [activeDate, activeMonth, updateParams],
+  );
+
+  const handleToggleFilterMonth = useCallback(
+    (nextMonth: string | null) => {
+      if (nextMonth !== activeMonth || activeDate !== null) {
+        pendingRangeRef.current = { date: null, month: nextMonth };
+      }
+      if (nextMonth) {
+        userNavigatedMonthRef.current = true;
+        setViewMonth(nextMonth);
+      }
+      updateParams({ month: nextMonth, date: null });
+      setMobileCalendarOpen(false);
+    },
+    [activeDate, activeMonth, updateParams],
+  );
+
+  const handleResetRange = useCallback(() => {
+    updateParams({ month: null, date: null });
+    setMobileCalendarOpen(false);
+  }, [updateParams]);
 
   const handleSearchKeyDown = (
     event: React.KeyboardEvent<HTMLInputElement>,
@@ -542,139 +508,81 @@ export function StreamsPage() {
     updateParams({ q: "" });
   };
 
-  const hasFilters = Boolean(quickTag || qParam.trim());
+  const hasRangeFilter = Boolean(activeDate || activeMonth);
+  const hasContentFilters = Boolean(
+    quickTag || hasActiveVideo || qParam.trim().length > 0,
+  );
+  const hasAnyFilter = hasRangeFilter || hasContentFilters;
 
-  const handleClearFilters = () => {
+  const handleClearAllFilters = () => {
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
     setSearchInput("");
-    updateParams({ quickTag: "", q: "" });
+    updateParams({
+      month: null,
+      date: null,
+      quickTag: "",
+      hasActiveVideo: false,
+      q: "",
+    });
   };
 
-  const calendarDayMap = useMemo(() => {
-    const map = new Map<string, PublicCalendarDayDto>();
-    for (const day of calendarDays) {
-      map.set(day.date, day);
+  const isCurrentDetailState =
+    Boolean(activeStreamId) && detailState.streamId === activeStreamId;
+  const activeDetail = isCurrentDetailState ? detailState.detail : null;
+  const activeDetailError = isCurrentDetailState ? detailState.error : null;
+  const activeDetailLoading =
+    Boolean(activeStreamId) &&
+    (!isCurrentDetailState || detailState.loading);
+
+  const monthGroups = useMemo(() => groupStreamsByMonth(items), [items]);
+
+  const rangeSummaryLabel = useMemo(() => {
+    if (loadedRange.date) {
+      return `${loadedRange.date} · 共 ${total} 场`;
     }
-    return map;
-  }, [calendarDays]);
-
-  const calendarCells = useMemo(() => buildMonthGrid(month), [month]);
-
-  const selectedDayStreams = useMemo(() => {
-    if (!selectedDate) return [];
-    return items.filter((s) => s.streamDate === selectedDate);
-  }, [items, selectedDate]);
-
-  const handleDayClick = (date: string) => {
-    const day = calendarDayMap.get(date);
-    if (!day) return;
-    setSelectedDate(date);
-    if (day.streamIds.length === 1) {
-      openStreamDetail(day.streamIds[0]);
+    if (loadedRange.month) {
+      return `${formatMonthHeading(loadedRange.month)} · 共 ${total} 场`;
     }
-  };
+    return `共 ${total} 场记录`;
+  }, [loadedRange, total]);
+
+  const mobileCalendarLabel = activeDate
+    ? activeDate.slice(5)
+    : activeMonth
+      ? `${Number(activeMonth.slice(5))} 月`
+      : "月历";
 
   return (
     <div className="min-w-0">
       <h1 className="sr-only">直播记录</h1>
 
-      {/* 吸顶筛选栏 */}
+      {/* 吸顶筛选栏：快捷标签 + 可用录播开关 + 即时搜索 + 移动端月历浮层 */}
       <section
         aria-label="直播记录筛选"
-        className="sticky top-14 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-5 bg-canvas/95 backdrop-blur-md border-b border-line space-y-2.5"
+        className="sticky top-12 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-4 bg-canvas/95 backdrop-blur-md border-b border-line"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          {/* 列表 / 月度日历视图切换 */}
-          <div
-            role="group"
-            aria-label="切换视图模式"
-            className="inline-flex items-center self-start rounded-control border border-line bg-surface-muted p-0.5 shrink-0"
-          >
-            <button
-              type="button"
-              aria-pressed={view === "list"}
-              onClick={() => updateParams({ view: "list" })}
-              className={cn(
-                "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring",
-                view === "list"
-                  ? "bg-surface text-ink shadow-card"
-                  : "text-ink-secondary hover:text-ink",
-              )}
-            >
-              <List className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>列表</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={view === "calendar"}
-              onClick={() => updateParams({ view: "calendar", month })}
-              className={cn(
-                "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring",
-                view === "calendar"
-                  ? "bg-surface text-ink shadow-card"
-                  : "text-ink-secondary hover:text-ink",
-              )}
-            >
-              <CalendarDays
-                className="size-4"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <span>月历</span>
-            </button>
-          </div>
-
-          {/* 即时搜索框 */}
-          <div className="relative flex-1 min-w-0 sm:max-w-sm">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder="搜索场次标题、作品或标签..."
-              aria-label="搜索直播记录"
-              className="pl-9 pr-9"
-            />
-            {searchInput.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                aria-label="清空搜索"
-                className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer transition-colors duration-150 ui-focus-ring"
-              >
-                <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* 动态快捷标签筛选芯片 */}
-        {availableQuickTags.length > 0 && (
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 min-w-0">
+          {/* 左侧：动态快捷标签胶囊（可横向滚动） */}
           <div
             role="group"
             aria-label="快捷标签筛选"
-            className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+            className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0 lg:flex-1 min-w-0"
           >
             <button
               type="button"
               aria-pressed={!quickTag}
               onClick={() => updateParams({ quickTag: "" })}
               className={cn(
-                "inline-flex shrink-0 items-center h-7 px-2.5 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
+                "inline-flex shrink-0 items-center h-8 px-2.5 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
                 !quickTag
                   ? "bg-accent border-accent text-accent-ink"
                   : "bg-surface border-line text-ink-secondary hover:border-line-strong hover:text-ink",
               )}
             >
-              全部场次
+              全部
             </button>
             {availableQuickTags.map((tag) => {
               const active = quickTag === tag;
@@ -687,7 +595,7 @@ export function StreamsPage() {
                     updateParams({ quickTag: active ? "" : tag })
                   }
                   className={cn(
-                    "inline-flex shrink-0 items-center h-7 px-2.5 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
+                    "inline-flex shrink-0 items-center h-8 px-2.5 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
                     active
                       ? "bg-accent border-accent text-accent-ink"
                       : "bg-surface border-line text-ink-secondary hover:border-line-strong hover:text-ink",
@@ -698,308 +606,281 @@ export function StreamsPage() {
               );
             })}
           </div>
-        )}
-      </section>
 
-      {/* 主体内容：列表视图 vs 月度日历视图 */}
-      {error ? (
-        <div
-          role="alert"
-          className="py-16 px-4 text-center flex flex-col items-center gap-3"
-        >
-          <AlertCircle
-            className="size-5 text-status-danger"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <p className="text-sm text-ink-secondary">{error}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setReloadTick((n) => n + 1)}
-          >
-            <RotateCcw
-              className="size-4"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <span>重试</span>
-          </Button>
-        </div>
-      ) : view === "list" ? (
-        loading ? (
-          <StreamListSkeleton />
-        ) : items.length === 0 ? (
-          <div className="py-16 px-4 text-center flex flex-col items-center gap-3">
-            <Clock
-              className="size-5 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <p className="text-sm text-ink-secondary">
-              {hasFilters
-                ? "没有找到符合当前筛选条件的直播记录。"
-                : "暂未收录公开直播记录。"}
-            </p>
-            {hasFilters && (
-              <Button variant="outline" size="sm" onClick={handleClearFilters}>
-                清空筛选
-              </Button>
-            )}
-          </div>
-        ) : (
-          <section aria-label="直播记录列表" className="space-y-4">
-            <p className="text-xs text-ink-muted tabular-nums">
-              共 {total} 场记录 · 按开播时间倒序
-            </p>
-
-            <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
-              {items.map((stream) => (
-                <StreamRow
-                  key={stream.id}
-                  stream={stream}
-                  onOpenDetail={openStreamDetail}
+          {/* 右侧：可用录播开关 + 搜索框 + 移动端月历 Popover */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 min-w-0">
+            <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+              <label
+                htmlFor="streams-has-active-video"
+                className="inline-flex items-center gap-2 h-9 px-3 rounded-control border border-line bg-surface text-xs font-medium text-ink-secondary cursor-pointer select-none whitespace-nowrap hover:border-line-strong transition-colors duration-150"
+              >
+                <Switch
+                  id="streams-has-active-video"
+                  checked={hasActiveVideo}
+                  onCheckedChange={(checked) =>
+                    updateParams({ hasActiveVideo: checked })
+                  }
                 />
-              ))}
-            </div>
+                <span>仅看有可用录播</span>
+              </label>
 
-            {items.length < total && (
-              <div className="flex justify-center pt-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={loadingMore}
-                  onClick={handleLoadMore}
+              {/* 移动端（< lg）复用迷你月历的 Popover 入口 */}
+              <div className="lg:hidden shrink-0">
+                <Popover
+                  open={mobileCalendarOpen}
+                  onOpenChange={setMobileCalendarOpen}
                 >
-                  {loadingMore ? "加载中..." : `加载更多（已显示 ${items.length} / ${total}）`}
-                </Button>
-              </div>
-            )}
-          </section>
-        )
-      ) : (
-        <section aria-label="月度直播日历" className="space-y-5">
-          {/* 月份切换头 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-baseline gap-2.5">
-              <h2 className="text-base sm:text-lg font-semibold ui-display-heading tabular-nums">
-                {formatMonthHeading(month)}
-              </h2>
-              {!loading && (
-                <span className="text-xs text-ink-muted tabular-nums">
-                  本月 {total} 场直播
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-8"
-                aria-label="上个月"
-                onClick={() =>
-                  updateParams({
-                    view: "calendar",
-                    month: shiftMonth(month, -1),
-                  })
-                }
-              >
-                <ChevronLeft
-                  className="size-4"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={month === currentMonthBeijing}
-                onClick={() =>
-                  updateParams({
-                    view: "calendar",
-                    month: currentMonthBeijing,
-                  })
-                }
-              >
-                回到本月
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-8"
-                aria-label="下个月"
-                onClick={() =>
-                  updateParams({
-                    view: "calendar",
-                    month: shiftMonth(month, 1),
-                  })
-                }
-              >
-                <ChevronRight
-                  className="size-4"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </Button>
-            </div>
-          </div>
-
-          {/* 7 列月历网格（周一至周日） */}
-          <div className="rounded-card border border-line bg-surface overflow-hidden">
-            <div className="grid grid-cols-7 border-b border-line bg-surface-muted text-center text-xs font-medium text-ink-muted">
-              {WEEKDAY_LABELS.map((label) => (
-                <div key={label} className="py-2">
-                  {label}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7">
-              {calendarCells.map((cell, index) => {
-                const isLastCol = (index + 1) % 7 === 0;
-                const isLastRow = index >= calendarCells.length - 7;
-                const borderClasses = cn(
-                  !isLastCol && "border-r border-line",
-                  !isLastRow && "border-b border-line",
-                );
-
-                if (!cell.date || cell.dayNumber === null) {
-                  return (
-                    <div
-                      key={cell.key}
-                      aria-hidden="true"
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label="打开月度日历筛选"
                       className={cn(
-                        "min-h-[60px] sm:min-h-[88px] bg-surface-muted/40",
-                        borderClasses,
-                      )}
-                    />
-                  );
-                }
-
-                const dayInfo = calendarDayMap.get(cell.date);
-                const isSelected = selectedDate === cell.date;
-                const isToday = cell.date === todayBeijing;
-                const summaryHint =
-                  dayInfo?.workTitles[0] ?? dayInfo?.quickTags[0] ?? null;
-
-                if (!dayInfo) {
-                  return (
-                    <div
-                      key={cell.key}
-                      className={cn(
-                        "min-h-[60px] sm:min-h-[88px] p-1.5 sm:p-2 flex flex-col justify-between",
-                        borderClasses,
+                        "h-9 px-3 gap-1.5 text-xs tabular-nums",
+                        hasRangeFilter &&
+                          "border-accent bg-accent-soft text-accent-soft-text hover:bg-accent-soft",
                       )}
                     >
-                      <span
-                        className={cn(
-                          "text-xs tabular-nums",
-                          isToday
-                            ? "font-semibold text-accent"
-                            : "text-ink-muted",
-                        )}
-                      >
-                        {cell.dayNumber}
-                      </span>
-                    </div>
-                  );
-                }
-
-                return (
-                  <button
-                    key={cell.key}
-                    type="button"
-                    onClick={() => handleDayClick(cell.date!)}
-                    aria-pressed={isSelected}
-                    aria-label={`${cell.date}，共 ${dayInfo.streamCount} 场直播`}
-                    className={cn(
-                      "min-h-[60px] sm:min-h-[88px] p-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 cursor-pointer transition-colors duration-150 min-w-0 ui-focus-ring",
-                      borderClasses,
-                      isSelected
-                        ? "bg-accent-soft"
-                        : "hover:bg-surface-elevated",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-1 w-full">
-                      <span
-                        className={cn(
-                          "text-xs font-semibold tabular-nums",
-                          isSelected || isToday ? "text-accent" : "text-ink",
-                        )}
-                      >
-                        {cell.dayNumber}
-                      </span>
-                      <span
+                      <CalendarDays
+                        className="size-4 shrink-0"
+                        strokeWidth={1.75}
                         aria-hidden="true"
-                        className={cn(
-                          "size-1.5 rounded-pill shrink-0",
-                          dayInfo.hasActiveVideo
-                            ? "bg-accent"
-                            : "bg-line-strong",
-                        )}
                       />
-                    </div>
+                      <span>{mobileCalendarLabel}</span>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    className="w-[min(19rem,calc(100vw-1.5rem))] p-3.5"
+                  >
+                    <StreamMiniCalendar
+                      framed={false}
+                      viewMonth={viewMonth}
+                      onViewMonthChange={handleViewMonthChange}
+                      activityDays={activityDays}
+                      selectedDate={activeDate}
+                      onSelectDate={handleSelectDate}
+                      activeMonth={activeMonth}
+                      onToggleFilterMonth={handleToggleFilterMonth}
+                      onResetRange={handleResetRange}
+                      latestActiveMonth={latestActiveMonth}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+            </div>
 
-                    <div className="space-y-0.5 min-w-0 w-full">
-                      <span className="block text-[11px] font-medium text-ink-secondary tabular-nums truncate">
-                        {dayInfo.streamCount} 场
-                      </span>
-                      {summaryHint && (
-                        <span className="hidden sm:block text-[11px] text-ink-muted truncate">
-                          {summaryHint}
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="relative flex-1 min-w-0 sm:w-56 md:w-64">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="搜索场次、作品或标签…"
+                aria-label="搜索直播记录"
+                className="pl-9 pr-9"
+              />
+              {searchInput.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  aria-label="清空搜索"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer transition-colors duration-150 ui-focus-ring"
+                >
+                  <X
+                    className="size-4"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
             </div>
           </div>
+        </div>
+      </section>
 
-          {/* 日历下方：当日场次列表 */}
-          {loading ? (
-            <StreamListSkeleton />
-          ) : selectedDate && selectedDayStreams.length > 0 ? (
-            <div className="space-y-2.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold text-ink tabular-nums">
-                  {selectedDate} 当日场次
-                </h3>
-                <span className="text-xs text-ink-muted tabular-nums">
-                  {selectedDayStreams.length} 场
-                </span>
-              </div>
-              <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
-                {selectedDayStreams.map((stream) => (
-                  <StreamRow
-                    key={stream.id}
-                    stream={stream}
-                    onOpenDetail={openStreamDetail}
-                  />
-                ))}
-              </div>
+      {/* 1A：独立热力打卡条（筛选栏下方、双栏上方） */}
+      <div className="mb-5 min-w-0">
+        {loading && !hasLoadedOnce ? (
+          <div
+            aria-hidden="true"
+            className="rounded-card border border-line bg-surface px-4 py-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <Skeleton className="h-4 w-56" />
+              <Skeleton className="h-4 w-24" />
             </div>
-          ) : (
-            <div className="py-10 px-4 text-center flex flex-col items-center gap-3">
-              <p className="text-sm text-ink-secondary">
-                {hasFilters
-                  ? `${formatMonthHeading(month)}没有符合当前筛选条件的直播记录。`
-                  : `${formatMonthHeading(month)}暂无公开直播记录。`}
-              </p>
-              {hasFilters && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleClearFilters}
-                >
-                  清空筛选
-                </Button>
+            <Skeleton className="h-[116px] w-full rounded-control" />
+            <Skeleton className="h-4 w-48" />
+          </div>
+        ) : (
+          <StreamActivityHeatmap
+            days={activityDays}
+            selectedDate={activeDate}
+            onSelectDate={handleSelectDate}
+            collapsible
+            defaultCollapsed={false}
+          />
+        )}
+      </div>
+
+      {/* 桌面双栏主体：左侧 272px 粘性迷你月历 + 右侧时间轴主内容 */}
+      <div className="grid grid-cols-1 lg:grid-cols-[272px_minmax(0,1fr)] gap-6 items-start min-w-0">
+        <aside
+          aria-label="月度快捷筛选"
+          className="hidden lg:block sticky top-32 min-w-0"
+        >
+          <StreamMiniCalendar
+            viewMonth={viewMonth}
+            onViewMonthChange={handleViewMonthChange}
+            activityDays={activityDays}
+            selectedDate={activeDate}
+            onSelectDate={handleSelectDate}
+            activeMonth={activeMonth}
+            onToggleFilterMonth={handleToggleFilterMonth}
+            onResetRange={handleResetRange}
+            latestActiveMonth={latestActiveMonth}
+          />
+        </aside>
+
+        <div ref={timelineRef} className="min-w-0 min-h-[calc(100vh-8rem)] space-y-4" aria-busy={loading}>
+          {/* 右栏顶部极简范围状态条 */}
+          {!error && (
+            <div className="flex flex-wrap items-center justify-between gap-2 min-h-7 min-w-0">
+              {loading && !hasLoadedOnce ? (
+                <Skeleton className="h-4 w-32" />
+              ) : (
+                <p className="text-xs font-medium text-ink-secondary tabular-nums">
+                  {rangeSummaryLabel}
+                </p>
+              )}
+
+              {hasAnyFilter && (
+                <div className="flex items-center gap-1 shrink-0">
+                  {hasRangeFilter && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleResetRange}
+                      className="h-7 px-2 text-xs text-ink-secondary hover:text-ink"
+                    >
+                      查看全部
+                    </Button>
+                  )}
+                  {hasContentFilters && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleClearAllFilters}
+                      className="h-7 px-2 text-xs text-ink-secondary hover:text-ink"
+                    >
+                      <RotateCcw
+                        className="size-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>清空筛选</span>
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
           )}
-        </section>
-      )}
+
+          {/* 时间轴内容流 */}
+          <div className={cn("transition-opacity duration-150", loading && hasLoadedOnce && "opacity-65")}>
+          {error ? (
+            <StateView
+              variant="error"
+              message={error}
+              onRetry={() => setReloadTick((n) => n + 1)}
+              className="py-16"
+            />
+          ) : loading && !hasLoadedOnce ? (
+            <div aria-label="正在加载直播记录" className="space-y-2.5 min-w-0">
+              <StreamTimelineCardSkeleton count={6} />
+            </div>
+          ) : items.length === 0 ? (
+            <StateView
+              variant="empty"
+              icon={
+                <Clock
+                  className="size-5 text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              }
+              message={
+                hasAnyFilter
+                  ? "没有找到符合当前筛选条件的直播记录。"
+                  : "暂未收录公开直播记录。"
+              }
+              action={
+                hasAnyFilter ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleClearAllFilters}
+                  >
+                    清空筛选
+                  </Button>
+                ) : undefined
+              }
+              className="py-16"
+            />
+          ) : (
+            <section aria-label="直播记录时间轴" className="space-y-6 min-w-0">
+              {monthGroups.map((group, groupIndex) => (
+                <div key={group.month} className="space-y-2.5 min-w-0">
+                  <header className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line min-w-0">
+                    <h2 className="text-sm font-semibold text-ink tabular-nums">
+                      {formatMonthHeading(group.month)}
+                    </h2>
+                    <span className="text-xs text-ink-muted tabular-nums shrink-0">
+                      {group.items.length} 场
+                    </span>
+                  </header>
+
+                  <div className="space-y-2.5 min-w-0">
+                    {group.items.map((stream, itemIndex) => (
+                      <StreamTimelineCard
+                        key={stream.id}
+                        stream={stream}
+                        priority={groupIndex === 0 && itemIndex < 3}
+                        onOpenDetail={openStreamDetail}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+              {items.length < total && (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
+                  >
+                    {loadingMore
+                      ? "加载中…"
+                      : `展开更多（剩余 ${total - items.length} 场）`}
+                  </Button>
+                </div>
+              )}
+            </section>
+          )}
+          </div>
+        </div>
+      </div>
 
       {/* 单场直播详情宽幅居中弹窗（同步 URL Query ?stream=<id>） */}
       <StreamDetailDialog

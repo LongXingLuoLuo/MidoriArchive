@@ -2,6 +2,51 @@ import { expect, it } from "vitest";
 import { app } from "../src/worker/index";
 import { createTestD1 } from "./helpers/d1Mock";
 
+it("aggregates stream activity independently of date and month filters", async () => {
+  const db = createTestD1();
+  try {
+    db.sqlite.exec(`
+      INSERT INTO streams(id,title,status,stream_date,start_time,duration_sec,quick_tags_json,search_text,created_at,updated_at) VALUES
+        ('old','Old','published','2025-12-31','20:00',120,'["歌回"]','music old','a','t'),
+        ('early','Early','published','2026-01-02','10:00',NULL,'["歌回"]','music early','a','t'),
+        ('late','Late','published','2026-01-02','20:00',300,'["歌回"]','music late','b','t'),
+        ('other','Other','published','2026-02-03','20:00',60,'["杂谈"]','other','a','t'),
+        ('draft','Draft','draft','2026-03-01','20:00',100,'[]','draft','a','t');
+      INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_name,availability,created_at,updated_at) VALUES
+        ('v-old','old','BV0000000010','Old video','u','active','a','t'),
+        ('v-late','late','BV0000000011','Late video','u','active','a','t'),
+        ('v-other','other','BV0000000012','Broken video','u','broken','a','t');
+    `);
+    const get = async (query = "") => {
+      const response = await app.request(`/api/public/streams${query}`, {}, { DB: db.d1 });
+      expect(response.status).toBe(200);
+      return await response.json() as any;
+    };
+    const activityDays = [
+      { date: "2025-12-31", streamCount: 1, totalDurationSec: 120, hasActiveVideo: true, topTitle: "Old", streamIds: ["old"] },
+      { date: "2026-01-02", streamCount: 2, totalDurationSec: 300, hasActiveVideo: true, topTitle: "Late", streamIds: ["late", "early"] },
+      { date: "2026-02-03", streamCount: 1, totalDurationSec: 60, hasActiveVideo: false, topTitle: "Other", streamIds: ["other"] },
+    ];
+    expect((await get()).activityDays).toEqual(activityDays);
+    for (const query of ["?date=2026-01-02", "?month=2026-01", "?month=2026-01&date=2026-01-02"]) {
+      const result = await get(query);
+      expect(result.total).toBe(2);
+      expect(result.items.map((item: { id: string }) => item.id)).toEqual(["late", "early"]);
+      expect(result.activityDays).toEqual(activityDays);
+    }
+    const active = await get("?hasActiveVideo=1&month=2026-01");
+    expect(active.total).toBe(1);
+    expect(active.items.map((item: { id: string }) => item.id)).toEqual(["late"]);
+    expect(active.activityDays).toEqual([
+      activityDays[0],
+      { ...activityDays[1], streamCount: 1, streamIds: ["late"] },
+    ]);
+    expect((await get("?hasActiveVideo=true")).activityDays).toEqual(active.activityDays);
+    expect((await get("?q=music&quickTag=歌回")).activityDays).toEqual(activityDays.slice(0, 2));
+    expect((await get("?date=invalid")).activityDays).toEqual(activityDays);
+  } finally { db.sqlite.close(); }
+});
+
 it("publishes only safe archives, statistics, anchors and calendar results", async () => {
   const db = createTestD1();
   try {

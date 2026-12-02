@@ -99,6 +99,8 @@ export async function fetchPublicWorkDetail(
 
 export interface FetchPublicStreamsParams {
   month?: string | null;
+  date?: string | null;
+  hasActiveVideo?: boolean;
   quickTag?: string | null;
   q?: string;
   limit?: number;
@@ -112,6 +114,12 @@ export async function fetchPublicStreams(
   const query = new URLSearchParams();
   if (params.month) {
     query.set("month", params.month);
+  }
+  if (params.date) {
+    query.set("date", params.date);
+  }
+  if (params.hasActiveVideo) {
+    query.set("hasActiveVideo", "1");
   }
   if (params.quickTag) {
     query.set("quickTag", params.quickTag);

@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import {
   Blocks,
+  CalendarDays,
   Film,
   LayoutDashboard,
   PanelTop,
@@ -15,6 +16,7 @@ import { ClipsShowcase } from "./sections/ClipsShowcase";
 import { DialogsShowcase } from "./sections/DialogsShowcase";
 import { FoundationShowcase } from "./sections/FoundationShowcase";
 import { RecordingsShowcase } from "./sections/RecordingsShowcase";
+import { StreamsShowcase } from "./sections/StreamsShowcase";
 import { UsersShowcase } from "./sections/UsersShowcase";
 import { WorksShowcase } from "./sections/WorksShowcase";
 
@@ -141,6 +143,37 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
       },
     ],
     render: (props) => createElement(ClipsShowcase, props),
+  },
+  {
+    id: "streams",
+    group: "媒体与作品",
+    title: "直播记录",
+    description:
+      "全年 52 周五阶语义热力打卡条、272px 侧栏迷你月历与左图右文紧凑时间轴卡片全形态校验。",
+    icon: CalendarDays,
+    items: [
+      {
+        id: "stream-activity-heatmap",
+        name: "StreamActivityHeatmap",
+        label: "全年 52 周热力图",
+      },
+      {
+        id: "stream-mini-calendar",
+        name: "StreamMiniCalendar",
+        label: "侧栏迷你月历",
+      },
+      {
+        id: "stream-timeline-card",
+        name: "StreamTimelineCard",
+        label: "时间轴卡片全形态",
+      },
+      {
+        id: "stream-timeline-card-skeleton",
+        name: "StreamTimelineCardSkeleton",
+        label: "时间轴骨架占位",
+      },
+    ],
+    render: (props) => createElement(StreamsShowcase, props),
   },
   {
     id: "users",

@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { groupStreamVideos, isVideoIncludedForWork, selectPrimaryWorkVideo } from "../../shared/videoSources";
 import { normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, type WorkStatus } from "../../shared/types";
-import type { ClipDto, PublicCalendarDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
+import type { ClipDto, PublicCalendarDayDto, PublicStreamActivityDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
 import type { DbClient } from "../db";
 import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
 import { toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
@@ -84,10 +84,20 @@ export async function listPublicStreams(db: DbClient, params: URLSearchParams) {
   const [data, tags] = await Promise.all([snapshot(db), getStreamQuickTags(db)]);
   const q = normalizeSearchText([params.get("q")]), tag = params.get("quickTag"), rawMonth = params.get("month");
   const month = rawMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : null;
-  const rows = data.streamRows.filter(x => (!q || x.searchText.includes(q)) && (!month || x.streamDate.startsWith(month + "-")) &&
+  const rawDate = params.get("date");
+  const date = rawDate && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(rawDate) ? rawDate : null;
+  const hasActiveVideo = ["1", "true"].includes(params.get("hasActiveVideo") ?? "");
+  const rows = data.streamRows.filter(x => (!q || x.searchText.includes(q)) &&
     (!tag || toStreamSummaryDto(x).quickTags.includes(tag)))
     .sort((a,b) => b.streamDate.localeCompare(a.streamDate) || (b.startTime ?? "").localeCompare(a.startTime ?? "") || b.createdAt.localeCompare(a.createdAt));
-  const summaries = rows.map(data.summary);
+  const baseSummaries = rows.map(data.summary).filter(s => !hasActiveVideo || s.activeVideoCount > 0);
+  const activity = new Map<string, PublicStreamActivityDayDto>();
+  for (const s of baseSummaries) {
+    const day = activity.get(s.streamDate) ?? { date: s.streamDate, streamCount: 0, totalDurationSec: 0, hasActiveVideo: false, topTitle: s.title, streamIds: [] };
+    day.streamCount++; day.totalDurationSec += s.durationSec ?? 0; day.hasActiveVideo ||= s.activeVideoCount > 0; day.streamIds.push(s.id);
+    activity.set(day.date, day);
+  }
+  const summaries = baseSummaries.filter(s => (!month || s.streamDate.startsWith(month + "-")) && (!date || s.streamDate === date));
   const days = new Map<string, PublicCalendarDayDto>();
   if (month) for (const s of summaries) {
     const day = days.get(s.streamDate) ?? { date: s.streamDate, streamCount: 0, hasActiveVideo: false, quickTags: [], workTitles: [], streamIds: [] };
@@ -97,7 +107,8 @@ export async function listPublicStreams(db: DbClient, params: URLSearchParams) {
   const numberParam = (key: string, fallback: number) => { const v = params.get(key); return v && /^\d+$/.test(v) ? Number(v) : fallback; };
   const limit = Math.min(100, numberParam("limit", 50)), offset = numberParam("offset", 0);
   return { ok: true as const, items: summaries.slice(offset, offset + limit), total: summaries.length, availableQuickTags: tags.config,
-    calendarMonth: month, calendarDays: [...days.values()].sort((a,b) => a.date.localeCompare(b.date)) };
+    calendarMonth: month, calendarDays: [...days.values()].sort((a,b) => a.date.localeCompare(b.date)),
+    activityDays: [...activity.values()].sort((a,b) => a.date.localeCompare(b.date)) };
 }
 
 export async function getPublicStream(db: DbClient, id: string): Promise<PublicStreamDetailDto | null> {

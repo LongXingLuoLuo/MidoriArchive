@@ -10,6 +10,12 @@
 [data-theme="light"] {
   color-scheme: light;
 
+  --heatmap-0: var(--raw-heatmap-light-0);
+  --heatmap-1: var(--raw-heatmap-light-1);
+  --heatmap-2: var(--raw-heatmap-light-2);
+  --heatmap-3: var(--raw-heatmap-light-3);
+  --heatmap-4: var(--raw-heatmap-light-4);
+
   /* 画布与表面 */
   --bg-canvas: var(--raw-zinc-0);
   --bg-canvas-glow: none;
@@ -78,6 +84,12 @@
 /* 暗色主题：纯粹深黑 Zinc */
 [data-theme="dark"] {
   color-scheme: dark;
+
+  --heatmap-0: var(--raw-heatmap-dark-0);
+  --heatmap-1: var(--raw-heatmap-dark-1);
+  --heatmap-2: var(--raw-heatmap-dark-2);
+  --heatmap-3: var(--raw-heatmap-dark-3);
+  --heatmap-4: var(--raw-heatmap-dark-4);
 
   /* 画布与表面 */
   --bg-canvas: var(--raw-zinc-950);

@@ -42,7 +42,11 @@
 
 ### 1.3 直播记录（`/streams`）与场次详情弹窗（`?stream=<id>`）
 
-- **视图与筛选（URL Query 同步）**：支持「时间线列表视图 / 月度打卡日历视图」切换、`site_settings.stream_quick_tags` 动态快捷标签筛选及关键词即时搜索。
+- **同屏协同布局与筛选（URL Query 双向同步，`preventScrollReset` 保位；参数：`month` / `date` / `quickTag` / `hasActiveVideo` / `q` / `stream`）**：
+  - **吸顶筛选栏**：集成动态快捷标签（`site_settings.stream_quick_tags`）、「仅看有可用录播」开关、关键词即时搜索，以及移动端月历 `Popover` 入口。
+  - **多年度开播时长热力条（`StreamActivityHeatmap`）**：位于筛选栏下方、支持折叠；按开播日累计直播时长 5 阶着色（跨天直播归属开播日），支持「近一年」与各自然年切换及按日点选筛选。
+  - **双栏主体协同**：桌面端采用「左粘性迷你月历（`StreamMiniCalendar`）+ 右按月分组左图右文时间轴」双栏联动；翻月默认仅预览不清空主列表，点击日期或「仅看本月」按需筛选，聚合打卡点（`activityDays`）不随日期/月份范围截断。
+- **时间轴卡片（`StreamTimelineCard`）**：封面按「关联作品横/竖图 → 录播原封面 → 极简日期占位」优先呈现；整卡点击弹出 `StreamDetailDialog`（同步 `?stream=<id>`），底部作品芯片区分影音/游戏图标并附带进度备注，支持独立直跳 `/works/:slug`。
 - **场次详情弹窗（`StreamDetailDialog`，同步 `?stream=<id>`）**：
   - 头部展示北京时间日期/时刻/时长、标题、快捷标签，以及当晚关联作品缩略芯片（点击可跳对应 `/works/:slug`）。
   - 正文采用**双分段 Tab（「录播与目录」|「相关切片」）**：

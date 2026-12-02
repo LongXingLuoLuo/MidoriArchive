@@ -58,7 +58,8 @@ export interface PublicWorkStreamEntryDto { streamId: string; streamDate: string
 export interface PublicWorkDetailDto { work: PublicWorkSummaryDto; streams: PublicWorkStreamEntryDto[]; clips: ClipDto[] }
 export interface PublicStreamSummaryDto extends StreamSummaryDto { works: Array<{ id: string; slug: string; title: string; category: WorkCategory; coverUrl: string | null; posterUrl: string | null; episodeEnd: number | null; progressNote: string | null }>; activeVideoCount: number; totalVideoCount: number; clipCount: number; firstVideoCoverUrl: string | null }
 export interface PublicCalendarDayDto { date: string; streamCount: number; hasActiveVideo: boolean; quickTags: string[]; workTitles: string[]; streamIds: string[] }
-export interface PublicStreamListResponse { ok: true; items: PublicStreamSummaryDto[]; total: number; availableQuickTags: string[]; calendarMonth: string | null; calendarDays: PublicCalendarDayDto[] }
+export interface PublicStreamActivityDayDto { date: string; streamCount: number; totalDurationSec: number; hasActiveVideo: boolean; topTitle: string; streamIds: string[] }
+export interface PublicStreamListResponse { ok: true; items: PublicStreamSummaryDto[]; total: number; availableQuickTags: string[]; calendarMonth: string | null; calendarDays: PublicCalendarDayDto[]; activityDays: PublicStreamActivityDayDto[] }
 export type PublicStreamDetailDto = Omit<StreamDetailDto, "aiDraftJson">;
 export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; role: TrackedUpRole; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
 export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }

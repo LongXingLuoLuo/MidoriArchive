@@ -82,6 +82,24 @@ export {
   type StreamDetailTab,
 } from "./StreamDetailDialog";
 
+export {
+  StreamActivityHeatmap,
+  type HeatmapRangeValue,
+  type StreamActivityHeatmapProps,
+} from "./StreamActivityHeatmap";
+
+export {
+  StreamMiniCalendar,
+  type StreamMiniCalendarProps,
+} from "./StreamMiniCalendar";
+
+export {
+  StreamTimelineCard,
+  StreamTimelineCardSkeleton,
+  type StreamTimelineCardProps,
+  type StreamTimelineCardSkeletonProps,
+} from "./StreamTimelineCard";
+
 export { WorkDetailDialog, type WorkDetailDialogProps } from "./WorkDetailDialog";
 export {
   WorkDetailHeaderSummary,
