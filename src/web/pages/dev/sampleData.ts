@@ -341,6 +341,7 @@ export const SAMPLE_CLIPS: readonly ClipCardData[] = [
     bvid: "BV1xx411c7mD",
     title: "【切片】三分钟精剪名场面：弹幕瞬间刷屏",
     uploaderName: "奶绿切片机",
+    uploaderUid: "3546669201656045",
     coverUrl: LANDSCAPE_COVER_SECONDARY,
     durationSec: 222,
     pubDate: "2026-04-13T12:00:00Z",

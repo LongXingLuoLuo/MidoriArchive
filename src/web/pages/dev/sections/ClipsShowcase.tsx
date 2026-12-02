@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Scissors } from "lucide-react";
-import { ClipCard, ClipCardSkeleton } from "@/web/components/domain";
+import {
+  ClipCard,
+  ClipCardSkeleton,
+  ClipRow,
+  ClipRowSkeleton,
+} from "@/web/components/domain";
 import { Switch } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import {
@@ -24,8 +29,8 @@ export function ClipsShowcase({ density }: ClipsShowcaseProps) {
           <Scissors className="size-4" strokeWidth={1.75} aria-hidden="true" />
         }
         title="切片组件"
-        components="ClipCard / ClipCardSkeleton"
-        description="校验切片卡片在宽松/紧凑密度、超长标题、超一小时时长角标、缺图零角标与骨架占位下的表现。"
+        components="ClipCard / ClipCardSkeleton / ClipRow / ClipRowSkeleton"
+        description="校验切片卡片与行状列表在宽松/紧凑密度、缩略图显隐、UP 主独立外链、超长标题、超一小时时长角标、缺图零角标与骨架占位下的表现。"
       />
 
       <ShowcaseItemBlock
@@ -89,19 +94,65 @@ export function ClipsShowcase({ density }: ClipsShowcaseProps) {
       </ShowcaseItemBlock>
 
       <ShowcaseItemBlock
+        id="clip-row"
+        title="ClipRow · 行状列表显示"
+        note={`联动密度（${density}）与发布日期开关；第 1 条带 UP 主 UID 可独立跳转，第 2/3 条无 UID 静态展示`}
+      >
+        <div className="space-y-4 min-w-0">
+          <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+            {SAMPLE_CLIPS.map((clip) => (
+              <ClipRow
+                key={clip.id}
+                clip={clip}
+                density={density}
+                showPubDate={showClipPubDate}
+              />
+            ))}
+          </div>
+
+          <div className="space-y-2 min-w-0">
+            <p className="text-xs text-ink-secondary">
+              无缩略图紧凑模式（
+              <span className="font-mono text-ink-muted">
+                density=&quot;compact&quot; · showThumb=false
+              </span>
+              ，时长自动以时钟图标回填至元数据行）
+            </p>
+            <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+              {SAMPLE_CLIPS.map((clip) => (
+                <ClipRow
+                  key={`${clip.id}-no-thumb`}
+                  clip={clip}
+                  density="compact"
+                  showThumb={false}
+                  showPubDate={showClipPubDate}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
         id="clip-card-skeleton"
-        title="ClipCardSkeleton · 骨架占位"
+        title="ClipCardSkeleton & ClipRowSkeleton · 骨架占位"
         note={`当前密度：${density}`}
       >
-        <div
-          className={cn(
-            "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
-            density === "compact" ? "gap-3.5" : "gap-x-5 gap-y-5",
-          )}
-        >
-          <ClipCardSkeleton density={density} />
-          <ClipCardSkeleton density={density} />
-          <ClipCardSkeleton density={density} />
+        <div className="space-y-4 min-w-0">
+          <div
+            className={cn(
+              "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
+              density === "compact" ? "gap-3.5" : "gap-x-5 gap-y-5",
+            )}
+          >
+            <ClipCardSkeleton density={density} />
+            <ClipCardSkeleton density={density} />
+            <ClipCardSkeleton density={density} />
+          </div>
+
+          <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+            <ClipRowSkeleton density={density} count={2} />
+          </div>
         </div>
       </ShowcaseItemBlock>
     </section>

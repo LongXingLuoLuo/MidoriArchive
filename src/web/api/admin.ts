@@ -4,6 +4,7 @@ import type {
   BlocklistEntryDto,
   BlocklistTargetType,
   ChapterNotes,
+  ClipDto,
   ClipFilterConfig,
   ContributorDto,
   DanmakusLiveDto,
@@ -132,6 +133,25 @@ export interface UpdateStreamVideoInput {
   availability?: VideoAvailability;
   workAnchors?: Record<string, WorkAnchor>;
   chapterNotes?: ChapterNotes | null;
+}
+
+export interface ListAdminClipsParams { workId?: string; streamId?: string }
+export interface CreateAdminClipInput {
+  bvid: string;
+  workId?: string | null;
+  streamId?: string | null;
+  title?: string;
+  uploaderName?: string;
+  uploaderUid?: string | null;
+  coverUrl?: string | null;
+  durationSec?: number | null;
+  pubDate?: string | null;
+}
+export interface UpdateAdminClipInput {
+  workId?: string | null;
+  streamId?: string | null;
+  availability?: VideoAvailability;
+  title?: string;
 }
 
 export interface CreateTrackedUpInput {
@@ -470,6 +490,30 @@ export async function listDanmakusLives(
 // ============================================================================
 // Streams, Stream Works & Stream Videos
 // ============================================================================
+
+export async function listAdminClips(params?: ListAdminClipsParams, signal?: AbortSignal): Promise<ClipDto[]> {
+  const data = await requestJson<{ ok: true; items: ClipDto[] }>(
+    `/api/admin/clips${buildQuery({ workId: params?.workId, streamId: params?.streamId })}`, { method: "GET", signal });
+  return data.items;
+}
+
+export async function createAdminClip(input: CreateAdminClipInput): Promise<{ item: ClipDto; merged: boolean }> {
+  const data = await requestJson<{ ok: true; item: ClipDto; merged: boolean }>("/api/admin/clips", {
+    method: "POST", body: JSON.stringify(input),
+  });
+  return { item: data.item, merged: data.merged };
+}
+
+export async function updateAdminClip(id: string, patch: UpdateAdminClipInput): Promise<ClipDto> {
+  const data = await requestJson<{ ok: true; item: ClipDto }>(`/api/admin/clips/${encodeURIComponent(id)}`, {
+    method: "PATCH", body: JSON.stringify(patch),
+  });
+  return data.item;
+}
+
+export async function deleteAdminClip(id: string): Promise<void> {
+  await requestJson<{ ok: true; id: string }>(`/api/admin/clips/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
 
 export async function listStreams(
   params?: {

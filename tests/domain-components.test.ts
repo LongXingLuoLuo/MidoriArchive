@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkDto } from "../src/shared/types";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
+import { ClipRow, ClipRowSkeleton } from "../src/web/components/domain/ClipCard";
 import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
 import { AdminPageHeader } from "../src/web/components/admin/AdminPageHeader";
 import { AdminStateView } from "../src/web/components/admin/AdminStateView";
@@ -575,5 +576,56 @@ describe("inferEpisodeEndFromRange", () => {
     ["EP9007199254740992", null],
   ])("infers %s as %s", (range, expected) => {
     expect(inferEpisodeEndFromRange(range)).toBe(expected);
+  });
+});
+
+describe("ClipRow and ClipRowSkeleton", () => {
+  it("renders the stretched video link and protected thumbnail with duration badge", () => {
+    const markup = render(createElement(ClipRow, { clip, showThumb: true }));
+    expect(markup).toMatch(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD" target="_blank" rel="noopener noreferrer" aria-label="前往 B 站观看切片：切片标题" class="absolute inset-0 z-0 [^"]*"><\/a>/);
+    expect(markup).toContain('data-slot="cover-media"');
+    expect(markup).toMatch(/<img[^>]*referrerpolicy="no-referrer"/i);
+    expect(markup).toMatch(/absolute right-2 z-20 bottom-2"><span[^>]*class="[^"]*ui-cover-badge[^"]*"[^>]*>01:05<\/span>/);
+  });
+
+  it("renders an independent uploader link only when a UID exists", () => {
+    const linked = render(createElement(ClipRow, { clip: { ...clip, uploaderUid: "12345" } }));
+    expect(linked).toMatch(/<a href="https:\/\/space\.bilibili\.com\/12345" target="_blank" rel="noopener noreferrer"[^>]*class="[^"]*\brelative z-10\b[^"]*"[^>]*>.*?测试UP.*?<\/a>/);
+    expect(linked.match(/<a /g)).toHaveLength(2);
+    const unlinked = render(createElement(ClipRow, { clip }));
+    expect(unlinked).not.toContain("space.bilibili.com/");
+    expect(unlinked.match(/<a /g)).toHaveLength(1);
+  });
+
+  it("shows only the date portion when publication dates are enabled", () => {
+    const shown = render(createElement(ClipRow, { clip, showPubDate: true }));
+    expect(shown).toContain(">2025-02-03</span>");
+    expect(shown).not.toContain("12:34:56");
+    expect(render(createElement(ClipRow, { clip, showPubDate: false }))).not.toContain("2025-02-03");
+  });
+
+  it("replaces the default external link icon with trailing content", () => {
+    expect(render(createElement(ClipRow, { clip }))).toContain("lucide-external-link");
+    const markup = render(createElement(ClipRow, {
+      clip,
+      trailing: createElement("button", null, "自定义操作"),
+    }));
+    expect(markup).toContain('<div class="relative z-10 shrink-0"><button>自定义操作</button></div>');
+    expect(markup).not.toContain("lucide-external-link");
+  });
+
+  it("renders duration in the metadata without a thumbnail", () => {
+    const markup = render(createElement(ClipRow, { clip: { ...clip, durationSec: 222 }, showThumb: false }));
+    expect(markup).not.toContain('data-slot="cover-media"');
+    expect(markup).toMatch(/lucide-clock[^>]*>.*?<\/svg><span>03:42<\/span>/);
+  });
+
+  it("renders two skeleton rows with optional thumbnails", () => {
+    const shown = render(createElement(ClipRowSkeleton, { count: 2, className: "test-clip-skeleton" }));
+    expect(shown.match(/<div aria-hidden="true" class="[^"]*test-clip-skeleton[^"]*">/g)).toHaveLength(2);
+    expect(shown.match(/aspect-video/g)).toHaveLength(2);
+    const hidden = render(createElement(ClipRowSkeleton, { count: 2, showThumb: false, className: "test-clip-skeleton" }));
+    expect(hidden.match(/<div aria-hidden="true" class="[^"]*test-clip-skeleton[^"]*">/g)).toHaveLength(2);
+    expect(hidden).not.toContain("aspect-video");
   });
 });

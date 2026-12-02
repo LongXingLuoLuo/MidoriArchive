@@ -5,7 +5,8 @@ import { normalizeBvid } from "../../shared/bilibili";
 import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES } from "../../shared/types";
 import { createDb } from "../db";
-import { blocklist, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
+import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
+import type { ClipDto } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
@@ -37,6 +38,10 @@ const notes = z.object({ authorName: nonempty, authorUid: uid.nullable().optiona
   items: z.array(z.object({ page: z.number().int().positive(), startSec: z.number().int().nonnegative(), title: nonempty }).strict()) }).strict();
 const videoSchema = z.object({ bvid: nonempty, workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
 const videoPatch = z.object({ availability: z.enum(["active", "broken"]).optional(), workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
+const clipLinks = { workId: nonempty.nullable().optional(), streamId: nonempty.nullable().optional() };
+const clipSchema = z.object({ bvid: nonempty, ...clipLinks, title: nonempty.optional(), uploaderName: nonempty.optional(),
+  uploaderUid: uid.nullable().optional(), coverUrl: nullable, durationSec: z.number().int().nonnegative().nullable().optional(), pubDate: nullable }).strict();
+const clipPatch = z.object({ ...clipLinks, availability: z.enum(["active", "broken"]).optional(), title: nonempty.optional() }).strict();
 const contributorSchema = z.object({ uid: uid.nullable().optional(), name: nonempty.optional(), role: nonempty.optional(), contributionNote: nullable, linkUrl: nullable }).strict();
 class ApiError extends Error { constructor(public status: 400 | 404 | 409, message: string, public details?: unknown) { super(message); } }
 async function body<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
@@ -135,6 +140,52 @@ async function videoMetadata(database: ReturnType<typeof createDb>, bvidInput: s
   await checkBlocked(database, { bvid }); const metadata = await fetchBilibiliVideoMetadata(bvid);
   await checkBlocked(database, { bvid, uid: metadata.uploaderUid }); return { ...metadata, bvid };
 }
+const toClipDto = (row: typeof clips.$inferSelect): ClipDto => ({ ...row, availability: row.availability as ClipDto["availability"] });
+async function validateClipLinks(database: ReturnType<typeof createDb>, data: { workId?: string | null; streamId?: string | null }) {
+  if (data.workId && !(await database.select({ id: works.id }).from(works).where(eq(works.id, data.workId)))[0]) invalid("Unknown work ID");
+  if (data.streamId && !(await database.select({ id: streams.id }).from(streams).where(eq(streams.id, data.streamId)))[0]) invalid("Unknown stream ID");
+}
+async function getClip(database: ReturnType<typeof createDb>, id: string) {
+  const [row] = await database.select().from(clips).where(eq(clips.id, id)); if (!row) missing(); return row;
+}
+adminRoutes.get("/clips", async c => {
+  const { workId, streamId } = c.req.query();
+  const rows = await db(c).select().from(clips).where(and(workId ? eq(clips.workId, workId) : undefined, streamId ? eq(clips.streamId, streamId) : undefined))
+    .orderBy(desc(clips.pubDate), desc(clips.createdAt));
+  return c.json({ ok: true, items: rows.map(toClipDto) });
+});
+adminRoutes.post("/clips", async c => {
+  const data = await body(c, clipSchema), database = db(c);
+  if (!data.workId && !data.streamId) invalid("请至少关联一部作品或一场直播");
+  const bvid = normalizeBvid(data.bvid); if (!bvid) invalid("请输入有效的 B 站视频链接或 BV 号");
+  await validateClipLinks(database, data);
+  await checkBlocked(database, { bvid, uid: data.uploaderUid });
+  const metadata = data.title && data.uploaderName ? null : await videoMetadata(database, bvid);
+  const duration = metadata?.pages.reduce((sum, page) => sum + (page.durationSec ?? 0), 0) ?? 0;
+  const values = { title: data.title ?? metadata!.title, uploaderName: data.uploaderName ?? metadata!.uploaderName,
+    uploaderUid: data.uploaderUid !== undefined ? data.uploaderUid : metadata?.uploaderUid || null,
+    coverUrl: data.coverUrl !== undefined ? data.coverUrl : metadata?.coverUrl ?? null,
+    durationSec: data.durationSec !== undefined ? data.durationSec : duration > 0 ? Math.round(duration) : null,
+    pubDate: data.pubDate !== undefined ? data.pubDate : metadata?.pubDate ?? null, availability: "active", updatedAt: now() };
+  const [old] = await database.select().from(clips).where(eq(clips.bvid, bvid));
+  if (old) {
+    await database.update(clips).set({ ...values, ...(data.workId !== undefined ? { workId: data.workId } : {}), ...(data.streamId !== undefined ? { streamId: data.streamId } : {}) }).where(eq(clips.id, old.id));
+    return c.json({ ok: true, item: toClipDto(await getClip(database, old.id)), merged: true });
+  }
+  const id = crypto.randomUUID();
+  await database.insert(clips).values({ ...values, id, bvid, workId: data.workId ?? null, streamId: data.streamId ?? null, createdAt: values.updatedAt });
+  return c.json({ ok: true, item: toClipDto(await getClip(database, id)), merged: false }, 201);
+});
+adminRoutes.patch("/clips/:id", async c => {
+  const data = await body(c, clipPatch), database = db(c), id = c.req.param("id");
+  await getClip(database, id); await validateClipLinks(database, data);
+  await database.update(clips).set({ ...data, updatedAt: now() }).where(eq(clips.id, id));
+  return c.json({ ok: true, item: toClipDto(await getClip(database, id)) });
+});
+adminRoutes.delete("/clips/:id", async c => {
+  const database = db(c), id = c.req.param("id"); await getClip(database, id);
+  await database.delete(clips).where(eq(clips.id, id)); return c.json({ ok: true, id });
+});
 async function insertVideo(database: ReturnType<typeof createDb>, streamId: string, data: z.infer<typeof videoSchema>, metadata: Awaited<ReturnType<typeof videoMetadata>>) {
   await checkBlocked(database, { uid: data.chapterNotes?.authorUid });
   const id = crypto.randomUUID(), timestamp = now();

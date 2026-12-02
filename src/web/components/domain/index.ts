@@ -34,9 +34,13 @@ export { WatchlistRow, type WatchlistRowProps } from "./WatchlistRow";
 export {
   ClipCard,
   ClipCardSkeleton,
+  ClipRow,
+  ClipRowSkeleton,
   type ClipCardData,
   type ClipCardProps,
   type ClipCardSkeletonProps,
+  type ClipRowProps,
+  type ClipRowSkeletonProps,
 } from "./ClipCard";
 
 export {

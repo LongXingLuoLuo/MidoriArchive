@@ -19,7 +19,7 @@ import {
 } from "@/web/api/public";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
-  ClipCard,
+  ClipRow,
   WatchlistRow,
 } from "@/web/components/domain";
 import { WatchlistRowSkeleton } from "@/web/components/domain/Skeletons";
@@ -329,9 +329,9 @@ export function WorkDetailPage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-5">
+          <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
             {clips.map((clip) => (
-              <ClipCard key={clip.id} clip={clip} />
+              <ClipRow key={clip.id} clip={clip} />
             ))}
           </div>
         </section>

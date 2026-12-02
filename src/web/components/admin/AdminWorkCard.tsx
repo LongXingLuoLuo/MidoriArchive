@@ -8,6 +8,7 @@ import {
   Minus,
   MoreHorizontal,
   Plus,
+  Scissors,
   Tag,
   Trash2,
 } from "lucide-react";
@@ -48,6 +49,7 @@ export interface AdminWorkCardProps {
   onEpisodeStep?: (work: WorkDto, delta: -1 | 1) => void;
   onOpenArtwork?: (work: WorkDto) => void;
   onOpenRebind?: (work: WorkDto) => void;
+  onOpenClips?: (work: WorkDto) => void;
   /** 外部托管作品「调整分类与状态」；未传入时回退调用 onOpenEdit */
   onOpenReclassify?: (work: WorkDto) => void;
   /** 手动录入作品「编辑元数据」 */
@@ -67,6 +69,7 @@ export function AdminWorkCard({
   onEpisodeStep,
   onOpenArtwork,
   onOpenRebind,
+  onOpenClips,
   onOpenReclassify,
   onOpenEdit,
   onRequestDelete,
@@ -322,6 +325,16 @@ export function AdminWorkCard({
                     编辑元数据
                   </DropdownMenuItem>
                 )}
+                {onOpenClips ? (
+                  <DropdownMenuItem onSelect={() => onOpenClips(work)}>
+                    <Scissors
+                      className="size-4"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    管理切片
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   variant="destructive"

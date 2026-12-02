@@ -95,7 +95,7 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
     group: "媒体与作品",
     title: "切片",
     description:
-      "切片卡片密度响应、时长角标边界、弹窗紧凑态对照与骨架占位校验。",
+      "切片卡片与行状条目密度响应、缩略图显隐、时长角标边界与骨架占位校验。",
     icon: Scissors,
     items: [
       { id: "clip-card", name: "ClipCard", label: "切片卡片" },
@@ -104,6 +104,7 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
         name: "ClipCard · 密度对照",
         label: "宽松态 vs 紧凑态",
       },
+      { id: "clip-row", name: "ClipRow", label: "行状切片条目" },
       {
         id: "clip-card-skeleton",
         name: "ClipCardSkeleton",

@@ -13,7 +13,9 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  EyeOff,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Radio,
@@ -27,6 +29,7 @@ import {
 import { siteConfig } from "@/config/site.config";
 import { normalizeBvid } from "@/shared/bilibili";
 import type {
+  ClipDto,
   DanmakusLiveDto,
   StreamDetailDto,
   StreamStatus,
@@ -41,16 +44,20 @@ import {
   batchCreateWorks,
   batchImportDanmakusStreams,
   batchUpdateStreamStatus,
+  createAdminClip,
   createStream,
   createWork,
+  deleteAdminClip,
   deleteStream,
   deleteStreamVideo,
+  getStream,
   getStreamQuickTags,
   listDanmakusLives,
   listStreamsWithDetail,
   listWorks,
   removeStreamWork,
   syncStreamVideo,
+  updateAdminClip,
   updateStream,
   updateStreamStatus,
   updateStreamVideo,
@@ -67,6 +74,7 @@ import {
   InboxStreamRow,
 } from "@/web/components/admin/InboxStreamRow";
 import { InboxVideoRow } from "@/web/components/admin/InboxVideoRow";
+import { ClipRow } from "@/web/components/domain";
 import {
   Badge,
   Button,
@@ -82,6 +90,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
   Popover,
@@ -952,6 +962,8 @@ function DanmakusImportDialog({
 // Dialog 2: Notion-Style Wide 2-Column Edit Stream Dialog
 // ============================================================================
 
+const CLIP_WORK_NONE = "__none__";
+
 interface EditStreamDialogProps {
   stream: StreamDetailDto | null;
   quickTagOptions: string[];
@@ -964,6 +976,7 @@ interface EditStreamDialogProps {
   ) => void;
   onRequestDeleteStream: (stream: StreamDetailDto) => void;
   onRequestDeleteVideo: (streamId: string, video: StreamVideoDto) => void;
+  onRequestDeleteClip: (streamId: string, clip: ClipDto) => void;
   onOpenExternalWorkPicker: (
     stream: StreamDetailDto,
     initialQuery?: string,
@@ -979,6 +992,7 @@ function EditStreamDialog({
   onStreamStatusChanged,
   onRequestDeleteStream,
   onRequestDeleteVideo,
+  onRequestDeleteClip,
   onOpenExternalWorkPicker,
 }: EditStreamDialogProps) {
   // 标题静默输入
@@ -1025,15 +1039,23 @@ function EditStreamDialog({
     Record<string, string | null>
   >({});
 
+  // 右栏 · 相关切片添加与管理
+  const [clipBvidInput, setClipBvidInput] = useState("");
+  const [clipWorkId, setClipWorkId] = useState<string>(CLIP_WORK_NONE);
+  const [addingClip, setAddingClip] = useState(false);
+  const [busyClipIds, setBusyClipIds] = useState<Record<string, boolean>>({});
+
   // 状态流转
   const [statusBusy, setStatusBusy] = useState<StreamStatus | null>(null);
 
   const prevStreamIdRef = useRef<string | null>(null);
+  const prevWorkCountRef = useRef<number>(0);
   const savingWorkIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!stream) {
       prevStreamIdRef.current = null;
+      prevWorkCountRef.current = 0;
       return;
     }
 
@@ -1058,7 +1080,29 @@ function EditStreamDialog({
       setSyncingVideoIds({});
       setTogglingVideoIds({});
       setSavingAnchorByVideo({});
+      setClipBvidInput("");
+      setBusyClipIds({});
+      setClipWorkId(
+        stream.works.length === 1 ? stream.works[0].workId : CLIP_WORK_NONE,
+      );
+    } else {
+      const prevCount = prevWorkCountRef.current;
+      setClipWorkId((current) => {
+        if (
+          current !== CLIP_WORK_NONE &&
+          !stream.works.some((w) => w.workId === current)
+        ) {
+          return stream.works.length === 1
+            ? stream.works[0].workId
+            : CLIP_WORK_NONE;
+        }
+        if (prevCount === 0 && stream.works.length === 1) {
+          return stream.works[0].workId;
+        }
+        return current;
+      });
     }
+    prevWorkCountRef.current = stream.works.length;
   }, [stream]);
 
   useEffect(() => {
@@ -1379,6 +1423,132 @@ function EditStreamDialog({
     }
   };
 
+  const workTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const link of stream?.works ?? []) {
+      map.set(link.workId, link.work.title);
+    }
+    return map;
+  }, [stream]);
+
+  const effectiveClipWorkId = useMemo(() => {
+    if (!stream || stream.works.length === 0) return CLIP_WORK_NONE;
+    if (
+      clipWorkId !== CLIP_WORK_NONE &&
+      stream.works.some((w) => w.workId === clipWorkId)
+    ) {
+      return clipWorkId;
+    }
+    return CLIP_WORK_NONE;
+  }, [stream, clipWorkId]);
+
+  const refreshStreamDetail = async (
+    streamId: string,
+    fallback: StreamDetailDto,
+  ) => {
+    try {
+      const refreshed = await getStream(streamId);
+      onStreamReplaced(refreshed);
+    } catch {
+      onStreamReplaced(fallback);
+    }
+  };
+
+  const handleAddClip = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!stream || addingClip) return;
+    const trimmed = clipBvidInput.trim();
+    if (!trimmed) return;
+
+    const selectedWorkId =
+      effectiveClipWorkId !== CLIP_WORK_NONE ? effectiveClipWorkId : null;
+
+    setAddingClip(true);
+    try {
+      const { item, merged } = await createAdminClip({
+        bvid: trimmed,
+        streamId: stream.id,
+        workId: selectedWorkId,
+      });
+      setClipBvidInput("");
+      const fallbackClips = stream.clips.some((c) => c.id === item.id)
+        ? stream.clips.map((c) => (c.id === item.id ? item : c))
+        : [item, ...stream.clips];
+      await refreshStreamDetail(stream.id, {
+        ...stream,
+        clips: fallbackClips,
+      });
+      toast.success(merged ? "已合并关联该切片" : "已添加切片");
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setAddingClip(false);
+    }
+  };
+
+  const handleUpdateClipWork = async (
+    clip: ClipDto,
+    nextWorkId: string | null,
+  ) => {
+    if (!stream || busyClipIds[clip.id] || clip.workId === nextWorkId) return;
+    setBusyClipIds((prev) => ({ ...prev, [clip.id]: true }));
+    try {
+      const updated = await updateAdminClip(clip.id, { workId: nextWorkId });
+      await refreshStreamDetail(stream.id, {
+        ...stream,
+        clips: stream.clips.map((c) => (c.id === updated.id ? updated : c)),
+      });
+      const workTitle = nextWorkId ? workTitleById.get(nextWorkId) : null;
+      toast.success(
+        workTitle ? `已将切片归属至《${workTitle}》` : "已取消切片作品绑定",
+      );
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setBusyClipIds((prev) => {
+        const next = { ...prev };
+        delete next[clip.id];
+        return next;
+      });
+    }
+  };
+
+  const handleToggleClipAvailability = async (
+    clip: ClipDto,
+    nextAvailability: VideoAvailability,
+  ) => {
+    if (
+      !stream ||
+      busyClipIds[clip.id] ||
+      clip.availability === nextAvailability
+    ) {
+      return;
+    }
+    setBusyClipIds((prev) => ({ ...prev, [clip.id]: true }));
+    try {
+      const updated = await updateAdminClip(clip.id, {
+        availability: nextAvailability,
+      });
+      await refreshStreamDetail(stream.id, {
+        ...stream,
+        clips: stream.clips.map((c) => (c.id === updated.id ? updated : c)),
+      });
+      toast.success(
+        nextAvailability === "active"
+          ? "已将切片恢复为可用"
+          : "已将切片标记为已失效",
+      );
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setBusyClipIds((prev) => {
+        const next = { ...prev };
+        delete next[clip.id];
+        return next;
+      });
+    }
+  };
+
   const handleChangeStatus = async (
     nextStatus: StreamStatus,
     closeAfter = false,
@@ -1411,7 +1581,14 @@ function EditStreamDialog({
     <Dialog
       open={Boolean(stream)}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && !savingTitle && !savingTime && !addingVideo && !statusBusy) {
+        if (
+          !nextOpen &&
+          !savingTitle &&
+          !savingTime &&
+          !addingVideo &&
+          !addingClip &&
+          !statusBusy
+        ) {
           onClose();
         }
       }}
@@ -2016,143 +2193,399 @@ function EditStreamDialog({
                 </section>
               </div>
 
-              {/* 右栏 · 录播源（独立紧凑列） */}
-              <div className="min-w-0 p-5 sm:p-6 space-y-3 border-t border-line lg:border-t-0 lg:border-l lg:overflow-y-auto">
-                <div className="flex items-center justify-between gap-2">
+              {/* 右栏 · 录播源与相关切片（独立紧凑列） */}
+              <div className="min-w-0 p-5 sm:p-6 space-y-5 border-t border-line lg:border-t-0 lg:border-l lg:overflow-y-auto">
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                        录播源
+                      </h3>
+                      <span className="text-xs font-mono tabular-nums text-ink-muted">
+                        ({stream.videos.length})
+                      </span>
+                    </div>
+
+                    <Popover
+                      open={bvidPopoverOpen}
+                      onOpenChange={(nextOpen) => {
+                        setBvidPopoverOpen(nextOpen);
+                        if (!nextOpen) setBvidError(null);
+                      }}
+                    >
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-xs text-ink-secondary hover:text-ink"
+                        >
+                          <Plus
+                            className="size-3"
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
+                          补挂 BV
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="end"
+                        sideOffset={6}
+                        className="w-72 p-3"
+                      >
+                        <form
+                          onSubmit={handleAddVideo}
+                          noValidate
+                          className="space-y-2.5"
+                        >
+                          <p className="text-xs font-semibold text-ink">
+                            补挂 B 站录播源
+                          </p>
+                          <Input
+                            autoFocus
+                            aria-label="贴入 BV 号或 B 站视频链接补挂录播"
+                            aria-invalid={Boolean(bvidError)}
+                            value={bvidInput}
+                            onChange={(e) => {
+                              setBvidInput(e.target.value);
+                              if (bvidError) setBvidError(null);
+                            }}
+                            placeholder="贴入 BV 号或视频链接..."
+                            className="h-8 font-mono text-xs"
+                          />
+                          {bvidError ? (
+                            <p className="text-[11px] text-status-danger">
+                              {bvidError}
+                            </p>
+                          ) : null}
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={addingVideo}
+                              onClick={() => setBvidPopoverOpen(false)}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={addingVideo || !bvidInput.trim()}
+                            >
+                              {addingVideo ? (
+                                <Loader2
+                                  className="size-3 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                              确认挂载
+                            </Button>
+                          </div>
+                        </form>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  {stream.videos.length === 0 ? (
+                    <p className="text-xs text-ink-muted py-2">
+                      本场暂无录播源，可点击右上角「+ 补挂 BV」添加。
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-line">
+                      {stream.videos.map((video) => (
+                        <InboxVideoRow
+                          key={video.id}
+                          video={video}
+                          linkedWorks={stream.works}
+                          syncing={Boolean(syncingVideoIds[video.id])}
+                          togglingAvailability={Boolean(
+                            togglingVideoIds[video.id],
+                          )}
+                          savingAnchorWorkId={
+                            savingAnchorByVideo[video.id] ?? null
+                          }
+                          onSync={(target) => void handleSyncVideo(target)}
+                          onToggleAvailability={(target, nextAvailability) =>
+                            void handleToggleVideoAvailability(
+                              target,
+                              nextAvailability,
+                            )
+                          }
+                          onSaveAnchor={(target, workId, workTitle, nextAnchor) =>
+                            void handleSaveVideoAnchor(
+                              target,
+                              workId,
+                              workTitle,
+                              nextAnchor,
+                            )
+                          }
+                          onRequestDelete={(target) =>
+                            onRequestDeleteVideo(stream.id, target)
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* 相关切片添加与管理 */}
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                      录播源
+                      相关切片
                     </h3>
                     <span className="text-xs font-mono tabular-nums text-ink-muted">
-                      ({stream.videos.length})
+                      {stream.clips.length} 条
                     </span>
-                    {stream.clips.length > 0 ? (
-                      <span className="text-[11px] font-mono tabular-nums text-ink-muted">
-                        · 切片 {stream.clips.length}
-                      </span>
-                    ) : null}
                   </div>
 
-                  <Popover
-                    open={bvidPopoverOpen}
-                    onOpenChange={(nextOpen) => {
-                      setBvidPopoverOpen(nextOpen);
-                      if (!nextOpen) setBvidError(null);
-                    }}
+                  <form
+                    onSubmit={handleAddClip}
+                    noValidate
+                    className="space-y-2"
                   >
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 px-2 text-xs text-ink-secondary hover:text-ink"
-                      >
-                        <Plus
-                          className="size-3"
-                          strokeWidth={2}
-                          aria-hidden="true"
-                        />
-                        补挂 BV
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      align="end"
-                      sideOffset={6}
-                      className="w-72 p-3"
-                    >
-                      <form
-                        onSubmit={handleAddVideo}
-                        noValidate
-                        className="space-y-2.5"
-                      >
-                        <p className="text-xs font-semibold text-ink">
-                          补挂 B 站录播源
-                        </p>
-                        <Input
-                          autoFocus
-                          aria-label="贴入 BV 号或 B 站视频链接补挂录播"
-                          aria-invalid={Boolean(bvidError)}
-                          value={bvidInput}
-                          onChange={(e) => {
-                            setBvidInput(e.target.value);
-                            if (bvidError) setBvidError(null);
-                          }}
-                          placeholder="贴入 BV 号或视频链接..."
-                          className="h-8 font-mono text-xs"
-                        />
-                        {bvidError ? (
-                          <p className="text-[11px] text-status-danger">
-                            {bvidError}
-                          </p>
-                        ) : null}
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={addingVideo}
-                            onClick={() => setBvidPopoverOpen(false)}
-                          >
-                            取消
-                          </Button>
-                          <Button
-                            type="submit"
-                            size="sm"
-                            disabled={addingVideo || !bvidInput.trim()}
-                          >
-                            {addingVideo ? (
-                              <Loader2
-                                className="size-3 animate-spin"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            确认挂载
-                          </Button>
-                        </div>
-                      </form>
-                    </PopoverContent>
-                  </Popover>
-                </div>
-
-                {stream.videos.length === 0 ? (
-                  <p className="text-xs text-ink-muted py-2">
-                    本场暂无录播源，可点击右上角「+ 补挂 BV」添加。
-                  </p>
-                ) : (
-                  <div className="divide-y divide-line">
-                    {stream.videos.map((video) => (
-                      <InboxVideoRow
-                        key={video.id}
-                        video={video}
-                        linkedWorks={stream.works}
-                        syncing={Boolean(syncingVideoIds[video.id])}
-                        togglingAvailability={Boolean(
-                          togglingVideoIds[video.id],
-                        )}
-                        savingAnchorWorkId={
-                          savingAnchorByVideo[video.id] ?? null
-                        }
-                        onSync={(target) => void handleSyncVideo(target)}
-                        onToggleAvailability={(target, nextAvailability) =>
-                          void handleToggleVideoAvailability(
-                            target,
-                            nextAvailability,
-                          )
-                        }
-                        onSaveAnchor={(target, workId, workTitle, nextAnchor) =>
-                          void handleSaveVideoAnchor(
-                            target,
-                            workId,
-                            workTitle,
-                            nextAnchor,
-                          )
-                        }
-                        onRequestDelete={(target) =>
-                          onRequestDeleteVideo(stream.id, target)
-                        }
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Input
+                        aria-label="贴 B 站切片链接或 BV 号"
+                        value={clipBvidInput}
+                        disabled={addingClip}
+                        onChange={(e) => setClipBvidInput(e.target.value)}
+                        placeholder="贴 B 站切片链接或 BV 号..."
+                        className="flex-1 min-w-0 font-mono placeholder:font-sans"
                       />
-                    ))}
-                  </div>
-                )}
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={addingClip || !clipBvidInput.trim()}
+                        className="shrink-0"
+                      >
+                        {addingClip ? (
+                          <Loader2
+                            className="size-3.5 animate-spin"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        添加
+                      </Button>
+                    </div>
+
+                    {stream.works.length > 0 ? (
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] text-ink-muted shrink-0">
+                          归属作品
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <Select
+                            value={effectiveClipWorkId}
+                            disabled={addingClip}
+                            onValueChange={setClipWorkId}
+                          >
+                            <SelectTrigger
+                              aria-label="选择切片归属作品"
+                              className="h-8 sm:h-7 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={CLIP_WORK_NONE}>
+                                仅关联本场（不绑作品）
+                              </SelectItem>
+                              {stream.works.map((link) => (
+                                <SelectItem
+                                  key={link.workId}
+                                  value={link.workId}
+                                >
+                                  {link.work.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    ) : null}
+                  </form>
+
+                  {stream.clips.length === 0 ? (
+                    <p className="text-xs text-ink-muted py-1">
+                      暂无相关切片，可粘贴 B 站链接手动补充。
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-line border-t border-b border-line">
+                      {stream.clips.map((clip) => {
+                        const isBroken = clip.availability !== "active";
+                        const isClipBusy = Boolean(busyClipIds[clip.id]);
+                        const linkedWorkTitle = clip.workId
+                          ? (workTitleById.get(clip.workId) ?? null)
+                          : null;
+                        const hasBadges = isBroken || Boolean(linkedWorkTitle);
+
+                        return (
+                          <ClipRow
+                            key={clip.id}
+                            clip={clip}
+                            density="compact"
+                            showPubDate={false}
+                            className="px-1"
+                            trailing={
+                              <div className="flex items-center gap-1 shrink-0">
+                                {hasBadges ? (
+                                  <div className="flex flex-col items-end gap-0.5 min-w-0">
+                                    {isBroken ? (
+                                      <Badge variant="default">已失效</Badge>
+                                    ) : null}
+                                    {linkedWorkTitle ? (
+                                      <Badge
+                                        variant="default"
+                                        title={linkedWorkTitle}
+                                        className="max-w-[84px]"
+                                      >
+                                        <span className="min-w-0 truncate">
+                                          {linkedWorkTitle}
+                                        </span>
+                                      </Badge>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      disabled={isClipBusy}
+                                      aria-label="切片操作"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="size-8 shrink-0 text-ink-muted hover:text-ink"
+                                    >
+                                      {isClipBusy ? (
+                                        <Loader2
+                                          className="size-4 animate-spin"
+                                          strokeWidth={1.75}
+                                          aria-hidden="true"
+                                        />
+                                      ) : (
+                                        <MoreHorizontal
+                                          className="size-4"
+                                          strokeWidth={1.75}
+                                          aria-hidden="true"
+                                        />
+                                      )}
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    align="end"
+                                    className="w-48"
+                                  >
+                                    {stream.works.length > 0 ? (
+                                      <>
+                                        <DropdownMenuLabel className="text-[11px] py-1">
+                                          归属作品
+                                        </DropdownMenuLabel>
+                                        <DropdownMenuItem
+                                          disabled={isClipBusy}
+                                          onSelect={() =>
+                                            void handleUpdateClipWork(
+                                              clip,
+                                              null,
+                                            )
+                                          }
+                                        >
+                                          <span className="flex-1 truncate">
+                                            仅关联本场（不绑作品）
+                                          </span>
+                                          {clip.workId === null ? (
+                                            <Check
+                                              className="size-3.5 shrink-0 text-ink"
+                                              strokeWidth={1.75}
+                                              aria-hidden="true"
+                                            />
+                                          ) : null}
+                                        </DropdownMenuItem>
+                                        {stream.works.map((link) => {
+                                          const selected =
+                                            clip.workId === link.workId;
+                                          return (
+                                            <DropdownMenuItem
+                                              key={link.workId}
+                                              disabled={isClipBusy}
+                                              onSelect={() =>
+                                                void handleUpdateClipWork(
+                                                  clip,
+                                                  link.workId,
+                                                )
+                                              }
+                                            >
+                                              <span
+                                                className="flex-1 truncate"
+                                                title={link.work.title}
+                                              >
+                                                {link.work.title}
+                                              </span>
+                                              {selected ? (
+                                                <Check
+                                                  className="size-3.5 shrink-0 text-ink"
+                                                  strokeWidth={1.75}
+                                                  aria-hidden="true"
+                                                />
+                                              ) : null}
+                                            </DropdownMenuItem>
+                                          );
+                                        })}
+                                        <DropdownMenuSeparator />
+                                      </>
+                                    ) : null}
+
+                                    <DropdownMenuItem
+                                      disabled={isClipBusy}
+                                      onSelect={() =>
+                                        void handleToggleClipAvailability(
+                                          clip,
+                                          isBroken ? "active" : "broken",
+                                        )
+                                      }
+                                    >
+                                      {isBroken ? (
+                                        <RotateCcw
+                                          className="size-3.5"
+                                          strokeWidth={1.75}
+                                          aria-hidden="true"
+                                        />
+                                      ) : (
+                                        <EyeOff
+                                          className="size-3.5"
+                                          strokeWidth={1.75}
+                                          aria-hidden="true"
+                                        />
+                                      )}
+                                      {isBroken ? "恢复为可用" : "标记为已失效"}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      disabled={isClipBusy}
+                                      onSelect={() =>
+                                        onRequestDeleteClip(stream.id, clip)
+                                      }
+                                    >
+                                      <Trash2
+                                        className="size-3.5"
+                                        strokeWidth={1.75}
+                                        aria-hidden="true"
+                                      />
+                                      删除切片
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
               </div>
             </div>
 
@@ -2303,6 +2736,10 @@ export function InboxManager() {
   const [deleteVideoTarget, setDeleteVideoTarget] = useState<{
     streamId: string;
     video: StreamVideoDto;
+  } | null>(null);
+  const [deleteClipTarget, setDeleteClipTarget] = useState<{
+    streamId: string;
+    clip: ClipDto;
   } | null>(null);
   const [deletingAction, setDeletingAction] = useState(false);
 
@@ -2493,6 +2930,22 @@ export function InboxManager() {
         );
         setDeleteVideoTarget(null);
         toast.success(`已移除录播 ${video.bvid}`);
+      } else if (deleteClipTarget) {
+        const { streamId, clip } = deleteClipTarget;
+        await deleteAdminClip(clip.id);
+        try {
+          const refreshed = await getStream(streamId);
+          handleStreamReplaced(refreshed);
+        } catch {
+          const removeClip = (s: StreamDetailDto): StreamDetailDto =>
+            s.id === streamId
+              ? { ...s, clips: s.clips.filter((c) => c.id !== clip.id) }
+              : s;
+          setStreams((prev) => prev.map(removeClip));
+          setEditingStream((prev) => (prev ? removeClip(prev) : prev));
+        }
+        setDeleteClipTarget(null);
+        toast.success(`已删除切片 ${clip.bvid}`);
       }
     } catch (err) {
       toast.error(extractErrorMessage(err));
@@ -2956,6 +3409,9 @@ export function InboxManager() {
         onRequestDeleteVideo={(streamId, video) =>
           setDeleteVideoTarget({ streamId, video })
         }
+        onRequestDeleteClip={(streamId, clip) =>
+          setDeleteClipTarget({ streamId, clip })
+        }
         onOpenExternalWorkPicker={(target, initialQuery) =>
           setPickerState({ stream: target, initialQuery })
         }
@@ -2992,18 +3448,27 @@ export function InboxManager() {
 
       {/* ==================== 删除确认弹窗 ==================== */}
       <AdminConfirmDialog
-        open={Boolean(deleteStreamTarget || deleteVideoTarget)}
+        open={Boolean(deleteStreamTarget || deleteVideoTarget || deleteClipTarget)}
         onOpenChange={(open) => {
           if (!open && !deletingAction) {
             setDeleteStreamTarget(null);
             setDeleteVideoTarget(null);
+            setDeleteClipTarget(null);
           }
         }}
-        title={deleteStreamTarget ? "确认删除直播场次？" : "确认删除录播源？"}
+        title={
+          deleteStreamTarget
+            ? "确认删除直播场次？"
+            : deleteVideoTarget
+              ? "确认删除录播源？"
+              : "确认删除切片？"
+        }
         description={
           deleteStreamTarget
             ? `即将永久删除场次「${deleteStreamTarget.title}」（${deleteStreamTarget.streamDate}）及其挂载的 ${deleteStreamTarget.videos.length} 条录播与作品关联记录（作品档案本身保留）。此操作不可撤销。`
-            : `即将从本场移除录播源 ${deleteVideoTarget?.video.bvid}（UP：${deleteVideoTarget?.video.uploaderName}）及其落点配置。此操作不可撤销。`
+            : deleteVideoTarget
+              ? `即将从本场移除录播源 ${deleteVideoTarget.video.bvid}（UP：${deleteVideoTarget.video.uploaderName}）及其落点配置。此操作不可撤销。`
+              : `即将永久删除切片「${deleteClipTarget?.clip.title ?? ""}」（${deleteClipTarget?.clip.bvid ?? ""}）。此操作不可撤销。`
         }
         confirmLabel="确认删除"
         variant="destructive"

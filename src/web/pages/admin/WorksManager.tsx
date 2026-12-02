@@ -37,6 +37,7 @@ import {
 import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { WorkArtworkModal } from "@/web/pages/admin/WorkArtworkModal";
+import { WorkClipsModal } from "@/web/pages/admin/WorkClipsModal";
 import {
   WorkLookupPicker,
   type WorkLookupPickerSelection,
@@ -131,9 +132,10 @@ export function WorksManager() {
   );
   const [savingManualEdit, setSavingManualEdit] = useState(false);
 
-  // 独立「换图」与「换源」弹窗
+  // 独立「换图」、「换源」与「管理切片」弹窗
   const [artworkWork, setArtworkWork] = useState<WorkDto | null>(null);
   const [rebindWork, setRebindWork] = useState<WorkDto | null>(null);
+  const [clipsModalWork, setClipsModalWork] = useState<WorkDto | null>(null);
 
   // 删除确认 AlertDialog
   const [deleteTarget, setDeleteTarget] = useState<WorkDto | null>(null);
@@ -684,6 +686,7 @@ export function WorksManager() {
                 }
                 onOpenArtwork={setArtworkWork}
                 onOpenRebind={setRebindWork}
+                onOpenClips={setClipsModalWork}
                 onOpenReclassify={openReclassifyModal}
                 onOpenEdit={openManualEditModal}
                 onRequestDelete={setDeleteTarget}
@@ -1160,6 +1163,13 @@ export function WorksManager() {
               : `已完成《${updated.title}》数据源换源`,
           );
         }}
+      />
+
+      {/* 弹窗 6：管理切片 */}
+      <WorkClipsModal
+        work={clipsModalWork}
+        open={Boolean(clipsModalWork)}
+        onOpenChange={(next) => !next && setClipsModalWork(null)}
       />
 
       {/* 删除作品确认弹窗 */}

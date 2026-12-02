@@ -24,7 +24,7 @@ import {
   Skeleton,
 } from "@/web/components/ui";
 import { BiliUserChip } from "./BiliUser";
-import { ClipCard } from "./ClipCard";
+import { ClipRow } from "./ClipCard";
 import {
   BrokenRecordingsDisclosure,
   RecordingMissingNotice,
@@ -334,13 +334,14 @@ export function StreamDetailDialog({
                     </h3>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="divide-y divide-line border-t border-b border-line">
                     {activeDetail.clips.map((clip) => (
-                      <ClipCard
+                      <ClipRow
                         key={clip.id}
                         clip={clip}
                         density="compact"
                         showPubDate={false}
+                        className="px-1.5"
                       />
                     ))}
                   </div>
