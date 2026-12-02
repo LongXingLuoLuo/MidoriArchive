@@ -50,6 +50,14 @@ export async function reconcileRoomSnapshot(database: Database, snapshot: RoomSn
   }
   const rows = await database.select().from(liveSessions).where(and(eq(liveSessions.streamerUid, snapshot.streamerUid), eq(liveSessions.isFinish, 0)));
   for (const row of rows) {
+    if (snapshot.source === "webhook") {
+      const stopMs = Math.max(nowMs, row.startMs);
+      const nextTitle = snapshot.title || row.title, nextArea = snapshot.area ?? row.area;
+      const h = history(row.titleHistoryJson), last = h.at(-1);
+      if (!last || last.title !== nextTitle || (last.area ?? null) !== nextArea) h.push({ title: nextTitle, area: nextArea, at: stopMs });
+      await database.update(liveSessions).set({ title: nextTitle, area: nextArea, parentArea: snapshot.parentArea ?? row.parentArea, coverUrl: snapshot.coverUrl ?? row.coverUrl, titleHistoryJson: JSON.stringify(h), lastSeenMs: Math.max(row.lastSeenMs ?? 0, stopMs), stopMs, durationSec: Math.max(0, Math.round((stopMs - row.startMs) / 1000)), isFinish: 1, updatedAt: stamp }).where(eq(liveSessions.liveId, row.liveId));
+      continue;
+    }
     const stopMs = row.lastSeenMs !== null && nowMs - row.lastSeenMs <= 300000 ? Math.max(nowMs, row.startMs) : Math.max(row.lastSeenMs ?? nowMs, row.startMs);
     await database.update(liveSessions).set({ stopMs, durationSec: Math.max(0, Math.round((stopMs - row.startMs) / 1000)), isFinish: 1, updatedAt: stamp }).where(eq(liveSessions.liveId, row.liveId));
   }

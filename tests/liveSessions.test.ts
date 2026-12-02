@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { app, scheduled } from "../src/worker/index";
 import { createDb } from "../src/worker/db";
 import { queryAdminLiveSessions, reconcileRoomSnapshot, setBilibiliLiveFetcherForTest } from "../src/worker/services/liveSessions";
@@ -56,6 +56,32 @@ it("preserves omitted webhook metadata and records merged title history", async 
     expect((await post({ event: "live_update" })).status).toBe(200);
     expect(row()).toMatchObject({ title: "新题", area: "子分区", parent_area: "主分区", cover_url: "https://example.com/cover" });
     expect(JSON.parse(row().title_history_json)).toHaveLength(2);
+  } finally { test.sqlite.close(); }
+});
+it("uses webhook end time and persists the final snapshot after a long interval", async () => {
+  const test = createTestD1();
+  const startMs = Date.parse("2026-01-01T00:00:00Z"), stopMs = startMs + 10800000;
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(startMs);
+    const env = { DB: test.d1, LIVE_INGEST_TOKEN: "secret" };
+    const post = (payload: unknown) => app.request("/api/ingest/live-webhook", { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer secret" }, body: JSON.stringify(payload) }, env);
+    expect((await post({ event: "live_start", startMs, title: "原题", area: "原分区", parentArea: "原主分区", coverUrl: "https://example.com/cover" })).status).toBe(200);
+    vi.setSystemTime(stopMs);
+    expect((await post({ event: "live_end", stopMs, title: "最终标题", area: "最终分区", parentArea: "最终主分区" })).status).toBe(200);
+    const row = test.sqlite.prepare("SELECT * FROM live_sessions").get() as { stop_ms: number; duration_sec: number; last_seen_ms: number; title: string; area: string; parent_area: string; cover_url: string; title_history_json: string };
+    expect(row).toMatchObject({ stop_ms: stopMs, duration_sec: 10800, last_seen_ms: stopMs, title: "最终标题", area: "最终分区", parent_area: "最终主分区", cover_url: "https://example.com/cover" });
+    expect(JSON.parse(row.title_history_json)).toEqual([{ title: "原题", area: "原分区", at: startMs }, { title: "最终标题", area: "最终分区", at: stopMs }]);
+  } finally { vi.useRealTimers(); test.sqlite.close(); }
+});
+it("keeps last-seen stop time and metadata when polling discovers a stale offline session", async () => {
+  const test = createTestD1();
+  try {
+    const db = createDb(test.d1), startMs = 1000000, lastSeenMs = startMs + 600000;
+    await reconcileRoomSnapshot(db, snapshot, startMs);
+    await reconcileRoomSnapshot(db, snapshot, lastSeenMs);
+    await reconcileRoomSnapshot(db, { ...snapshot, liveStatus: 0, title: "离线标题", area: "离线分区", parentArea: "离线主分区" }, lastSeenMs + 3600000);
+    expect(test.sqlite.prepare("SELECT stop_ms, duration_sec, last_seen_ms, title, area, parent_area FROM live_sessions").get()).toMatchObject({ stop_ms: lastSeenMs, duration_sec: 600, last_seen_ms: lastSeenMs, title: "原题", area: "游戏", parent_area: null });
   } finally { test.sqlite.close(); }
 });
 it("excludes short sessions and orders matching date before adjacent dates", async () => {
