@@ -16,6 +16,8 @@ export interface CoverMediaProps {
   fallbackLabel?: string;
   /** 可选右下角状态/进度或切片时长角标 */
   badge?: ReactNode;
+  /** 可选左上角范围/进度角标 */
+  topLeftBadge?: ReactNode;
   /** 可选右上角异常告警角标 */
   topRightBadge?: ReactNode;
   /** 可选封面底沿 2px 极细进度条百分比（0 < p <= 100 时显示） */
@@ -39,6 +41,7 @@ export function CoverMedia({
   title,
   fallbackLabel,
   badge,
+  topLeftBadge,
   topRightBadge,
   progressPercent,
   framed = true,
@@ -193,6 +196,19 @@ export function CoverMedia({
           ) : null}
         </div>
       )}
+
+      {topLeftBadge ? (
+        <div
+          className={cn(
+            "pointer-events-none absolute top-2 left-2 z-20 flex",
+            topRightBadge
+              ? "max-w-[calc(100%-5.5rem)]"
+              : "max-w-[calc(100%-1rem)]",
+          )}
+        >
+          {topLeftBadge}
+        </div>
+      ) : null}
 
       {topRightBadge ? (
         <div className="pointer-events-none absolute top-2 right-2 z-20">

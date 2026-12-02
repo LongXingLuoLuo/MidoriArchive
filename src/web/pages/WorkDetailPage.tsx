@@ -2,10 +2,10 @@ import { ArrowLeft, Film } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router";
 import { isGameCategory } from "@/shared/types";
 import {
+  RecordingCardSkeleton,
   WorkDetailHeaderSummary,
   WorkDetailStreamsAndClips,
 } from "@/web/components/domain";
-import { WatchlistRowSkeleton } from "@/web/components/domain/Skeletons";
 import { StateView } from "@/web/components/domain/StateView";
 import { Button, Skeleton } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
@@ -26,8 +26,8 @@ function WorkDetailSkeleton() {
           <Skeleton className="h-2 w-full max-w-md rounded-pill" />
         </div>
       </div>
-      <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
-        <WatchlistRowSkeleton count={4} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+        <RecordingCardSkeleton layout="vertical" count={8} />
       </div>
     </div>
   );

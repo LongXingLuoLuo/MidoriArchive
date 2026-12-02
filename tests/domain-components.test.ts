@@ -1,8 +1,9 @@
 import { createElement, Fragment, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { PublicStreamDetailDto, PublicWorkDetailDto, PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkAnchor, WorkDto } from "../src/shared/types";
+import { CoverMedia } from "../src/web/components/CoverMedia";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
 import { ClipRow, ClipRowSkeleton } from "../src/web/components/domain/ClipCard";
 import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
@@ -15,11 +16,15 @@ import { InboxVideoRow } from "../src/web/components/admin/InboxVideoRow";
 import { StateView } from "../src/web/components/domain/StateView";
 import { StreamRowSkeleton, WatchlistRowSkeleton } from "../src/web/components/domain/Skeletons";
 import { StreamDetailDialog } from "../src/web/components/domain/StreamDetailDialog";
+import { WorkDetailStreamsAndClips } from "../src/web/components/domain/WorkDetailSections";
 import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
+import { WorkDetailPage } from "../src/web/pages/WorkDetailPage";
 import {
   BrokenRecordingsDisclosure,
   ClipCard,
   ClipCollectionPanel,
+  RecordingCard,
+  RecordingCardSkeleton,
   RecordingJumpButton,
   RecordingMissingNotice,
   RecordingSourceRow,
@@ -48,6 +53,9 @@ import { UploaderAvatar } from "../src/web/components/UploaderAvatar";
 
 const render = (element: ReactElement) =>
   renderToStaticMarkup(createElement(MemoryRouter, null, element));
+
+const coverSkeletons = (markup: string) =>
+  markup.match(/<div\b[^>]*data-slot="skeleton"[^>]*\baspect-video\b[^>]*>/g) ?? [];
 
 const work: WorkCardData = {
   id: "work-1",
@@ -133,6 +141,7 @@ describe("WorkDetailDialog", () => {
     expect(markup).toContain('role="tablist"');
     expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?录播清单.*?>1<\/span>/);
     expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
+    expect(markup).toMatch(/<div class="grid grid-cols-1 md:grid-cols-2 [^"]+"><article\b[^>]*data-slot="recording-card"[^>]*data-layout="horizontal"/);
     expect(markup).toContain(watchlistEntry.progressNote);
     expect(markup).not.toContain(clip.title);
     expect(markup).toContain('href="/works/my-work"');
@@ -154,15 +163,15 @@ describe("WorkDetailDialog", () => {
     expect(clipsMarkup).toContain("暂无相关切片记录。");
   });
 
-  it("limits long recording lists and links to the standalone page", () => {
+  it("initially renders 16 recordings and links to the standalone page", () => {
     const streams = Array.from({ length: 18 }, (_, index) => ({
       ...watchlistEntry, streamId: `stream-${index}`, title: `录播条目-${index}-结束`,
     }));
     const markup = renderWorkDialog({ detail: { ...workDetail, streams } });
     for (let index = 0; index < 18; index++) {
-      expect(markup.includes(`录播条目-${index}-结束`)).toBe(index < 15);
+      expect(markup.includes(`录播条目-${index}-结束`)).toBe(index < 16);
     }
-    expect(markup).toContain("展开更多（剩余 3 场）");
+    expect(markup).toContain("展开更多（剩余 2 场）");
     expect(markup).toMatch(/<a[^>]*href="\/works\/my-work"[^>]*>.*?在独立页查看全部/);
   });
 
@@ -175,10 +184,13 @@ describe("WorkDetailDialog", () => {
     expect(markup).not.toContain('role="progressbar"');
   });
 
-  it("keeps the preview title while loading", () => {
+  it("keeps the preview title and renders four horizontal skeletons in a two-column grid while loading", () => {
     const markup = renderWorkDialog({ detail: null, previewWork: work, loading: true });
     expect(markup).toContain(work.title);
     expect(markup).toContain("正在加载作品详情");
+    expect(markup).toMatch(/<div class="grid grid-cols-1 md:grid-cols-2 [^"]+"><div aria-hidden="true"/);
+    expect(coverSkeletons(markup).filter((tag) => tag.includes(" w-28 sm:w-32 "))).toHaveLength(4);
+    expect(markup).not.toContain('data-slot="recording-card"');
   });
 
   it("renders an error and retry button", () => {
@@ -191,6 +203,45 @@ describe("WorkDetailDialog", () => {
     const markup = renderWorkDialog({ detail: null, previewWork: work, notFound: true });
     expect(markup).toContain("未找到该作品档案。");
     expect(markup).not.toContain(work.title);
+  });
+});
+
+describe("WorkDetailStreamsAndClips", () => {
+  it("renders vertical recording cards in the responsive four-column page grid", () => {
+    const markup = render(createElement(WorkDetailStreamsAndClips, { detail: workDetail, variant: "page" }));
+    expect(markup).toMatch(/<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 [^"]+"><article\b[^>]*data-slot="recording-card"[^>]*data-layout="vertical"/);
+    expect(markup).toContain(`aria-label="前往 B 站观看：${watchlistEntry.title}（空降 P1 14:20）"`);
+  });
+
+  it("initially renders 32 recordings in the page variant", () => {
+    const streams = Array.from({ length: 34 }, (_, index) => ({
+      ...watchlistEntry, streamId: `stream-${index}`, title: `录播条目-${index}-结束`,
+    }));
+    const markup = render(createElement(WorkDetailStreamsAndClips, {
+      detail: { ...workDetail, streams }, variant: "page",
+    }));
+    expect(markup.match(/data-slot="recording-card"/g)).toHaveLength(32);
+    expect(markup).toContain("录播条目-31-结束");
+    expect(markup).not.toContain("录播条目-32-结束");
+    expect(markup).toContain("展开更多（剩余 2 场）");
+  });
+});
+
+describe("WorkDetailPage", () => {
+  it("renders eight vertical recording skeletons in the four-column grid on the initial route render", () => {
+    const markup = renderToStaticMarkup(createElement(
+      MemoryRouter,
+      { initialEntries: ["/works/my-work"] },
+      createElement(Routes, null, createElement(Route, {
+        path: "/works/:slug",
+        element: createElement(WorkDetailPage),
+      })),
+    ));
+    expect(markup).toContain('aria-label="正在加载作品详情"');
+    expect(markup).toMatch(/<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 [^"]+"><div aria-hidden="true"/);
+    const recordingCovers = coverSkeletons(markup).filter((tag) => tag.includes(" w-full aspect-video ") && tag.includes(" border-b "));
+    expect(recordingCovers).toHaveLength(8);
+    expect(markup).not.toContain('data-slot="recording-card"');
   });
 });
 
@@ -288,6 +339,198 @@ const recordingPart = (
   ...primaryVideo, id: `part-${partIndex}`, bvid: `BV000000000${partIndex}`,
   title: `分段稿 ${partIndex}`, uploaderName: "分段录播员",
   partIndex, availability, workAnchors: { [work.id]: anchor },
+});
+
+describe("CoverMedia", () => {
+  it("renders the top-left slot separately from the warning and duration slots", () => {
+    const markup = render(createElement(CoverMedia, {
+      topLeftBadge: createElement(CoverBadge, null, "EP18"),
+      topRightBadge: createElement(CoverBadge, { tone: "warn" }, "暂缺"),
+      badge: createElement(CoverBadge, null, "2 小时"),
+    }));
+    expect(markup).toMatch(/<div\b[^>]*class="[^"]* top-2 left-2 [^"]*"[^>]*><span\b[^>]*data-slot="cover-badge"[^>]*>EP18<\/span><\/div>/);
+    expect(markup).toMatch(/<div\b[^>]*class="[^"]* top-2 right-2 [^"]*"[^>]*><span\b[^>]*data-tone="warn"[^>]*>暂缺<\/span><\/div>/);
+    expect(markup).toMatch(/<div\b[^>]*class="[^"]* bottom-2"[^>]*><span\b[^>]*data-slot="cover-badge"[^>]*>2 小时<\/span><\/div>/);
+  });
+});
+
+describe.each([
+  { layout: "vertical", layoutProp: undefined, brokenBadge: "录播已失效", missingBadge: "暂缺录播" },
+  { layout: "horizontal", layoutProp: "horizontal", brokenBadge: "已失效", missingBadge: "暂缺" },
+] as const)("RecordingCard ($layout)", ({ layout, layoutProp, brokenBadge, missingBadge }) => {
+  const renderCard = (props: Partial<ComponentProps<typeof RecordingCard>> = {}) =>
+    render(createElement(RecordingCard, { entry: watchlistEntry, workId: work.id, layout: layoutProp, ...props }));
+
+  it("renders the range only on the cover and combines the uploader with the source switcher", () => {
+    const source = { ...primaryVideo, uploaderUid: "12345" };
+    const markup = renderCard({
+      entry: { ...watchlistEntry, primaryVideo: source, videos: [source, backupVideo, brokenVideo] },
+    });
+
+    expect(markup).toContain(`<article data-slot="recording-card" data-layout="${layout}"`);
+    expect(markup).toMatch(/data-slot="cover-media"[^>]*>.*?<div\b[^>]*class="[^"]* top-2 left-2 [^"]*"[^>]*><span\b[^>]*data-slot="cover-badge"[^>]*><span\b[^>]*>EP17-18 滴血验亲<\/span>/);
+    expect(markup.split(`>${watchlistEntry.progressNote}<`)).toHaveLength(2);
+    expect(markup).not.toContain(`title="${watchlistEntry.progressNote}"`);
+    expect(markup).toMatch(/<h3\b[^>]*>一起看<\/h3>/);
+    expect(markup).toContain(">2026-04-12</span>");
+    expect(markup).toContain(">20:00</span>");
+    expect(markup).toMatch(/<span\b[^>]*data-slot="cover-badge"[^>]*>2 小时<\/span>/);
+    const buttons = markup.match(/<button\b[^>]*>.*?<\/button>/g) ?? [];
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toContain('aria-haspopup="dialog"');
+    expect(buttons[0]).toContain('aria-label="切换录播源，当前 主录播员，共 2 个可用源"');
+    expect(buttons[0]).toMatch(/>主录播员<\/span><span\b[^>]*>·<\/span><span\b[^>]*>2 源<\/span>/);
+    expect(markup).not.toContain('href="https://space.bilibili.com/12345"');
+    expect(markup).not.toContain("切换源 (2)");
+    if (layout === "horizontal") {
+      expect(markup).toMatch(/<div class="[^"]* w-28 sm:w-32 [^"]*"><div data-slot="cover-media"[^>]*>.*?<h3\b[^>]*>一起看<\/h3>/);
+    }
+  });
+
+  it("keeps the uploader profile link and history trigger with one playable source", () => {
+    const source = { ...primaryVideo, uploaderUid: "12345" };
+    const markup = renderCard({
+      entry: { ...watchlistEntry, primaryVideo: source, videos: [source, brokenVideo] },
+    });
+    expect(markup).toMatch(/<a\b[^>]*href="https:\/\/space\.bilibili\.com\/12345"[^>]*title="主录播员"[^>]*>.*?>主录播员<\/span><\/a>/);
+    expect(markup).toMatch(/<button\b[^>]*aria-haspopup="dialog"[^>]*><span>历史源 \(1\)<\/span>/);
+    expect(markup).toContain('aria-label="前往 B 站观看：一起看（空降 P1 14:20）"');
+    expect(markup).not.toContain("切换录播源");
+    expect(markup).not.toContain('data-tone="warn"');
+  });
+
+  const anchors: { anchor: WorkAnchor; suffix: string; label: string }[] = [
+    { anchor: { level: 1 }, suffix: "", label: "独立稿件" },
+    { anchor: { level: 2, page: 3 }, suffix: "?p=3", label: "P3 直达" },
+    { anchor: { level: 3, page: 2, startSec: 860 }, suffix: "?p=2&amp;t=860", label: "空降 P2 14:20" },
+    { anchor: { level: 4 }, suffix: "", label: "原稿开头" },
+  ];
+
+  it.each(anchors)("renders the whole-card L$anchor.level link without a jump button", ({ anchor, suffix, label }) => {
+    const markup = renderCard({
+      entry: { ...watchlistEntry, videos: [primaryVideo], primaryAnchor: anchor },
+    });
+    const links = markup.match(/<a\b[^>]*>/g) ?? [];
+    expect(links).toHaveLength(1);
+    expect(links[0]).toContain(`href="https://www.bilibili.com/video/${primaryVideo.bvid}${suffix}"`);
+    expect(links[0]).toContain(`aria-label="前往 B 站观看：${watchlistEntry.title}（${label}）"`);
+    expect(links[0]).toContain("absolute inset-0");
+    expect(markup).not.toMatch(/<button\b/);
+    expect(markup).not.toContain(`>${label}<`);
+    if (layout === "vertical") {
+      expect(markup).not.toMatch(/<div\b[^>]*class="[^"]*\bborder-t border-line\/70\b/);
+    }
+  });
+
+  const recordingCover = "https://example.com/recording.jpg";
+  const fallbackCover = "https://example.com/work-cover.jpg";
+  const fallbackPoster = "https://example.com/work-poster.jpg";
+
+  it.each([
+    { sourceCover: recordingCover, workCover: fallbackCover, expected: recordingCover },
+    { sourceCover: null, workCover: fallbackCover, expected: fallbackCover },
+    { sourceCover: null, workCover: null, expected: fallbackPoster },
+  ])("uses $expected as the cover image", ({ sourceCover, workCover, expected }) => {
+    const source = { ...primaryVideo, coverUrl: sourceCover };
+    const otherSource = sourceCover
+      ? { ...backupVideo, coverUrl: "https://example.com/unselected.jpg" }
+      : backupVideo;
+    const markup = renderCard({
+      entry: { ...watchlistEntry, primaryVideo: source, videos: [otherSource, source] },
+      fallbackCoverUrl: workCover,
+      fallbackPosterUrl: fallbackPoster,
+    });
+    const cover = markup.match(/<img\b[^>]*alt="一起看封面"[^>]*>/)?.[0];
+    expect(cover).toContain(`src="${expected}"`);
+  });
+
+  it.each([
+    { state: "broken", videos: [brokenVideo], badge: brokenBadge },
+    { state: "missing", videos: [], badge: missingBadge },
+  ])("renders the $state source state without a playback link", ({ state, videos, badge }) => {
+    const markup = renderCard({
+      entry: { ...watchlistEntry, primaryVideo: null, primaryAnchor: null, hasActiveVideo: false, videos },
+    });
+
+    const badgePositionClass =
+      layout === "horizontal" ? "right-2 z-20 bottom-2" : "top-2 right-2 z-20";
+    expect(markup).toMatch(new RegExp(`<div\\b[^>]*class="[^"]* ${badgePositionClass}"[^>]*><span\\b[^>]*data-slot="cover-badge"[^>]*data-tone="warn"[^>]*>.*?${badge}</span>`));
+    expect(markup).not.toMatch(/本场录播已失效|本场暂缺 B 站录播/);
+    expect(markup).not.toContain('aria-label="前往 B 站观看：');
+    expect(markup).not.toContain("切换录播源");
+    if (state === "broken") {
+      expect(markup).toMatch(/<button\b[^>]*aria-haspopup="dialog"[^>]*><span>查看历史源 \(1\)<\/span>/);
+      expect(markup).not.toContain("暂无可用 B 站录播");
+    } else {
+      expect(markup).toMatch(/<span\b[^>]*class="[^"]*\btext-ink-muted\b[^"]*"[^>]*>暂无可用 B 站录播<\/span>/);
+      expect(markup).not.toMatch(/<button\b/);
+      expect(markup).not.toContain("历史源");
+    }
+  });
+
+  it("renders multipart gaps and shows destination suffixes only for L2 and L3", () => {
+    const first = recordingPart(1, { level: 2, page: 2 });
+    const third = recordingPart(3);
+    const fourth = { ...recordingPart(4, { level: 1 }), partLabel: "附录" };
+    const fifth = recordingPart(5, { level: 3, page: 3, startSec: 125 });
+    const markup = renderCard({
+      entry: { ...watchlistEntry, videos: [first, third, fourth, fifth], primaryVideo: first, primaryAnchor: null },
+    });
+
+    expect(markup).not.toMatch(/分段直达|(?:共 4 段|4 段可用)/);
+    const pills = markup.match(/<div\b[^>]*aria-label="分段录播直跳"[^>]*>.*?<\/div>/)?.[0] ?? "";
+    expect(pills).not.toMatch(/\bborder-t\b/);
+    expect(pills).toMatch(/<span\b[^>]*aria-label="缺第 2 段"[^>]*>缺第 2 段<\/span>/);
+    expect(markup.split(">缺第 2 段<")).toHaveLength(2);
+
+    const partLinks = pills.match(/<a\b[^>]*aria-label="前往 B 站观看 第 [^"]*"[^>]*>.*?<\/a>/g) ?? [];
+    expect(partLinks).toHaveLength(4);
+    expect(partLinks[0]).toContain(`href="https://www.bilibili.com/video/${first.bvid}?p=2"`);
+    expect(partLinks[0]).toContain('aria-label="前往 B 站观看 第 1 段（P2 直达）"');
+    expect(partLinks[0]).toMatch(/>·<\/span><span[^>]*>P2<\/span>/);
+    expect(partLinks[1]).toContain(`href="https://www.bilibili.com/video/${third.bvid}"`);
+    expect(partLinks[1]).toContain('aria-label="前往 B 站观看 第 3 段"');
+    expect(partLinks[1]).toContain(">第 3 段</span>");
+    expect(partLinks[2]).toContain(`href="https://www.bilibili.com/video/${fourth.bvid}"`);
+    expect(partLinks[2]).toContain('aria-label="前往 B 站观看 第 4 段"');
+    expect(partLinks[2]).toContain(">第 4 段</span>");
+    expect(partLinks[3]).toContain(`href="https://www.bilibili.com/video/${fifth.bvid}?p=3&amp;t=125"`);
+    expect(partLinks[3]).toContain('aria-label="前往 B 站观看 第 5 段（空降 P3 02:05）"');
+    expect(partLinks[3]).toMatch(/>·<\/span><span[^>]*>P3 02:05<\/span>/);
+    expect(pills).not.toMatch(/开头|附录/);
+    expect(partLinks[1]).not.toContain(">·</span>");
+    expect(partLinks[2]).not.toContain(">·</span>");
+    expect(partLinks[2]).not.toContain("独立稿件");
+  });
+
+  it("omits the episode fallback badge for games without a progress note", () => {
+    const entry = { ...watchlistEntry, progressNote: null };
+    expect(renderCard({ entry })).toMatch(/top-2 left-2 [^>]*><span\b[^>]*data-slot="cover-badge"[^>]*><span\b[^>]*>EP18<\/span>/);
+    expect(renderCard({ entry, isGame: true })).not.toContain("EP18");
+  });
+});
+
+describe("RecordingCardSkeleton", () => {
+  it("places the horizontal thumbnail placeholder before the text placeholders", () => {
+    const markup = render(createElement(RecordingCardSkeleton, { layout: "horizontal" }));
+    const placeholders = markup.match(/<div\b[^>]*data-slot="skeleton"[^>]*>/g) ?? [];
+    expect(placeholders[0]).toContain("aspect-video");
+    expect(placeholders.slice(1).some((tag) => tag.includes(" h-4 "))).toBe(true);
+  });
+
+  it.each([
+    { layout: "vertical", count: 2, width: "w-full", otherWidth: "sm:w-32" },
+    { layout: "horizontal", count: 3, width: "w-28 sm:w-32", otherWidth: "w-full" },
+  ] as const)("renders $count $layout cover placeholders", ({ layout, count, width, otherWidth }) => {
+    const markup = render(createElement(RecordingCardSkeleton, { layout, count }));
+    const covers = coverSkeletons(markup);
+    expect(covers).toHaveLength(count);
+    for (const cover of covers) {
+      expect(cover).toContain('aria-hidden="true"');
+      expect(cover).toContain(` ${width} `);
+      expect(cover).not.toContain(` ${otherWidth} `);
+    }
+  });
 });
 
 describe("domain components", () => {

@@ -13,7 +13,7 @@ import {
   DialogTitle,
   Skeleton,
 } from "@/web/components/ui";
-import { WatchlistRowSkeleton } from "./Skeletons";
+import { RecordingCardSkeleton } from "./RecordingCard";
 import type { WorkCardData } from "./WorkCard";
 import {
   getWorkDetailStatusBadgeVariant,
@@ -64,8 +64,8 @@ function WorkDetailDialogSkeleton() {
           </div>
           <Skeleton className="h-7 w-28 rounded-md" />
         </div>
-        <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
-          <WatchlistRowSkeleton count={3} />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <RecordingCardSkeleton layout="horizontal" count={4} />
         </div>
       </div>
     </div>

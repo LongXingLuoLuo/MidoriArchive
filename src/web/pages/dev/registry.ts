@@ -77,9 +77,24 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
     group: "媒体与作品",
     title: "录播视频",
     description:
-      "追更清单多源切换、L1–L4 落点跳转按钮、录播源条目与失效源留档校验。",
+      "16:9 纵向与左图右文横向录播卡片、骨架占位、追更清单多源切换、L1–L4 落点跳转按钮、录播源条目与失效源留档校验。",
     icon: Video,
     items: [
+      {
+        id: "recording-card-vertical",
+        name: "RecordingCard · 纵向卡片",
+        label: "16:9 封面详情页卡片",
+      },
+      {
+        id: "recording-card-horizontal",
+        name: "RecordingCard · 横向卡片",
+        label: "左图右文弹窗卡片",
+      },
+      {
+        id: "recording-card-skeleton",
+        name: "RecordingCardSkeleton",
+        label: "卡片骨架占位",
+      },
       { id: "watchlist-row", name: "WatchlistRow", label: "追更清单行" },
       {
         id: "recording-jump-button",

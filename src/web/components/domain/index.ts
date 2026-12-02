@@ -32,6 +32,14 @@ export {
 export { WatchlistRow, type WatchlistRowProps } from "./WatchlistRow";
 
 export {
+  RecordingCard,
+  RecordingCardSkeleton,
+  type RecordingCardLayout,
+  type RecordingCardProps,
+  type RecordingCardSkeletonProps,
+} from "./RecordingCard";
+
+export {
   ClipCard,
   ClipCardSkeleton,
   ClipRow,

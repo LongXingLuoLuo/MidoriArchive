@@ -13,8 +13,8 @@ import { CoverMedia } from "@/web/components/CoverMedia";
 import { Badge, Button } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import { ClipCollectionPanel } from "./ClipCollectionPanel";
+import { RecordingCard } from "./RecordingCard";
 import { StateView } from "./StateView";
-import { WatchlistRow } from "./WatchlistRow";
 
 export type WorkDetailStatusBadgeVariant =
   | "accent"
@@ -232,7 +232,7 @@ export function WorkDetailStreamsAndClips({
   const { work, streams, clips } = detail;
   const isGame = isGameCategory(work.category);
   const streamsLabel = isGame ? "游玩记录" : "录播清单";
-  const streamBatchSize = variant === "dialog" ? 15 : 30;
+  const streamBatchSize = variant === "dialog" ? 16 : 32;
 
   const idBase = useId();
   const streamsTabId = `${idBase}-tab-streams`;
@@ -317,15 +317,33 @@ export function WorkDetailStreamsAndClips({
             className="py-12"
           />
         </div>
-      ) : (
-        <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+      ) : variant === "dialog" ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {visibleStreams.map(({ entry, orderNumber }) => (
-            <WatchlistRow
+            <RecordingCard
               key={entry.streamId}
+              layout="horizontal"
               entry={entry}
               workId={work.id}
               orderNumber={orderNumber}
               isGame={isGame}
+              fallbackCoverUrl={work.coverUrl}
+              fallbackPosterUrl={work.posterUrl}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+          {visibleStreams.map(({ entry, orderNumber }) => (
+            <RecordingCard
+              key={entry.streamId}
+              layout="vertical"
+              entry={entry}
+              workId={work.id}
+              orderNumber={orderNumber}
+              isGame={isGame}
+              fallbackCoverUrl={work.coverUrl}
+              fallbackPosterUrl={work.posterUrl}
             />
           ))}
         </div>

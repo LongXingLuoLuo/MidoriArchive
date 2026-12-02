@@ -1,6 +1,8 @@
 import { Video } from "lucide-react";
 import {
   BrokenRecordingsDisclosure,
+  RecordingCard,
+  RecordingCardSkeleton,
   RecordingJumpButton,
   RecordingMissingNotice,
   RecordingSourceRow,
@@ -29,9 +31,60 @@ export function RecordingsShowcase({ density }: RecordingsShowcaseProps) {
       <ShowcaseSectionHeader
         icon={<Video className="size-4" strokeWidth={1.75} aria-hidden="true" />}
         title="录播视频组件"
-        components="WatchlistRow / RecordingJumpButton / RecordingSourceRow / RecordingMissingNotice / BrokenRecordingsDisclosure"
-        description="覆盖追更清单多源实时切换、L1–L4 落点跳转按钮、录播源条目、缺源提示与失效历史源折叠留档。"
+        components="RecordingCard / RecordingCardSkeleton / WatchlistRow / RecordingJumpButton / RecordingSourceRow / RecordingMissingNotice / BrokenRecordingsDisclosure"
+        description="覆盖 16:9 封面纵向与左图右文横向录播卡片（含浮层多源切换、分段直达与骨架占位）、追更清单行、L1–L4 落点跳转按钮、录播源条目、缺源提示与失效历史源折叠留档。"
       />
+
+      <ShowcaseItemBlock
+        id="recording-card-vertical"
+        title="RecordingCard · 16:9 封面纵向卡片（作品详情页同源）"
+        note="4 列响应网格 / 封面左上角 EP 进度与右下角时长、右上角缺源告警 / 整卡直跳 B 站 / UP 主与多源合一浮层切换 / 无缝内嵌分段编号胶囊"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 min-w-0">
+          {WATCHLIST_EXAMPLES.map((entry, index) => (
+            <RecordingCard
+              key={entry.streamId}
+              layout="vertical"
+              entry={entry}
+              workId={WATCHLIST_WORK_ID}
+              orderNumber={index + 1}
+            />
+          ))}
+        </div>
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
+        id="recording-card-horizontal"
+        title="RecordingCard · 左图右文横向卡片（作品弹窗同源）"
+        note="模拟弹窗内宽（max-w-3xl）2 列网格 / 左侧紧凑 16:9 缩略图承载 EP、时长与缺源角标 / 右侧标题、日期、UP 主合一切源胶囊与分段编号胶囊"
+      >
+        <div className="max-w-3xl grid grid-cols-1 md:grid-cols-2 gap-2.5 min-w-0">
+          {WATCHLIST_EXAMPLES.map((entry, index) => (
+            <RecordingCard
+              key={entry.streamId}
+              layout="horizontal"
+              entry={entry}
+              workId={WATCHLIST_WORK_ID}
+              orderNumber={index + 1}
+            />
+          ))}
+        </div>
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
+        id="recording-card-skeleton"
+        title="RecordingCardSkeleton · 纵向与横向骨架占位"
+        note="上方 4 列纵向卡片骨架（详情页加载态），下方 2 列左图右文横向卡片骨架（弹窗加载态）"
+      >
+        <div className="space-y-6 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 min-w-0">
+            <RecordingCardSkeleton layout="vertical" count={4} />
+          </div>
+          <div className="max-w-3xl grid grid-cols-1 md:grid-cols-2 gap-2.5 min-w-0">
+            <RecordingCardSkeleton layout="horizontal" count={4} />
+          </div>
+        </div>
+      </ShowcaseItemBlock>
 
       <ShowcaseItemBlock
         id="watchlist-row"

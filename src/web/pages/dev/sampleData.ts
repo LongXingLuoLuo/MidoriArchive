@@ -353,6 +353,9 @@ function createWatchlistVideo(
     bvid?: string;
     availability?: StreamVideoDto["availability"];
     uploaderUid?: string | null;
+    coverUrl?: string | null;
+    partIndex?: number | null;
+    partLabel?: string | null;
     pages?: StreamVideoDto["pages"];
     workAnchors?: StreamVideoDto["workAnchors"];
   },
@@ -360,14 +363,14 @@ function createWatchlistVideo(
   return {
     id,
     streamId: "dev-stream-1",
-    partIndex: null,
-    partLabel: null,
+    partIndex: options?.partIndex ?? null,
+    partLabel: options?.partLabel ?? null,
     bvid: options?.bvid ?? "BV1xx411c7mD",
     title,
     uploaderName,
     availability: options?.availability ?? "active",
     uploaderUid: options?.uploaderUid ?? null,
-    coverUrl: null,
+    coverUrl: options?.coverUrl ?? null,
     pages: options?.pages ?? [],
     workAnchors: options?.workAnchors ?? {},
     chapterNotes: null,
@@ -383,6 +386,7 @@ const watchlistPrimary = createWatchlistVideo(
   "奶绿录播组",
   {
     bvid: "BV1xx411c7mD",
+    coverUrl: LANDSCAPE_COVER_PRIMARY,
     uploaderUid: "3546669201656045",
     pages: [{ page: 1, part: "P1 完整全程", durationSec: 7200 }],
     workAnchors: {
@@ -408,6 +412,7 @@ const watchlistBackup = createWatchlistVideo(
   "小绿茶档案馆",
   {
     bvid: "BV1yy411c7mE",
+    coverUrl: LANDSCAPE_COVER_SECONDARY,
     uploaderUid: "208259",
     pages: [
       { page: 1, part: "P1 开场杂谈", durationSec: 1800 },
@@ -429,6 +434,21 @@ const watchlistBroken = createWatchlistVideo(
   },
 );
 
+const watchlistParts = [1, 3].map((partIndex) => ({
+  ...createWatchlistVideo(
+    `multipart-${partIndex}`,
+    `分段录播 第 ${partIndex} 段`,
+    "分段录播组",
+    {
+      uploaderUid: "208259",
+      coverUrl: LANDSCAPE_COVER_SECONDARY,
+      partIndex,
+      partLabel: partIndex === 1 ? "上半场" : "下半场",
+    },
+  ),
+  streamId: "dev-stream-multipart",
+}));
+
 export const WATCHLIST_EXAMPLES: readonly PublicWorkStreamEntryDto[] = [
   {
     streamId: "dev-stream-1",
@@ -442,6 +462,20 @@ export const WATCHLIST_EXAMPLES: readonly PublicWorkStreamEntryDto[] = [
     videos: [watchlistPrimary, watchlistBackup, watchlistBroken],
     primaryVideo: watchlistPrimary,
     primaryAnchor: { level: 3, page: 1, startSec: 860 },
+    hasActiveVideo: true,
+  },
+  {
+    streamId: "dev-stream-multipart",
+    streamDate: "2026-04-12",
+    startTime: "21:00",
+    durationSec: 7200,
+    title: "分段录播（第 2 段缺失）",
+    quickTags: [],
+    episodeEnd: null,
+    progressNote: null,
+    videos: watchlistParts,
+    primaryVideo: watchlistParts[0],
+    primaryAnchor: null,
     hasActiveVideo: true,
   },
   {

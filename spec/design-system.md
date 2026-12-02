@@ -17,7 +17,7 @@
   - 统一消费 `Button`、`Input`、`Textarea`、`Select`、`Switch`、`Checkbox`、`Badge`、`Dialog`、`AlertDialog`、`DropdownMenu`、`Popover`、`Calendar`、`DatePicker`、`DateRangePicker`、`Skeleton`。
 - **共享业务组件层（优先复用，严禁在页面内重复造轮子）**
   - **媒体基础层（`src/web/components/`）**：`CoverMedia`（16:9 封面响应式压缩 + 竖图虚化铺底 + 两级容错）、`UploaderAvatar`（B 站圆形头像 + 首字母回退）。
-  - **前台领域层（`src/web/components/domain/`）**：`WorkCard`、`WorkDetailDialog`、`WorkDetailSections`、`RecordingCard`（横向列表 / 竖向网格双布局录播卡，含多源切换与分段直跳条）、`WatchlistRow`、`RecordingItem`、`StreamDetailDialog`、`ClipCard`、`ClipCollectionPanel`、`CoverBadge`、`BiliUser`、`StateView`、`Skeletons`。
+  - **前台领域层（`src/web/components/domain/`）**：`WorkCard`、`WorkDetailDialog`、`WorkDetailSections`、`RecordingCard`（左图右文横向 / `16:9` 纵向双形态录播卡，含 `Popover` 切源与内嵌分段胶囊）、`WatchlistRow`、`RecordingItem`、`StreamDetailDialog`、`ClipCard`、`ClipCollectionPanel`、`CoverBadge`、`BiliUser`、`StateView`、`Skeletons`。
   - **后台组件层（`src/web/components/admin/`）**：`AdminPageHeader`、`AdminWorkCard`、`InboxStreamRow`、`InboxVideoRow`、`AdminStateView`、`AdminConfirmDialog`。
   - **开发态实时画廊**：本地开发运行 `pnpm dev` 时访问 `/dev/components`（`DomainShowcasePage`，生产构建自动树摇剔除），可直接核对全部标准件与领域组件在亮/暗双主题下的表现。
 - **动效与无障碍硬指标**
@@ -80,7 +80,7 @@
 ### 4.2 明确禁止的 AI 味反模式（Code Review 一票否决）
 
 1. **禁止卡片嵌套超过 2 层**：严禁边框套边框再套大阴影（`画布 → 卡片/列表行` 即止，内部子块仅用留白间距或单条 `1px` `border-line` 弱分割线）。
-2. **禁止在封面图上粘贴多个彩色角标**：封面右下角最多允许 0–1 枚中性磨砂徽标（`CoverBadge`），缺源告警态允许在右上角叠加 1 枚暖琥珀警示徽标；作品卡可按需在封面底沿叠加 `2px` 极细进度条；图上与图下信息严格去重。
+2. **禁止在封面图上粘贴多个彩色角标**：封面叠加层严格克制——常规微元信息采用中性磨砂角标（`CoverBadge`），仅异常/缺源态允许最多 1 枚暖琥珀语义角标；紧凑缩略图上若同时存在两枚角标，须对角错开排布以防同排挤压截断（封面底沿可按需保留极细进度条），且图上与图下信息严格去重（详见 4.3）。
 3. **禁止单行堆砌超过 2 个彩色 `Badge`**：普通标签与常规分类一律采用低饱和中性灰底（`bg-surface-muted text-ink-secondary`）。
 4. **禁止硬编码色值与裸调色板类**：严禁在业务代码中硬编码任何十六进制色值（`#...`）、`rgb()`、`hsl()`、`oklch()`，严禁直接使用 Tailwind 调色板类（如 `bg-emerald-500`、`text-zinc-400`）；所有颜色必须经 CSS Design Tokens 语义变量消费。
 
@@ -90,6 +90,15 @@
 | 裸调色板与硬编码色值 | `#([0-9a-fA-F]{3,8})`、`rgb(`、`bg-(emerald\|green\|slate\|zinc\|gray)-*` | `bg-canvas` / `bg-surface` / `bg-accent` / `text-ink` |
 | Emoji 冒充图标 | JSX 按钮、导航、状态徽章中夹杂 `🎬` `🔥` `✅` `⚠️` 等字符 | `lucide-react` 对应图标（`16px–20px`） |
 | 外链与防盗链缺失 | B 站外链缺 `rel="noopener noreferrer"` 或图片缺 `referrerPolicy="no-referrer"` | 复用 `CoverMedia`、`UploaderAvatar` 与标准外链封装 |
+
+### 4.3 卡片与内容网格设计原则
+
+1. **同类组件等尺与基线对齐**：同一网格或列表容器内的同类组件，无论数据丰俭（如标题单双行、有无附加标签、正常或异常缺态），外框宽高须在同行及跨行间保持一致，媒体比例、标题起点与底行基线统一对齐。条件性内容一律通过预设固定行槽、同行收口或轻浮层承接，严禁因局部内容增减导致网格忽高忽低。
+2. **按容器选形态，追求高屏效多列排布**：依据画布宽度与浏览距离选择卡片形态——宽画布独立视图优先采用多列纵向卡片，受限宽度的弹窗或分栏优先采用左图右文的紧凑横向卡片。在保障可读性的前提下优先采用多列排布以提升同屏可见量，并使分页步长与桌面端列数成整数倍匹配，避免末行长期残缺。
+3. **媒体与正文分工去重，标题为第一焦点**：简短的进度、时长或异常状态等静态微元信息优先由封面角标对角承载，并与正文严格去重，不在图下重复堆砌同类徽标或警示条。正文区顶格直出标题作为第一视觉焦点，再按「标题 → 时间/次级元信息 → 来源与局部交互」的固定层级依次展开，避免前置标签群压低标题权重。
+4. **整卡即主操作，消除冗余按钮与空底栏**：当容器整体已承载主点击或主跳转行为时，不再重复放置独立主操作按钮。不为低频或可选动作预留固定底栏与装饰性分割线，保持常规态轮廓紧致利落。
+5. **关联展示与切换合一，网格内切换走浮层**：同属同一维度的身份署名与多源/多态切换控制应合并为单一紧凑控件，避免割裂成两个独立入口。多列网格内的切换或历史留档统一交由轻浮层承接，严禁在卡片内展开内联面板撑乱同行与跨行高度。
+6. **辅助直达无缝内嵌，文案保留最小有效信息**：局部直达或分段类微标签应直接融入卡片主体，不在底部额外拼接抽屉式独立横栏。标签文案仅保留最小有效区分标识，省略默认态冗余后缀与次要备注，仅在存在精准差异信息时补充简短说明。
 
 ---
 
@@ -110,7 +119,7 @@
   - 打开直奔吸顶筛选栏与响应式 `WorkCard` 网格；点击卡片弹出 `WorkDetailDialog`（`?work=<slug>`），支持一键切入独立页。
 - **作品详情（弹窗 `?work=<slug>` 与独立页 `/works/:slug`）**
   - 紧凑头部（`CoverMedia` + 标题/别称 + 状态与进度）+ **双分段 Tab**（「录播清单 / 游玩记录」|「相关切片」）。
-  - 录播 Tab：弹窗内为横向 `RecordingCard` 列表，独立页为 3 列竖向 `RecordingCard` 网格（支持整卡直跳、多源单选切换、多段直跳条与缺段提示）；切片 Tab：复用 `ClipCollectionPanel`。
+  - 录播 Tab：宽幅弹窗内为左图右文横向 `RecordingCard` 2 列网格，独立页为 `16:9` 纵向 `RecordingCard` 4 列响应式网格（支持整卡直跳、`Popover` 切源与内嵌分段/缺段胶囊，分页步长取列数整数倍）；切片 Tab：复用 `ClipCollectionPanel`。
 - **直播记录页（`/streams`）**
   - 列表 / 月度日历双视图切换 + 动态快捷标签筛选 + 即时搜索；点击场次弹出 `StreamDetailDialog`（`?stream=<id>`），内含「录播与目录 | 相关切片」双分段 Tab。
 - **关于与致谢页（`/about`）**
