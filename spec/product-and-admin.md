@@ -1,135 +1,116 @@
 # 前台交互、后台审核收件箱与粉丝协助契约
 
-> 本文档定义 MidoriArchive 面向粉丝的「影音与游戏分域」极简 4 入口前台体验、翻转后的「审核收件箱」单人维护后台，以及预留的粉丝协助接口边界。
+> 本文档定义 MidoriArchive 面向粉丝的「影音与游戏分域」极简 4 入口前台体验、「审核收件箱」单人维护后台，以及预留的粉丝协助接口边界。
 
 ---
 
 ## 1. 前台信息架构（极简 4 入口，影音与游戏分域）
 
-顶部导航调整为 **4 个核心入口**，将线性追更的「影音」与非线性游玩的「游戏」分域呈现，不单设「特色栏目」或「切片墙」顶导页；导航组件与路由表保持扁平解耦：
+顶部导航固定为 **4 个核心入口**，将线性追更的「影音」与非线性游玩的「游戏」分域呈现，不单设「特色栏目」或「切片墙」顶导页：
 
 ```text
-[ MidoriArchive ]    影音（/）  ·  游戏（/games）  ·  直播记录（/streams）  ·  关于（/about）     [ 主题切换 ]
+[ MidoriArchive ]    影音（/）  ·  游戏（/games）  ·  直播记录（/streams）  ·  关于（/about）     [ 主题切换 ] [ 管理 ]
 ```
 
 > **全站外链铁律**：前台所有视频点击一律以 `target="_blank" rel="noopener noreferrer"` 新开标签页跳转 B 站原稿件，不提供任何站内 `iframe` 播放器；所有图片统一携带 `referrerPolicy="no-referrer"`。
 
-### 1.1 影音页（`/`）与游戏页（`/games`）—— 分域双主页
+### 1.1 影音页（`/`）与游戏页（`/games`）—— 分域双主页与作品弹窗联动
 
-围绕「补看奶绿追过的番剧/影视」与「回看奶绿玩过的游戏」两类不同心智分流筛选与卡片表达：
-
-- **影音页（首页 `/`，对应 `WorkDomain = 'watch'`）**
-  - **多维筛选栏（与 URL Query 双向同步）**：
-    1. **分类胶囊**：全部 / 番剧（`anime`）/ 电影（`movie`）/ 剧集（`series`）/ 其他（`other`）
-    2. **状态筛选（影音 5 档）**：全部 / 正在看（`in_progress`）/ 已看完（`completed`）/ 已私下补完（`completed_offline`）/ 断章中（`paused`）/ 已放弃（`dropped`）
-    3. **可用源开关**：「仅看有可用录播」（过滤存在至少 1 条 `availability = 'active'` 录播源的作品）
-    4. **关键词搜索**：匹配作品主标题与别称（`works.search_text`）
-  - **影音主卡片**：统一采用 16:9 横版封面（缺横图时以 2:3 竖版海报同图虚化铺底居中兜底），展示标题、分类徽章、影音状态徽章、集数进度条与文案（如 `已看 12 / 24 集`；处于 `completed_offline`「已私下补完」时保留实际直播集数进度条，不硬拉满 100%）及关联场次数。
-
+- **影音页（`/`，对应 `WorkDomain = 'watch'`）**
+  - **多维筛选栏（与 URL Query 双向同步）**：① 分类胶囊（全部 / `anime` / `movie` / `series` / `other`，带计数）；② 影音 5 档状态筛选；③ 「仅看有可用录播」开关；④ 关键词搜索（匹配 `works.search_text`）。
+  - **影音主卡片（`WorkCard`）**：16:9 横版封面（缺横图时以 2:3 竖图虚化铺底居中兜底），展示标题、分类、影音状态、集数进度条（`completed_offline` 保留实际直播集数比例，不硬拉满 100%）及关联场次数。
 - **游戏页（`/games`，对应 `WorkDomain = 'game'`）**
-  - **多维筛选栏（与 URL Query 双向同步）**：
-    1. **游戏状态胶囊（全部 + 7 档状态）**：全部 / 游玩中（`in_progress`）/ 已通关（`completed`）/ 已私下通关（`completed_offline`）/ 常驻（`recurring`）/ 浅尝 / 试玩（`tried`）/ 暂搁（`paused`）/ 已放弃（`dropped`）
-    2. **可用源开关**：「仅看有可用录播」
-    3. **关键词搜索**：匹配游戏主标题与别称（`works.search_text`）
-  - **游戏主卡片**：封面渲染规范同上；隐藏集数进度条，改为展示游戏状态徽章、可选的一句进度摘要（`progress_summary`，如「一周目通关 · DLC 进行中」）及关联场次数。
+  - **多维筛选栏（与 URL Query 双向同步）**：① 游戏状态胶囊（全部 + 7 档状态，带计数）；② 「仅看有可用录播」开关；③ 关键词搜索。
+  - **游戏主卡片（`WorkCard`）**：封面规范同上；不展示集数进度条，改为展示游戏状态、可选的一句进度摘要（`progress_summary`）及关联场次数。
+- **卡片点击双态导航**：
+  - 在 `/` 与 `/games` 普通左键点击作品卡片时，优先在当前页弹出宽幅居中 **`WorkDetailDialog`**（同步 URL Query `?work=<slug>`，保留列表筛选与滚动位置；右上角提供「独立页」链接直跳 `/works/:slug`），同时保留真实 `<Link>` 支持中键 / `Ctrl+点击` 新标签页打开独立详情页。
+- **公开作品列表接口（`GET /api/public/works`）**：支持 `group=watch|game`、`category`、`status`、`q`、`hasActiveVideo`，响应同时返回分类计数 `counts` 与当前域状态计数 `statusCounts`。
 
-- **公开作品列表接口（`GET /api/public/works`）**
-  - 支持 `group=watch|game` 按域隔离查询（可组合 `category`、`status`、`q`、`hasActiveVideo`），并在响应中同时返回分类统计 `counts` 与当前域下的状态统计 `statusCounts`，直接驱动影音分类胶囊与游戏状态胶囊计数。
+### 1.2 作品详情弹窗（`?work=<slug>`）与独立详情页（`/works/:slug`）
 
-### 1.2 作品详情页（`/works/:slug` —— 双域共用路由、动态自适应）
+弹窗（`WorkDetailDialog`）与独立页（`WorkDetailPage`）100% 复用共享组件 `WorkDetailSections`（按 `variant="dialog" | "page"` 自适应排版）：
 
-影音与游戏详情页继续共用 `/works/:slug` 路由，前端根据作品所属 `WorkDomain` 动态切换文案、头部进度区与返回路径：
+- **头部信息与进度区（`WorkDetailHeaderSummary`）**：
+  - 独立页顶部按域返回「影音（`/`）」或「游戏（`/games`）」。
+  - 影音作品展示封面、标题、别称、分类与 5 档状态徽章、观看进度条及场次/可用录播/切片统计；游戏作品隐藏集数进度条，展示 7 档状态与可选 `progress_summary`。
+- **双分段 Tab 主体（`WorkDetailStreamsAndClips`）**：
+  1. **Tab 1：影音「录播清单」/ 游戏「游玩记录」**（支持一键切换日期正序 / 倒序，分批加载：弹窗每批 `15` 场、独立页每批 `30` 场）：
+     - **录播卡片展示（`RecordingCard`）**：弹窗内采用紧凑**横向 `RecordingCard` 列表**，独立页 `/works/:slug` 采用 **3 列竖向 `RecordingCard` 网格**。卡片优先渲染当前选中录播源封面 `stream_videos.cover_url`（无图时回退作品 `coverUrl` / `posterUrl`），整卡点击按预计算的 **`L1–L4` 落点**直跳 B 站观看（`L0` 无关分段自动排除）。
+     - **多源切换与多段录播直跳**：同场存在多个录播员备份源时，卡片内提供单选胶囊切换源；命中同 UP 多段录播（multipart）时，展示各分段直跳条，并对缺失段（`missing`）或失效段（`broken`）给出显式缺段告警；整场无可用源时保留场次记录并诚实标注缺源（紧凑纯文本行组件 `WatchlistRow` 亦保留于领域组件层按需复用）。
+  2. **Tab 2：「相关切片」（始终可见，显示有效切片计数）**：
+     - 统一接入 **`ClipCollectionPanel`**：12 条/页分页展示 `ClipRow`（网格或列表布局）；当切片数 `> 10` 条时自动启用关键词搜索、UP 主筛选与「最新优先 / 时长最长」排序。即便正片录播因版权全灭，幸存切片仍正常呈现。
 
-- **顶部返回链接**：影音作品返回「影音（`/`）」，游戏作品返回「游戏（`/games`）」。
-- **作品头部信息与进度区**：
-  - **影音作品**：展示横/竖封面、标题、分类、影音 5 档状态、直播集数进度（`已看 current_episode / total_episodes`；`completed_offline`「已私下补完」保留实际直播集数进度条，不硬拉满 100%）及关联场次统计。
-  - **游戏作品**：展示横/竖封面、标题、游戏 7 档状态、可选的 `progress_summary` 进度摘要（无则自然省略）及关联场次统计，不渲染集数进度。
-- **核心模块：按日期排序的「追更清单」（影音）/「游玩记录」（游戏）**（默认按直播日期正序方便从头补档，支持一键切换正/倒序）：
-  - **主跳转按钮**：选取该场首个 `active` 录播源，按预先算好的 **4 级渐进精准落点** 直接跳 B 站，并在按钮文案中简洁标明落点精度（独立稿件 / `P2` 直达 / 空降 `P1 14:20` / 原稿开头）。
-  - **本场进度摘要**：影音作品展示可选的 `episode_end` 与 `progress_note`；游戏作品仅展示可选的 `progress_note` 阶段备注（无则自然省略，不留空白占位词）。
-  - **展开同场备用源**：当该场存在多个录播源时，支持折叠展开其余备份源（含已标记 `broken` 的历史源折叠留档），每条客观标注来源 UP 主名称与原稿外链。
-  - **版权缺源诚实提示**：若某场无任何录播或全部录播均已失效，保留该场日期与进度记录，显式提示「本场录播暂缺 / 原稿因版权已失效」。
-- **底部附属区：相关切片（自动收录）**：
-  - 展示挂载在该作品下的 `active` 直播切片卡片（标题、16:9 封面、时长、来源 UP 主名称），点击直跳 B 站切片原稿。即使正片录播因版权全灭，幸存切片依然在此正常呈现。
+### 1.3 直播记录（`/streams`）与场次详情弹窗（`?stream=<id>`）
 
-### 1.3 直播记录（`/streams` —— 二级时间线入口）
-
-满足「按日期回看最近播了什么」与「找歌回 / 杂谈 / 梦境之花等非作品常驻场次」的需求：
-
-- **视图与筛选（URL Query 同步）**：
-  - **双视图切换**：时间线列表视图（默认按开播时间倒序）/ 月度打卡日历视图。
-  - **顶部快捷标签筛选**：筛选非作品常驻内容，默认提供 `歌回` / `杂谈` / `电台` / `梦境之花` / `一起看` / `特殊回`。词表存储于 `site_settings`（键 `stream_quick_tags`）动态读取，**不绑死代码强枚举**。
-  - **搜索框**：匹配场次标题、关联作品名称及快捷标签（`streams.search_text`）。
-- **单场记录展开 / 详情展示**：
-  1. **基础场次信息**：北京时间开播日期、时刻、直播时长、场次标题与快捷标签（无录播的骨架场次同样保留展示，诚实标注「暂缺录播」）。
-  2. **当晚关联作品**：展示关联作品缩略卡与当场进度/备注，点击可跳回对应作品详情页（`/works/:slug`）。
-  3. **完整录播池**：按客观顺序（`active` 优先，`broken` 默认折叠，同状态按录入时间升序）列出全部录播源，客观标明来源 UP 主名称并提供直跳原稿链接。
-  4. **可选课代表目录**：若录播源带有自动抓到的 `chapter_notes_json`，展开可点击的时间戳跳转列表（`?p=&t=`）并客观署名课代表评论作者；无课代表目录则直接不渲染该区块。
-  5. **本场相关切片**：若有明确挂载至本场（`clips.stream_id`）的切片，在底部轻量列出。
+- **视图与筛选（URL Query 同步）**：支持「时间线列表视图 / 月度打卡日历视图」切换、`site_settings.stream_quick_tags` 动态快捷标签筛选及关键词即时搜索。
+- **场次详情弹窗（`StreamDetailDialog`，同步 `?stream=<id>`）**：
+  - 头部展示北京时间日期/时刻/时长、标题、快捷标签，以及当晚关联作品缩略芯片（点击可跳对应 `/works/:slug`）。
+  - 正文采用**双分段 Tab（「录播与目录」|「相关切片」）**：
+    - **「录播与目录」Tab**：按组展示完整录播池（`RecordingItem`，支持同 UP 多段录播组卡与缺段提示，`broken` 源折叠留档）；若录播源含 `chapter_notes_json` 课代表目录则渲染时间戳空降列表（超过 `8` 条默认折叠，支持一键展开全部）并署名作者，无目录则不渲染。
+    - **「相关切片」Tab**：复用 `ClipCollectionPanel` 展示挂载至本场（`clips.stream_id`）的切片。
 
 ### 1.4 关于页（`/about`）
 
-简洁有温度的说明与致谢页（由 `/api/public/about` 提供致谢数据，平时几乎零维护负担）：
-1. **项目初衷**：说明接棒停更看剧补档专栏、服务粉丝日常追更的定位。
-2. **录播员与切片同好致谢**：自动展示 `tracked_ups` 中 `show_in_thanks = 1` 且未在黑名单中的录播员/切片员（缓存头像 + 名称 + B 站主页直链，前端强制 `referrerPolicy="no-referrer"`）；若某位 UP 仅希望隐藏展示或取消收录，随时一键撤下。
-3. **贡献者与特别鸣谢**：展示 `contributors` 名单（头像 + 名称 + 自由角色标签 + 贡献说明 + 主页外链），涵盖原看剧整理专栏作者、提供资料、协助测试、课代表、设计、开发等各类帮忙与启发过项目的同好。
-4. **非官方与合规声明**：明前奶绿非官方粉丝索引站；全站零音视频存储与分发，所有视频均直跳 B 站原稿件。
-5. **开源与开放数据鸣谢**：MIT 开源仓库链接，以及对 Danmakus、Bangumi、TMDB、Steam、AniList 等公开元数据服务的致谢。
-6. **UP 主拒绝收录（Opt-out）与反馈入口**：明确告知任何录播员、切片员、课代表或同好若不希望在此展示或被收录链接，可通过公开联系方式（如 GitHub Issue / 公开邮箱）告知 UID 或 BV 号，站长将在后台一键隐藏展示或永久移除并加入防复抓黑名单。
+由 `GET /api/public/about` 驱动，单列克制排版：
+1. **项目初衷**：接棒停更看剧补档专栏、服务粉丝日常追更。
+2. **录播员与切片同好致谢**：自动展示 `tracked_ups` 中 `show_in_thanks = 1` 且未命中 `blocklist` 的同好（缓存头像 + 名称 + B 站主页直链）。
+3. **贡献者与特别鸣谢**：展示 `contributors` 名单（原专栏作者、资料提供、测试、课代表、设计、开发等）。
+4. **非官方与合规声明**：非官方粉丝索引站；零音视频存储与分发，全站外链直跳 B 站原稿。
+5. **开源与开放数据鸣谢**：MIT 开源仓库链接；致谢 Bangumi、TMDB、Steam、AniList 等公开元数据服务，并对 Danmakus 仅作早期历史直播数据归档致谢（实时直播存档已由本站自建服务全面接管）。
+6. **UP 主拒绝收录（Opt-out）通道**：说明可通过公开渠道告知 `UID` 或 `BVID`，后台支持仅隐藏致谢展示，或一键拉黑永久清理并防复抓。
 
 ---
 
-## 2. 后台设计翻转：「审核收件箱」为主（`/admin`）
+## 2. 后台工作台：「审核收件箱」为主（`/admin`）
 
-后台受 Cloudflare Access（Worker 端校验 Access JWT）保护，前后台共用同一套三层 CSS Design Tokens。设计重心彻底从「手工填大表单的 ERP 后台」翻转为**「1 人日常扫一眼点几下即可发布的审核收件箱」**。
+后台受 Cloudflare Access JWT 保护，聚焦**「1 人扫一眼点几下即可发布」**的低负担闭环。
 
 ### 2.1 主工作台：审核收件箱（Inbox）
 
-登录 `/admin` 默认直达收件箱，统一承接**定时采集生成的 AI 草稿场次（`streams.status = 'draft'`）**，以及未来开启后的**粉丝协助待审项（`suggestions.status = 'pending'`）**：
+- **紧凑摘要行主列表（`InboxStreamRow`）**：
+  - 按 `draft` / `published` / `archived` 筛选场次，单行紧凑展示北京时间日期/时刻/时长、标题、关联作品及进度备注、快捷标签与录播统计。
+  - 待审草稿支持列表行右侧 **1 次点击「发布」** 或多选批量发布；归档与删除收进次级菜单。
+- **弹窗 ①：「从直播记录导入场次」`Dialog`（已实现，查 D1 `live_sessions`）**：
+  - 直接查询本站 D1 `live_sessions` 台账，支持 `DateRangePicker`（`dateFrom` / `dateTo` 日期区间）、标题与 `titleHistory` 历史曾用标题搜索、「只看未导入」过滤及多选批量导入（已导入场次按 `external_live_id` 自动置灰防重）。
+  - 顶部支持**「刷新直播状态」**（`refresh=1` / `POST /api/admin/live-sessions/poll`）即时向 B 站拉取最新房间状态；底部默认折叠**「手动创建一场」**兜底表单（`DatePicker` + 开播时刻 + 时长，不含 BV 输入框）。
+- **弹窗 ②：「编辑场次」宽幅左右双栏 `Dialog`（已实现）**：
+  - **左栏（场次信息与关联作品）**：时间/时长默认只读摘要、按需点开修改；直接编辑标题与快捷标签；统一检索库内或外部权威库一步关联作品（影音作品显示可选 `episode_end` + `progress_note`，游戏作品自动隐藏集数框仅保留 `progress_note`）。
+  - **右栏（「录播源 | 相关切片」双 Tab）**：
+    - **录播源 Tab**：支持多条 BV / 链接批量粘贴解析入库、单条/多段录播 `partIndex`（1–99）与 `partLabel` 分段编辑、一键自动编段与缺段预填、针对各关联作品配置 `L0–L4` 落点（含 `L0` 显式无关排除）及课代表时间轴解析微调。
+    - **相关切片 Tab**：支持手动粘贴 BV 添加本场切片、绑定/切换关联作品、切换 `active`/`broken` 状态、解绑场次或彻底删除。
+- **[S3 规划中] AI 草稿提示与采集任务状态面板**：
+  - 收件箱与场次编辑弹窗读取 `streams.ai_draft_json`：展示 AI 当晚摘要 `summary`、高亮标记本场自动新建的 `autoCreatedWorkIds`（方便一键换源或清理误建条目），并提示未命中外部库的 `unresolvedNewWorks` 供人工确认。
+  - 新增轻量 **`ingest_jobs` 状态区**：展示最近 `archive-sync` 同步批次状态、LLM Token 消耗、未匹配散投/固定录播（`unmatchedArchives` 一键认领）及 Cookie/风控告警。
 
-- **主列表：极简紧凑摘要行（零常驻表单墙）**：
-  - 每条场次只以紧凑摘要行呈现北京时间日期/时刻/时长、标题、关联作品与集数/进度备注摘要、快捷标签及录播数量（或「暂缺录播」），一屏可高效扫读多条记录。
-  - 无误的待审草稿在列表行右侧 **1 次点击「发布」**（或勾选多条「批量发布」），无需进入编辑弹窗；归档与删除收进操作菜单。
-- **弹窗 ①：「从 Danmakus 导入场次」`Dialog`**：
-  - 打开直达 Danmakus 直播列表，支持按标题/日期全历史即搜、「只看未入库」筛选与多选批量导入（已入库自动置灰防重）；底部默认折叠「手动创建兜底」（使用 `DatePicker` + 开播时刻 + 小时/分钟双格时长输入，彻底移除建场弹窗内的 BV 输入）。
-- **弹窗 ②：「编辑场次」`Dialog`（按需点「编辑」打开）**：
-  - **基础信息**：Danmakus 同步来的日期/时刻/时长默认只读摘要展示，点「修改时间」才展开 `DatePicker`、开播时刻与小时/分钟双格时长微调；直接编辑标题与快捷标签。
-  - **关联作品（核心主区，按域自适应）**：管理本场关联作品或调外部检索一步新建并关联；关联作品行对**影音作品**提供可选集数框（`episode_end`）+ 进度备注框（`progress_note`），对**游戏作品隐藏集数输入框，仅保留进度备注框（`progress_note`）**。
-  - **录播源（低频次级区）**：默认展示已挂载录播源与 4 级落点微调；手贴 BV 输入框默认收起，点 `+ 补挂 BV` 时按需展开。
+### 2.2 轻量辅助管理（5 个子面板）
 
-### 2.2 轻量辅助管理（5 个精简子面板）
-
-1. **作品管理（Works，按「影音 / 游戏」分视图管理）**
-   - 顶部切换 **「影音」与「游戏」两大管理视图**，新建作品与外部检索默认贴合当前视图所属域。
-   - 完整保留现有成熟的**外部元数据检索内核**（Bangumi / TMDB / Steam 相关性 + 完整度加权检索，一步自动写入横图 `cover_url` 与竖图 `poster_url`）及独立 **「换图」**（多源横/竖图墙点选）、**「换源」**（保留已关联场次一键切换外部元数据）体验，支持冷门作品折叠手填兜底。
-   - **差异化卡片内联编辑**：
-     - **影音视图卡片**：可直接微调影音 4 类分类（`anime` / `movie` / `series` / `other`）、影音 5 档状态与 `current_episode` 集数。
-     - **游戏视图卡片**：固定 `game` 分类，以**游戏 7 档状态选择 + 一句进度摘要（`progress_summary`）内联编辑**替代集数微调。
-2. **极简跟踪 UP 名单（Tracked UPs）**
-   - 仅维护一张轻量列表：`uid`、`name`、`avatar_url`、`role`（`archiver` 完整录播员 | `clipper` 固定切片员）、`is_active`（巡检开关）与 `show_in_thanks`（关于页致谢开关）。贴入 UID 自动拉取并缓存昵称与头像（支持一键刷新），不设人为权重等级。
-3. **贡献者与特别鸣谢（Contributors，低频维护）**
-   - 沿用现有 `ContributorsManager`，用于按需登记原看剧整理专栏作者、提供资料、协助测试、课代表、设计、开发等各类同好；填 B 站 UID 自动拉取缓存昵称与头像，非 B 站同好支持手填。
-4. **黑名单与一键清理（Blocklist）**
-   - 输入 `UID` 或 `BVID` 填写简短原因即可一键拉黑。
-   - 后端事务执行联动清理（停用跟踪与致谢 + 同步撤出对应贡献者记录 + 删除关联录播/切片/课代表目录 + 保留作品与场次壳子 + 永久写入 `blocklist`），同时支持查看黑名单记录与误拉黑解除。
-5. **基础动态配置（Settings）**
-   - 基于 `site_settings` 管理 `stream_quick_tags`（直播快捷筛选标签）、`clip_filter_config`（切片自动收录过滤阈值）及 `work_lookup_config`（外部作品库检索与反代规则）。
+1. **作品管理（`/admin/works`）**
+   - 顶部切换 **「影音」与「游戏」分域视图**；支持 Bangumi / TMDB / Steam 外部检索一步建档（自动写入横竖双图与总集数）及冷门作品折叠手填新建。
+   - **卡片操作能力**：分域内联修改状态、影音集数或游戏 `progress_summary`；独立弹窗支持 **「管理切片」（`WorkClipsModal`）**、**「换图」（`WorkArtworkModal` 多源横竖图墙）**、**「换源」（`WorkRebindSourceModal`）**；外部源托管作品提供独立**「改分类」弹窗**（跨域切换 `watch ↔ game` 时自动校验状态并清空互斥字段），纯手填作品提供完整编辑弹窗。
+2. **跟踪 UP 名单（`/admin/tracked-ups`）**
+   - 维护 `uid`、`name`、`avatar_url`、`role`（`archiver` | `clipper`）、`is_active`（巡检开关）与 `show_in_thanks`（致谢开关），贴入 UID / 空间链接自动拉取并支持一键刷新昵称头像。
+3. **贡献者与特别鸣谢（`/admin/contributors`）**
+   - 登记专栏作者、课代表、测试、设计、开发等同好，支持填 B 站 UID 自动拉取头像昵称或纯手填。
+4. **黑名单与一键清理（`/admin/blocklist`）**
+   - 按 `UID` 或 `BVID` 一键拉黑（`AlertDialog` 二次确认后触发 D1 batch 联动清理，保留作品与场次档案壳子），支持查看记录与解除误拉黑。
+5. **基础动态配置（`/admin/settings`）**
+   - 在线配置 `stream_quick_tags`、`clip_filter_config` 与 `work_lookup_config`。**[S3 规划中]** `clip_filter_config` 扩展 `scoring` 多因子打分权重与门槛字段（`minRuleScoreForAi`、`autoPublishMinScore`、`officialCredit`、`trackedClipperCredit`、`repeatUploaderCredit`、`repeatUploaderMinClips`）。
 
 ---
 
-## 3. 粉丝协助补全与修正预留契约（`/api/suggestions/*`）
+## 3. 粉丝协助补全与修正预留契约（`/api/suggestions/*`，S4 预留）
 
-为降低后期开放社区共建时的重构成本，首版在数据库（`suggestions` 表）与后端路由边界提前定型契约，**首版暂不挂载前台提交 UI 与公开写接口**。
+数据库 `suggestions` 表已就绪，**当前暂不开放前台提交入口与公开写路由**。
 
 ### 3.1 四类标准协助场景
 
-| `type` 枚举 | 适用场景 | `payload_json` 核心结构约定 | 采纳后落库动作 |
+| `type` 枚举 | 适用场景 | `payload_json` 核心结构约定（`camelCase`） | 采纳后落库动作 |
 | --- | --- | --- | --- |
-| `progress_update` | 补充某场进度/集数，或更新影音当前集数 / 游戏进度摘要 | `{ episode_end?: number, current_episode?: number, progress_summary?: string, progress_note?: string }` | 更新对应 `stream_works`、`works.current_episode` 或 `works.progress_summary` |
-| `add_source` | 为缺源或少源场次补充 B 站录播 BV 号 | `{ bvid: string, note?: string }` | 拉取公开元数据校验未命中 `blocklist` 后挂载至 `stream_videos` 并重算 4 级落点 |
-| `report_broken` | 上报某个已下架/撞车失效的录播或切片 BV | `{ bvid: string, target_kind: "stream_video" \| "clip" }` | 复核后将对应记录 `availability` 标为 `broken` |
-| `correction` | 纠正作品关联错误、落点分 P 偏差或场次信息 | `{ field: string, suggested_value: string, reason?: string }` | 管理员在收件箱对照修改目标记录并标记已处理 |
+| `progress_update` | 补充某场集数/备注，或更新影音当前集数 / 游戏进度摘要 | `{ episodeEnd?: number, currentEpisode?: number, progressSummary?: string, progressNote?: string }` | 更新对应 `stream_works`、`works.current_episode` 或 `works.progress_summary` |
+| `add_source` | 为缺源或少源场次补充 B 站录播 BV 号 | `{ bvid: string, note?: string }` | 拉取公开元数据校验未命中 `blocklist` 后挂载至 `stream_videos` 并重算落点 |
+| `report_broken` | 上报已下架/撞车失效的录播或切片 BV | `{ bvid: string, targetKind: "stream_video" \| "clip" }` | 复核后将对应记录 `availability` 标为 `broken` |
+| `correction` | 纠正作品关联、落点分 P 或场次信息偏差 | `{ field: string, suggestedValue: string, reason?: string }` | 管理员在收件箱对照修改目标记录并标记已处理 |
 
-### 3.2 后期开启条件与收件箱合流
-- **开启前置防线**：接入 Cloudflare Turnstile 前端验证 + Worker 端 Token 验签 + 基于加盐 `ip_hash` 的滑动窗口限流 + `blocklist` 拦截（禁止提交已拉黑 UID/BV）。
-- **工作流零割裂**：接口开启后，粉丝提交仅写入 `suggestions`（`pending`），绝不直接污染线上主表；后台直接复用同一个「审核收件箱」展示待审建议，管理员点一下「一键采纳」或「驳回」即可闭环。
+### 3.2 开启前置条件与收件箱合流
+- **防刷防线**：Cloudflare Turnstile 前端验证 + Worker 服务端验签（`TURNSTILE_SECRET_KEY`）+ 加盐 `ip_hash`（`IP_HASH_SALT`）滑动窗口限流 + `blocklist` 前置拦截。
+- **收件箱合流**：提交仅写入 `suggestions`（`status = 'pending'`），绝不直写线上主表；后台直接在审核收件箱内一键「采纳」或「驳回」。

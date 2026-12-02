@@ -10,7 +10,7 @@ export const siteConfig = {
   streamerRoomId: "25034104",
   timezone: "Asia/Shanghai",
   license: "MIT",
-  phase: "S1 · 瘦身底座",
+  phase: "S2 · 档案与工作台",
   repositoryUrl: "",
   disclaimer: "本站为粉丝维护的非官方开源直播档案索引站，绝不存储或分发任何音视频内容；点击视频或落点链接将直接跳转 B 站原稿件观看。",
   aboutPurpose: "接棒停更的看剧补档整理专栏，为同好保留明前奶绿的直播与作品追更记录。",

@@ -1,12 +1,12 @@
 # MidoriArchive 极简规格总纲
 
-> **MidoriArchive** 是专为 B 站主播「明前奶绿」打造的个人开源补档与影音追更 / 游戏索引站。本文档为全站唯一顶层基线，详细设计见 [`spec/`](./spec/) 分册。
+> **MidoriArchive** 是专为 B 站主播「明前奶绿」打造的个人开源补档与影音追更 / 游戏索引站。本文档为全站唯一顶层基线，详细设计见 [`spec/`](./spec/) 分册，工程速查见 [`AGENTS.md`](./AGENTS.md)。
 
 ---
 
 ## 1. 项目初心与定位
 
-- **接棒停更专栏**：B 站原有的「明前奶绿」看剧/补档整理专栏因纯人工维护负担过重而停更。本项目通过「定时自动采集 + AI 识别草稿 + 1 人后台点几下确认发布」的极简闭环接棒，确保长期可持续更新，不再断更。
+- **接棒停更专栏**：B 站原有的「明前奶绿」看剧/补档整理专栏因纯人工维护负担过重而停更。本项目通过「国内节点自动采集 + AI 识别草稿 + 1 人后台点几下确认发布」的极简闭环接棒，确保长期可持续更新，不再断更。
 - **单主播极致聚焦**：专为「明前奶绿」的直播生态（看剧、看番、看电影、打游戏及常驻杂谈歌回）量身定制，围绕**按作品追更直达**做到极致。
 - **开源定位**：以 MIT 协议开源供同好参考架构与实现，但**不做通用多主播 SaaS 或多租户框架**。
 
@@ -17,16 +17,17 @@
 1. **纯 B 站外链，零音视频托管**
    - 绝不下载、存储、转码、代理或分发任何音视频流。
    - 全站**只收录 B 站公开稿件外链**，一律新标签页直跳 B 站原稿件（`https://www.bilibili.com/video/{bvid}...`），**不做站内 `iframe` 嵌入试看**。
-   - 缓存的 B 站视频封面与外部海报统一使用 `https://` 并附带 `referrerPolicy="no-referrer"`；数据库存原图，B 站 BFS 静态图在渲染层按容器档位走 AVIF/WebP 响应式加载与原图兜底（详见 [`spec/design-system.md`](./spec/design-system.md) 与 [`spec/data-model.md`](./spec/data-model.md)）。
+   - 缓存的 B 站视频封面与外部海报统一使用 `https://` 并附带 `referrerPolicy="no-referrer"`；数据库只存无 `@` 参数的原图，B 站 BFS 静态图在渲染层按容器档位走 AVIF/WebP 响应式加载与原图兜底（详见 [`spec/design-system.md`](./spec/design-system.md) 与 [`spec/data-model.md`](./spec/data-model.md)）。
 2. **版权缺源保留档案**
    - 当某场直播或某部看剧录播因版权下架、撞车或无人录播而缺失/失效时，**依然保留作品（`works`）与直播场次（`streams`）档案记录**。
    - 前台诚实标注「暂缺录播 / 原稿已失效」，若存在幸存的相关直播切片（`clips`）则正常展示，维持完整的看剧与直播历史脉络。
 3. **致谢与 UP 主拒绝收录（Opt-out）防线**
-   - **有温度的完整致谢**：在 `/about` 页保留「录播员与切片同好」（复用 `tracked_ups` 缓存头像、名称与主页直链）以及「贡献者与特别鸣谢」（复用现成 `contributors` 表，自由记录原看剧整理专栏作者、提供资料、协助测试、课代表、开发、视觉等各类同好与头像）；同时在具体录播、切片与课代表目录旁客观标注来源 UP 主/作者名称并直链原稿。
-   - **一键隐藏 / 清理与永久防复抓**：尊重任何录播员、切片员或同好的意愿——仅不想上致谢展示可在 `tracked_ups` 关掉 `show_in_thanks` 或在 `contributors` 移除；不希望被收录链接时，后台通过 `blocklist`（支持按 `UID` 或 `BVID` 拉黑）一键联动停用跟踪与致谢、清理站内关联录播/切片/课代表目录（保留作品与场次本身），并在采集端永久跳过防止复抓。
-4. **AI 使用边界**
-   - AI 仅运行于定时/本地采集流水线（作品识别、4 级落点推算、直播切片噪音过滤），**前台零实时模型推理与 Token 消耗**。
-   - 场次与作品关联一律先进后台「审核收件箱」经人工扫一眼确认后发布；自动收录切片支持事后一键拉黑清理。
+   - **有温度的完整致谢**：在 `/about` 页保留「录播员与切片同好」（复用 `tracked_ups` 缓存头像、名称与主页直链）以及「贡献者与特别鸣谢」（复用 `contributors` 表，记录原看剧整理专栏作者、提供资料、协助测试、课代表、开发、视觉等各类同好与头像）；同时在具体录播、切片与课代表目录旁客观标注来源 UP 主/作者名称并直链原稿。
+   - **一键隐藏 / 清理与永久防复抓**：仅不想上致谢展示可在 `tracked_ups` 关掉 `show_in_thanks` 或在 `contributors` 移除；不希望被收录链接时，后台通过 `blocklist`（支持按 `UID` 或 `BVID` 拉黑）一键联动停用跟踪与致谢、清理站内关联录播/切片/课代表目录（保留作品与场次本身），并在采集端与服务端永久跳过防止复抓。
+4. **AI 与切片收录边界**
+   - AI 仅运行于后台定时采集流水线（作品识别、`L0–L4` 落点推算、直播切片去噪打分），**前台零实时模型推理与 Token 消耗**。
+   - 场次与作品关联一律先进后台「审核收件箱」经人工扫一眼确认后发布；已发布（`published`）场次受严格保护，后续同步只增量补源绝不覆盖人工字段。
+   - 切片（`clips`）现已支持后台在场次编辑器与作品管理面板手动添加/绑定管理；S3 上线后支持由 `bili-live-tracker` 多因子打分 + AI 判别自动静默上架，误判可事后一键拉黑清理。
 
 ---
 
@@ -41,7 +42,7 @@
 - 站内 `iframe` 视频试看弹窗、粉丝账号体系、站内评论区/弹幕、全量语音转文字（ASR）与全量弹幕检索。
 
 ### 首版暂缓（预留干净扩展位）
-- **粉丝免登录协助前端**：首版仅预留 `suggestions` 表与 `/api/suggestions/*` 接口契约，暂不开放前台提交入口。
+- **粉丝免登录协助前端（S4）**：当前仅落地 `suggestions` 表结构与接口契约设计，暂不开放前台提交入口。
 - **随机盲盒、独立切片瀑布流墙、多年历史一次性全量回溯**：优先跑通近期直播与重点代表作品冷启动，后续按需渐进扩展。
 
 ---
@@ -50,25 +51,28 @@
 
 | 层级 | 技术选型 | 关键说明 |
 | --- | --- | --- |
-| 运行与托管 | **Cloudflare Workers + Static Assets** | 单一部署单元（`wrangler.jsonc`），前后端同域零 CORS，`/api/*` 与 `/admin*` 走 Worker 路由。 |
-| 数据库 | **Cloudflare D1 (SQLite) + Drizzle ORM** | 极简关系模型 + JSON 轻量内聚字段，SQL 迁移纳入版本控制。 |
-| 后端框架 | **Hono + Zod** | 轻量边缘 API 与统一 Schema 校验。 |
-| 前端与样式 | **React 19 + Vite + React Router + Tailwind v4** | 三层 CSS Design Tokens（`primitive.css` → `semantic.css` → `component.css`），`<html data-theme="...">` 换肤，前后台同源视觉语言。 |
-| 鉴权与安全 | **Cloudflare Access + `INGEST_TOKEN`** | Access JWT 服务端验签保护 `/admin/*` 与 `/api/admin/*`；独立 Token 保护采集写入接口。 |
-| 自动采集 | **国内低配服务器 Cron（同源兼容本地 / GitHub Actions）+ 国产 LLM** | 国内单 IP 稳抓 B 站与 Danmakus、支持小号 Cookie / 扫码登录；Cloudflare 侧负责网站托管与 TMDB / Steam / Bangumi 检索。 |
+| 运行与托管 | **Cloudflare Workers + Static Assets** | 单一部署单元（`wrangler.jsonc`），前后端同域零 CORS；配置 `*/2 * * * *` 2 分钟 Worker Cron 兜底轮询 B 站直播间写入 `live_sessions`。 |
+| 数据库 | **Cloudflare D1 (SQLite) + Drizzle ORM** | **12 张极简核心表**（含实时直播台账 `live_sessions`）+ `camelCase` JSON 内聚字段；支持 `L0–L4` 落点与同 UP 多段录播（multipart）分组及缺段检测。 |
+| 后端框架 | **Hono + Zod** | 轻量边缘 API 与统一 Schema 校验，海外直连 Bangumi / TMDB / Steam 检索作品与双图。 |
+| 前端与样式 | **React 19 + Vite + React Router 7 + Tailwind v4** | 三层 CSS Design Tokens（`primitive.css` → `semantic.css` → `component.css`），亮色 / 暗色双主题 `<html data-theme="...">` 切换，共享 `ui` / `domain` / `admin` 组件层。 |
+| 鉴权与安全 | **Cloudflare Access + `Bearer <LIVE_INGEST_TOKEN>`** | Access JWT 服务端验签保护 `/admin*` 与 `/api/admin/*`；`Authorization: Bearer <LIVE_INGEST_TOKEN>` 保护 `/api/ingest/*`。 |
+| 自动采集 | **同级独立项目 `bili-live-tracker`（国内 VPS）** | 核心模块 45s 追踪直播推 `/api/ingest/live-webhook`（已上线）；扩展模块 `archive-sync`（S3 规划中，每 3 小时运行）负责小号扫码、WBI 抓固定+散投录播/切片/热评课代表、OpenAI 兼容便宜中转站 LLM、多因子打分与存量 BV 巡检，**不再依赖 Danmakus**。 |
 
 ### 部署与 API 路由拓扑
 
 ```text
-浏览器 ──► Cloudflare Edge (Static Assets + Worker/Hono + D1)
-             ├── / , /games , /works/:slug , /streams , /about ──► 前台 SPA
-             ├── /api/health                                   ──► 运行与 D1 健康检查
-             ├── /api/public/*                                 ──► 公开只读接口（支持 watch/game 分域筛选，自动过滤黑名单）
-             ├── /api/suggestions/*                            ──► [预留] 粉丝协助补全与纠错接口（首版暂不开启）
-             └── /admin/* , /api/admin/*                       ──► Cloudflare Access 保护（审核收件箱 + 分域作品管理 + 外部作品库检索）
+浏览器 ──► Cloudflare Edge (Static Assets + Worker/Hono + D1 + 2min Cron 兜底轮询)
+             ├── / (?work=<slug>) , /games (?work=<slug>)       ──► 分域双主页 + 作品详情弹窗联动
+             ├── /works/:slug , /streams (?stream=<id>) , /about ──► 作品独立详情页 / 直播记录(含详情弹窗) / 关于页
+             ├── /dev/components                                ──► [仅 DEV] 领域与 UI 组件实时画廊
+             ├── /api/health                                    ──► 运行与 D1 健康检查
+             ├── /api/public/*                                  ──► 公开只读接口（watch/game 分域筛选，自动过滤黑名单）
+             ├── /api/suggestions/*                             ──► [S4 预留] 粉丝协助补全与纠错接口（暂未挂载）
+             └── /admin* , /api/admin/*                         ──► Cloudflare Access 保护（收件箱/直播导入/作品/切片/设置）
 
-国内服务器 Cron（同源兼容本地 / GitHub Actions）
-  ──► 抓 B 站 / Danmakus + 国产 LLM 识别 ──[X-Ingest-Token]──► /api/ingest/* ──► 场次草稿 / 失效检测 / 切片上架
+国内 VPS: bili-live-tracker
+  ├── 45s 直播追踪 [已实现] ──[Bearer LIVE_INGEST_TOKEN]──► POST /api/ingest/live-webhook (写 live_sessions)
+  └── 3h archive-sync [S3 规划中] ──[Bearer LIVE_INGEST_TOKEN]──► /api/ingest/{context, works/resolve, sync, availability*}
 ```
 
 ---
@@ -77,7 +81,7 @@
 
 | 分册路径 | 核心内容 |
 | --- | --- |
-| [`spec/data-model.md`](./spec/data-model.md) | 实体关系图、物理单表 `works` 下的影音（`watch`）/ 游戏（`game`）分域与 5 类分类、双域差异化状态与极简进度模型、4 级渐进精准落点、时间轴降级、`blocklist` 联动清理规则及 11 张核心表结构。 |
-| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台极简 4 入口（影音 / 游戏 / 直播记录 / 关于）与双域自适应详情页、公开接口分域契约、后台「审核收件箱」主工作流与分域作品管理及粉丝协助预留契约。 |
-| [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 技术基座、反馈与容器选型对照表、交互 4 铁律、反 AI 味红线、页面骨架及三层 Token 双主题单强调色纪律。 |
-| [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | 定时采集与 AI 草稿流水线、切片双轨自动收录（先采样调研再动态配置过滤）、现有代码「留/改/砍」清单及 S1–S4 落地路线。 |
+| [`spec/data-model.md`](./spec/data-model.md) | 12 张核心表实体关系（含 `live_sessions`）、`watch`/`game` 双域 5 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
+| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 4 入口、作品详情弹窗/独立页双态与双 Tab（`RecordingCard` + `ClipCollectionPanel`）、直播详情双 Tab、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿与任务面板）及粉丝协助预留契约。 |
+| [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 基座、`ui`/`domain`/`admin` 共享组件层与 `/dev/components`、反馈与容器对照表、交互 4 铁律、三层 Token 亮/暗双主题纪律及 B 站图片压缩容错规范。 |
+| [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库架构分工、已落地的直播追踪底座（Webhook + 2min Cron + 历史抢救），以及 S3 阶段 `MidoriArchive` 侧 4 项服务端交付契约。 |

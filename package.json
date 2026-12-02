@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "ingest:recent": "node scripts/ingest-recent.ts",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",

@@ -1,25 +1,6 @@
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { app } from "../src/worker/index";
-import { clearDanmakusCache, fetchDanmakusLives, setDanmakusTestFetcher } from "../src/worker/services/danmakus";
 import { createTestD1 } from "./helpers/d1Mock";
-
-afterEach(() => { setDanmakusTestFetcher(); clearDanmakusCache(); });
-
-it("normalizes finished lives, caches per UID, and refreshes on demand", async () => {
-  let calls = 0;
-  setDanmakusTestFetcher((async (input: RequestInfo | URL) => {
-    calls++; expect(String(input)).toContain("/api/v2/channel?uId=2132180406");
-    return Response.json({ data: { lives: [
-      { liveId: "a", title: " 夜场 ", isFinish: true, startDate: Date.parse("2026-01-01T16:05:00Z"), stopDate: Date.parse("2026-01-01T16:10:00Z") },
-      { liveId: "short", isFinish: true, startDate: 1000000, stopDate: 1299999 },
-      { liveId: "ongoing", isFinish: false, startDate: 1000000, stopDate: 2000000 },
-      { liveId: "bad", isFinish: true, startDate: null, stopDate: 2000000 },
-    ] } });
-  }) as typeof fetch);
-  expect(await fetchDanmakusLives()).toMatchObject([{ liveId: "a", title: "夜场", streamDate: "2026-01-02", startTime: "00:05", durationSec: 300 }]);
-  await fetchDanmakusLives(); expect(calls).toBe(1);
-  await fetchDanmakusLives(undefined, { forceRefresh: true }); expect(calls).toBe(2);
-});
 
 it("filters dates and titles, marks saved lives, and rejects duplicate bindings", async () => {
   const test = createTestD1();
