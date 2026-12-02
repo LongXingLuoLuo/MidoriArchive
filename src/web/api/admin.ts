@@ -189,6 +189,7 @@ export type UpdateContributorInput = Partial<CreateContributorInput>;
 export interface AddBlocklistInput {
   targetType: BlocklistTargetType;
   targetValue: string;
+  targetName?: string | null;
   reason?: string | null;
 }
 
@@ -1044,6 +1045,29 @@ export async function addBlocklistEntry(
     item: data.item,
     cleaned: data.cleaned,
   };
+}
+
+export async function syncBlocklistEntry(
+  targetType: BlocklistTargetType,
+  targetValue: string,
+): Promise<BlocklistEntryDto> {
+  const data = await requestJson<{ ok: true; item: BlocklistEntryDto }>(
+    `/api/admin/blocklist/${encodeURIComponent(targetType)}/${encodeURIComponent(targetValue)}/sync`,
+    { method: "POST" },
+  );
+  return data.item;
+}
+
+export async function updateBlocklistReason(
+  targetType: BlocklistTargetType,
+  targetValue: string,
+  reason: string | null,
+): Promise<BlocklistEntryDto> {
+  const data = await requestJson<{ ok: true; item: BlocklistEntryDto }>(
+    `/api/admin/blocklist/${encodeURIComponent(targetType)}/${encodeURIComponent(targetValue)}`,
+    { method: "PATCH", body: JSON.stringify({ reason }) },
+  );
+  return data.item;
 }
 
 export async function removeBlocklistEntry(

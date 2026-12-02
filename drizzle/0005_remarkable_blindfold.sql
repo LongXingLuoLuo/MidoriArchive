@@ -1,0 +1,1 @@
+ALTER TABLE `blocklist` ADD `target_name` text;

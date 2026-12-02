@@ -421,6 +421,7 @@ export function TrackedUpsManager() {
       const res = await addBlocklistEntry({
         targetType: "uid",
         targetValue: target.uid,
+        targetName: target.name,
         reason: blockReason.trim() || "UP 主拒绝收录或停用",
       });
       setBlockTarget(null);

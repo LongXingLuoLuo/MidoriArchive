@@ -43,7 +43,7 @@ export const trackedUps = sqliteTable("tracked_ups", {
 export const contributors = sqliteTable("contributors", {
   id: text("id").primaryKey(), uid: text("uid").unique(), name: text("name").notNull(), avatarUrl: text("avatar_url"), role: text("role").notNull().default("特别鸣谢"), contributionNote: text("contribution_note"), linkUrl: text("link_url"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, t => [index("idx_contributors_created").on(t.createdAt)]);
-export const blocklist = sqliteTable("blocklist", { targetType: text("target_type").notNull(), targetValue: text("target_value").notNull(), reason: text("reason"), createdAt: text("created_at").notNull() }, t => [primaryKey({ columns: [t.targetType, t.targetValue] })]);
+export const blocklist = sqliteTable("blocklist", { targetType: text("target_type").notNull(), targetValue: text("target_value").notNull(), targetName: text("target_name"), reason: text("reason"), createdAt: text("created_at").notNull() }, t => [primaryKey({ columns: [t.targetType, t.targetValue] })]);
 export const siteSettings = sqliteTable("site_settings", { key: text("key").primaryKey(), valueJson: text("value_json").notNull(), updatedAt: text("updated_at").notNull() });
 export const suggestions = sqliteTable("suggestions", {
   id: text("id").primaryKey(), type: text("type").notNull(), targetWorkId: text("target_work_id").references(() => works.id, { onDelete: "set null" }), targetStreamId: text("target_stream_id").references(() => streams.id, { onDelete: "set null" }),

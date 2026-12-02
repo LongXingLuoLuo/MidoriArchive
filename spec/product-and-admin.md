@@ -97,7 +97,7 @@
 3. **贡献者与特别鸣谢（`/admin/contributors`）**
    - 登记专栏作者、课代表、测试、设计、开发等同好，支持填 B 站 UID 自动拉取头像昵称或纯手填；列表支持搜索与按角色本地筛选、整行点击编辑、行内无框下拉切换角色、贡献说明 Ghost 行内直编、一键复制 UID 及一键同步 B 站头像/昵称。
 4. **黑名单与一键清理（`/admin/blocklist`）**
-   - 按 `UID` 或 `BVID` 一键拉黑（`AlertDialog` 二次确认后触发 D1 batch 联动清理，保留作品与场次档案壳子），支持查看记录与解除误拉黑。
+   - 按 `UID` 或 `BVID` 一键拉黑（`AlertDialog` 二次确认后触发 D1 batch 联动清理，保留作品与场次档案壳子）；保存目标昵称或视频标题快照，支持从 B 站同步更新；支持类型与关键词筛选、点击复制目标值、原因行内编辑和解除误拉黑，新增弹窗单框自动识别 `UID` / `BVID`。
 5. **基础动态配置（`/admin/settings`）**
    - 在线配置 `stream_quick_tags`、`clip_filter_config` 与 `work_lookup_config`。**[S3 规划中]** `clip_filter_config` 扩展 `scoring` 多因子打分权重与门槛字段（`minRuleScoreForAi`、`autoPublishMinScore`、`officialCredit`、`trackedClipperCredit`、`repeatUploaderCredit`、`repeatUploaderMinClips`）。
 

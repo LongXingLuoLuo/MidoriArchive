@@ -51,7 +51,7 @@ export const toTrackedUpDto = (row: typeof trackedUps.$inferSelect): TrackedUpDt
   ({ ...row, role: row.role as TrackedUpDto["role"], isActive: !!row.isActive, showInThanks: !!row.showInThanks });
 export const toContributorDto = (row: typeof contributors.$inferSelect): ContributorDto => ({ ...row });
 export const toBlocklistEntryDto = (row: typeof blocklist.$inferSelect): BlocklistEntryDto =>
-  ({ ...row, targetType: row.targetType as BlocklistTargetType });
+  ({ ...row, targetName: row.targetName ?? null, targetType: row.targetType as BlocklistTargetType });
 export const toStreamSummaryDto = (row: typeof streams.$inferSelect): StreamSummaryDto => ({
   id: row.id, streamDate: row.streamDate, startTime: row.startTime, durationSec: row.durationSec,
   title: row.title, quickTags: strings(row.quickTagsJson), externalLiveId: row.externalLiveId,
@@ -106,7 +106,7 @@ export async function isBlocked(db: DbClient, input: { uid?: string | null; bvid
   }
   return false;
 }
-export async function addBlocklistEntry(db: DbClient, input: { targetType: BlocklistTargetType; targetValue: string; reason?: string | null }) {
+export async function addBlocklistEntry(db: DbClient, input: { targetType: BlocklistTargetType; targetValue: string; targetName?: string | null; reason?: string | null }) {
   const value = normalizeBlockTarget(input.targetType, input.targetValue);
   if (!value) throw new Error("Invalid blocklist target");
   const timestamp = new Date().toISOString();
@@ -118,9 +118,14 @@ export async function addBlocklistEntry(db: DbClient, input: { targetType: Block
   const videos = matchingVideos.filter(v => input.targetType === "uid" ? v.uploaderUid === value : v.bvid === value);
   const clipMatches = matchingClips.filter(v => input.targetType === "uid" ? v.uploaderUid === value : v.bvid === value);
   const notes = input.targetType === "uid" ? matchingVideos.filter(v => v.uploaderUid !== value && parse<ChapterNotes | null>(v.chapterNotesJson, null)?.authorUid === value) : [];
+  const [existing] = await db.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value)));
+  const localName = input.targetType === "uid"
+    ? [tracked[0]?.name, people[0]?.name, videos[0]?.uploaderName, clipMatches[0]?.uploaderName, ...notes.map(v => parse<ChapterNotes | null>(v.chapterNotesJson, null)?.authorName)]
+    : [videos[0]?.title, clipMatches[0]?.title];
+  const targetName = input.targetName?.trim() || localName.find(name => name?.trim())?.trim() || existing?.targetName || null;
   const statements = [
-    db.insert(blocklist).values({ targetType: input.targetType, targetValue: value, reason: input.reason ?? null, createdAt: timestamp })
-      .onConflictDoUpdate({ target: [blocklist.targetType, blocklist.targetValue], set: { reason: input.reason ?? null } }),
+    db.insert(blocklist).values({ targetType: input.targetType, targetValue: value, targetName, reason: input.reason ?? null, createdAt: timestamp })
+      .onConflictDoUpdate({ target: [blocklist.targetType, blocklist.targetValue], set: { targetName, reason: input.reason ?? null } }),
     ...(input.targetType === "uid" ? [
       db.update(trackedUps).set({ isActive: 0, showInThanks: 0, updatedAt: timestamp }).where(eq(trackedUps.uid, value)),
       db.delete(contributors).where(eq(contributors.uid, value)),

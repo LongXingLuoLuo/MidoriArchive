@@ -1,11 +1,26 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
-import { ExternalLink, Plus, ShieldBan, Undo2 } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldBan,
+  Undo2,
+  X,
+} from "lucide-react";
 import {
   buildBilibiliSpaceUrl,
   buildBilibiliUrl,
@@ -17,6 +32,8 @@ import {
   addBlocklistEntry,
   listBlocklist,
   removeBlocklistEntry,
+  syncBlocklistEntry,
+  updateBlocklistReason,
 } from "@/web/api/admin";
 import {
   AdminConfirmDialog,
@@ -33,12 +50,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Skeleton,
   toast,
 } from "@/web/components/ui";
@@ -49,19 +66,89 @@ import {
   isAbortError,
 } from "@/web/pages/admin/adminUtils";
 
-const BLOCKLIST_GRID_COLS =
-  "lg:grid lg:grid-cols-[80px_minmax(0,1fr)_minmax(0,1.5fr)_148px_88px] lg:items-center lg:gap-4";
+const TYPE_FILTER_TABS: readonly {
+  value: BlocklistTargetType | "";
+  label: string;
+}[] = [
+  { value: "", label: "全部" },
+  { value: "uid", label: "UID" },
+  { value: "bvid", label: "BVID" },
+];
+
+const TARGET_PARSE_ERROR =
+  "无法识别目标，请输入纯数字 UID、BV 号或 B 站空间/视频链接";
+
+function parseBlockTargetInput(
+  raw: string,
+): { targetType: BlocklistTargetType; targetValue: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const uid = normalizeBilibiliUid(trimmed);
+  if (uid) {
+    return { targetType: "uid", targetValue: uid };
+  }
+
+  const bvid = normalizeBvid(trimmed);
+  if (bvid) {
+    return { targetType: "bvid", targetValue: bvid };
+  }
+
+  if (/^(?:www\.)?bilibili\.com\/video\//i.test(trimmed)) {
+    const bvidWithProtocol = normalizeBvid(`https://${trimmed}`);
+    if (bvidWithProtocol) {
+      return { targetType: "bvid", targetValue: bvidWithProtocol };
+    }
+  }
+
+  return null;
+}
+
+function getEntryKey(
+  entry: Pick<BlocklistEntryDto, "targetType" | "targetValue">,
+): string {
+  return `${entry.targetType}:${entry.targetValue}`;
+}
+
+function getExternalHref(
+  targetType: BlocklistTargetType,
+  targetValue: string,
+): string | null {
+  if (targetType === "uid") {
+    return buildBilibiliSpaceUrl(targetValue);
+  }
+  const normalized = normalizeBvid(targetValue);
+  return normalized ? buildBilibiliUrl(normalized) : null;
+}
+
+function getExternalActionLabel(targetType: BlocklistTargetType): string {
+  return targetType === "uid" ? "打开 B 站空间" : "打开 B 站视频";
+}
 
 export function BlocklistManager() {
   const [typeFilter, setTypeFilter] = useState<BlocklistTargetType | "">("");
+  const [searchInput, setSearchInput] = useState("");
+
   const [entries, setEntries] = useState<BlocklistEntryDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [fetching, setFetching] = useState(true);
+  const [showRefreshing, setShowRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  // 行内原因直编、名称同步与目标值复制反馈
+  const [reasonDrafts, setReasonDrafts] = useState<Record<string, string>>({});
+  const [savingReasonKeys, setSavingReasonKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [syncingKey, setSyncingKey] = useState<string | null>(null);
+  const pendingMutationsRef = useRef<Set<string>>(new Set());
+  const skipBlurCommitRef = useRef<Set<string>>(new Set());
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
   // 新增拉黑弹窗
   const [createOpen, setCreateOpen] = useState(false);
-  const [targetType, setTargetType] = useState<BlocklistTargetType>("uid");
   const [targetInput, setTargetInput] = useState("");
   const [reasonInput, setReasonInput] = useState("");
   const [targetError, setTargetError] = useState<string | null>(null);
@@ -80,23 +167,52 @@ export function BlocklistManager() {
   );
   const [removing, setRemoving] = useState(false);
 
+  useEffect(() => {
+    if (!hasLoaded || !fetching) {
+      setShowRefreshing(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowRefreshing(true), 150);
+    return () => window.clearTimeout(timer);
+  }, [hasLoaded, fetching]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
   const loadEntries = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
+    setFetching(true);
     setLoadError(null);
     try {
-      const items = await listBlocklist(typeFilter, controller.signal);
+      const items = await listBlocklist("", controller.signal);
+      if (controller.signal.aborted) return;
       setEntries(items);
+      setReasonDrafts((prev) => {
+        const next: Record<string, string> = {};
+        for (const item of items) {
+          const key = getEntryKey(item);
+          next[key] = pendingMutationsRef.current.has(key)
+            ? (prev[key] ?? item.reason ?? "")
+            : (item.reason ?? "");
+        }
+        return next;
+      });
+      setHasLoaded(true);
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (controller.signal.aborted || isAbortError(err)) return;
       setLoadError(extractErrorMessage(err));
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) setFetching(false);
     }
-  }, [typeFilter]);
+  }, []);
 
   useEffect(() => {
     void loadEntries();
@@ -105,35 +221,239 @@ export function BlocklistManager() {
     };
   }, [loadEntries]);
 
-  const normalizedValue = targetInput.trim()
-    ? targetType === "uid"
-      ? normalizeBilibiliUid(targetInput)
-      : normalizeBvid(targetInput)
+  const filteredEntries = useMemo(() => {
+    const q = searchInput.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (typeFilter && entry.targetType !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        (entry.targetName?.toLowerCase().includes(q) ?? false) ||
+        entry.targetValue.toLowerCase().includes(q) ||
+        (entry.reason?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [entries, typeFilter, searchInput]);
+
+  const showInitialSkeleton = !hasLoaded && fetching;
+  const hasFilters = Boolean(typeFilter || searchInput.trim());
+
+  const headerCount = useMemo(() => {
+    if (showInitialSkeleton) return "...";
+    if (!hasLoaded || entries.length === 0) return null;
+    if (hasFilters && filteredEntries.length !== entries.length) {
+      return `${filteredEntries.length} / ${entries.length} 条`;
+    }
+    return `${entries.length} 条`;
+  }, [
+    showInitialSkeleton,
+    hasLoaded,
+    entries.length,
+    hasFilters,
+    filteredEntries.length,
+  ]);
+
+  const parsedTarget = useMemo(
+    () => parseBlockTargetInput(targetInput),
+    [targetInput],
+  );
+
+  const previewExternalHref = parsedTarget
+    ? getExternalHref(parsedTarget.targetType, parsedTarget.targetValue)
     : null;
 
+  const handleResetFilters = () => {
+    setTypeFilter("");
+    setSearchInput("");
+  };
+
   const openCreateDialog = () => {
-    setTargetType(typeFilter || "uid");
     setTargetInput("");
     setReasonInput("");
     setTargetError(null);
     setCreateOpen(true);
   };
 
+  const handleTargetInputChange = (nextValue: string) => {
+    setTargetInput(nextValue);
+    if (targetError) setTargetError(null);
+  };
+
+  const handleCopyTarget = async (entry: BlocklistEntryDto) => {
+    const key = getEntryKey(entry);
+    const typeLabel = entry.targetType.toUpperCase();
+    let copied = false;
+
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(entry.targetValue);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.value = entry.targetValue;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      textarea.style.pointerEvents = "none";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    if (!copied) {
+      toast.error(`复制失败，请手动复制 ${typeLabel}`);
+      return;
+    }
+
+    setCopiedKey(key);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+      copiedTimerRef.current = null;
+    }, 1600);
+    toast.success(`已复制 ${typeLabel} ${entry.targetValue}`);
+  };
+
+  const handleInlineReasonCommit = async (entry: BlocklistEntryDto) => {
+    const entryKey = getEntryKey(entry);
+    if (skipBlurCommitRef.current.has(entryKey)) {
+      skipBlurCommitRef.current.delete(entryKey);
+      return;
+    }
+
+    if (pendingMutationsRef.current.has(entryKey)) return;
+
+    const rawDraft = reasonDrafts[entryKey] ?? entry.reason ?? "";
+    const trimmed = rawDraft.trim();
+    const nextReason = trimmed || null;
+    const prevNormalized = entry.reason?.trim() || null;
+    const origReason = entry.reason;
+
+    if (nextReason === prevNormalized) {
+      if (rawDraft !== (prevNormalized ?? "")) {
+        setReasonDrafts((prev) => ({
+          ...prev,
+          [entryKey]: prevNormalized ?? "",
+        }));
+      }
+      return;
+    }
+
+    const typeLabel = entry.targetType.toUpperCase();
+    pendingMutationsRef.current.add(entryKey);
+    setSavingReasonKeys((prev) => ({ ...prev, [entryKey]: true }));
+    setEntries((prev) =>
+      prev.map((row) =>
+        getEntryKey(row) === entryKey ? { ...row, reason: nextReason } : row,
+      ),
+    );
+    setReasonDrafts((prev) => ({ ...prev, [entryKey]: nextReason ?? "" }));
+
+    try {
+      const updated = await updateBlocklistReason(
+        entry.targetType,
+        entry.targetValue,
+        nextReason,
+      );
+      setEntries((prev) =>
+        prev.map((row) =>
+          getEntryKey(row) === entryKey
+            ? { ...row, reason: updated.reason }
+            : row,
+        ),
+      );
+      setReasonDrafts((prev) => ({
+        ...prev,
+        [entryKey]: updated.reason ?? "",
+      }));
+      toast.success(
+        nextReason === null
+          ? `已清空 ${typeLabel} ${entry.targetValue} 的拉黑原因`
+          : `已更新 ${typeLabel} ${entry.targetValue} 的拉黑原因`,
+      );
+    } catch (err) {
+      setEntries((prev) =>
+        prev.map((row) =>
+          getEntryKey(row) === entryKey ? { ...row, reason: origReason } : row,
+        ),
+      );
+      setReasonDrafts((prev) => ({ ...prev, [entryKey]: origReason ?? "" }));
+      toast.error(extractErrorMessage(err));
+    } finally {
+      pendingMutationsRef.current.delete(entryKey);
+      setSavingReasonKeys((prev) => {
+        const next = { ...prev };
+        delete next[entryKey];
+        return next;
+      });
+    }
+  };
+
+  const handleSyncEntry = async (entry: BlocklistEntryDto) => {
+    const entryKey = getEntryKey(entry);
+    if (syncingKey === entryKey) return;
+    setSyncingKey(entryKey);
+    try {
+      const updated = await syncBlocklistEntry(
+        entry.targetType,
+        entry.targetValue,
+      );
+      setEntries((prev) =>
+        prev.map((row) =>
+          getEntryKey(row) === entryKey
+            ? {
+                ...row,
+                ...updated,
+                reason: pendingMutationsRef.current.has(entryKey)
+                  ? row.reason
+                  : updated.reason,
+              }
+            : row,
+        ),
+      );
+      const syncedName = updated.targetName?.trim();
+      if (syncedName) {
+        toast.success(
+          entry.targetType === "uid"
+            ? `已同步 UID ${updated.targetValue} 昵称：${syncedName}`
+            : `已同步 ${updated.targetValue} 标题：${syncedName}`,
+        );
+      } else {
+        toast.success(
+          entry.targetType === "uid"
+            ? `已完成 UID ${updated.targetValue} 同步（未获取到昵称）`
+            : `已完成 ${updated.targetValue} 同步（未获取到标题）`,
+        );
+      }
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSyncingKey((prev) => (prev === entryKey ? null : prev));
+    }
+  };
+
   const handleRequestBlock = (e: FormEvent) => {
     e.preventDefault();
-    if (!normalizedValue) {
-      setTargetError(
-        targetType === "uid"
-          ? "请输入有效的 B 站 UID（纯数字）或空间链接"
-          : "请输入有效的 BV 号（如 BV1xx411c7mD）或 B 站视频链接",
-      );
+    if (!parsedTarget) {
+      setTargetError(TARGET_PARSE_ERROR);
       return;
     }
     setTargetError(null);
     setCreateOpen(false);
     setPendingBlock({
-      targetType,
-      targetValue: normalizedValue,
+      targetType: parsedTarget.targetType,
+      targetValue: parsedTarget.targetValue,
       reason: reasonInput.trim() || null,
     });
   };
@@ -161,19 +481,17 @@ export function BlocklistManager() {
   const handleConfirmRemove = async () => {
     if (!removeTarget) return;
     const entry = removeTarget;
+    const entryKey = getEntryKey(entry);
     setRemoving(true);
     try {
       await removeBlocklistEntry(entry.targetType, entry.targetValue);
       setRemoveTarget(null);
-      setEntries((prev) =>
-        prev.filter(
-          (row) =>
-            !(
-              row.targetType === entry.targetType &&
-              row.targetValue === entry.targetValue
-            ),
-        ),
-      );
+      setEntries((prev) => prev.filter((row) => getEntryKey(row) !== entryKey));
+      setReasonDrafts((prev) => {
+        const next = { ...prev };
+        delete next[entryKey];
+        return next;
+      });
       toast.success(
         `已解除 ${entry.targetType.toUpperCase()} ${entry.targetValue} 的黑名单限制`,
       );
@@ -186,223 +504,507 @@ export function BlocklistManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头、说明与类型筛选 */}
+      {/* 单行合并页头 + 左锚定一体化 h-8 筛选条（确保任意筛选交互 0px 位移） */}
       <AdminPageHeader
         title="黑名单"
-        count={!loading && entries.length > 0 ? `${entries.length} 条` : null}
-        description="支持 UID 与 BVID 级别 Opt-out 防线；拉黑后自动联动清理关联录播、切片与课代表目录，作品与场次档案完整保留。"
+        count={headerCount}
+        titleIndicator={
+          showRefreshing && fetching ? (
+            <Loader2
+              className="size-3 animate-spin text-ink-muted"
+              aria-hidden="true"
+            />
+          ) : null
+        }
         actions={
-          <Button size="sm" onClick={openCreateDialog}>
-            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-            新增拉黑
-          </Button>
+          <>
+            {hasFilters ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="text-ink-secondary hover:text-status-danger"
+              >
+                <RotateCcw
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                清空筛选
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={openCreateDialog}>
+              <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              新增拉黑
+            </Button>
+          </>
         }
         filters={
-          <div
-            role="tablist"
-            aria-label="按目标类型筛选黑名单"
-            className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
-          >
-            {(
-              [
-                { value: "", label: "全部" },
-                { value: "uid", label: "UID" },
-                { value: "bvid", label: "BVID" },
-              ] as const
-            ).map((opt) => {
-              const active = typeFilter === opt.value;
-              return (
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {/* 左侧锚定：目标类型分段槽 */}
+            <div
+              role="tablist"
+              aria-label="按目标类型筛选黑名单"
+              className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
+            >
+              {TYPE_FILTER_TABS.map((opt) => {
+                const active = typeFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value || "all"}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTypeFilter(opt.value)}
+                    className={cn(
+                      "inline-flex h-full items-center rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                      active
+                        ? "bg-surface text-ink font-semibold shadow-card"
+                        : "text-ink-secondary hover:text-ink font-medium",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 紧邻类型分段右侧：定宽搜索框 */}
+            <div className="relative w-full sm:w-64 shrink-0">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="搜索名称、UID、BVID 或拉黑原因"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="搜索名称、ID 或原因..."
+                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+              />
+              {searchInput ? (
                 <button
-                  key={opt.value || "all"}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTypeFilter(opt.value)}
-                  className={cn(
-                    "inline-flex h-full items-center rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                    active
-                      ? "bg-surface text-ink font-semibold shadow-card"
-                      : "text-ink-secondary hover:text-ink font-medium",
-                  )}
+                  aria-label="清空搜索词"
+                  onClick={() => setSearchInput("")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
                 >
-                  {opt.label}
+                  <X
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 </button>
-              );
-            })}
+              ) : null}
+            </div>
           </div>
         }
       />
 
-      {/* 去套盒 1px 横线表 */}
-      <section className="min-w-0 border-t border-line">
-        {loading ? (
-          <>
-            <div
-              className={cn(
-                "hidden px-2 py-2 border-b border-line text-xs font-medium text-ink-muted",
-                BLOCKLIST_GRID_COLS,
-              )}
-            >
-              <span>类型</span>
-              <span>目标值</span>
-              <span>原因</span>
-              <span>拉黑时间</span>
-              <span className="text-right">解除</span>
-            </div>
-            <div className="divide-y divide-line">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className={cn(
-                    "px-2 py-3 flex items-center justify-between gap-3",
-                    BLOCKLIST_GRID_COLS,
-                  )}
-                >
-                  <Skeleton className="h-5 w-12" />
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-3.5 w-44 hidden lg:block" />
-                  <Skeleton className="h-3.5 w-28 hidden lg:block" />
-                  <Skeleton className="h-7 w-16 ml-auto" />
-                </div>
-              ))}
-            </div>
-          </>
-        ) : loadError ? (
-          <AdminStateView
-            variant="error"
-            message={loadError}
-            onRetry={() => void loadEntries()}
-          />
-        ) : entries.length === 0 ? (
-          <AdminStateView
-            variant="empty"
-            message={
-              typeFilter
-                ? "当前类型下暂无黑名单记录。"
-                : "当前黑名单为空。"
-            }
-            action={
-              typeFilter ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setTypeFilter("")}
-                >
-                  查看全部
-                </Button>
-              ) : (
-                <Button size="sm" onClick={openCreateDialog}>
-                  <Plus
-                    className="size-3.5"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  新增拉黑
-                </Button>
-              )
-            }
-          />
-        ) : (
-          <>
-            <div
-              className={cn(
-                "hidden px-2 py-2 border-b border-line text-xs font-medium text-ink-muted",
-                BLOCKLIST_GRID_COLS,
-              )}
-            >
-              <span>类型</span>
-              <span>目标值</span>
-              <span>原因</span>
-              <span>拉黑时间</span>
-              <span className="text-right">解除</span>
-            </div>
-
-            <div className="divide-y divide-line border-b border-line">
-              {entries.map((entry) => {
-                const key = `${entry.targetType}:${entry.targetValue}`;
-                const externalHref =
-                  entry.targetType === "uid"
-                    ? buildBilibiliSpaceUrl(entry.targetValue)
-                    : buildBilibiliUrl(entry.targetValue);
-
-                return (
-                  <div
-                    key={key}
-                    className={cn(
-                      "px-2 py-2.5 flex flex-col gap-2 transition-colors duration-150 hover:bg-surface-muted/50 min-w-0",
-                      BLOCKLIST_GRID_COLS,
-                    )}
-                  >
-                    {/* 第 1 列：类型 */}
-                    <div className="flex items-center justify-between gap-2 lg:block">
-                      <Badge
-                        variant={
-                          entry.targetType === "uid" ? "destructive" : "warn"
-                        }
-                        className="font-mono"
-                      >
-                        {entry.targetType.toUpperCase()}
-                      </Badge>
-                      <span className="lg:hidden text-[11px] font-mono tabular-nums text-ink-muted">
-                        {formatBeijingDateTime(entry.createdAt)}
-                      </span>
+      {/* 一体圆角卡片紧凑行列表 */}
+      <section
+        className={cn(
+          "@container min-w-0 transition-opacity duration-150",
+          showRefreshing && fetching && "opacity-65",
+        )}
+      >
+        {showInitialSkeleton ? (
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div
+                key={idx}
+                aria-hidden="true"
+                className="flex flex-col gap-2 @[680px]:flex-row @[680px]:items-center @[680px]:gap-4 px-3.5 py-2.5 min-w-0"
+              >
+                <div className="flex items-start justify-between gap-2 min-w-0 @[680px]:w-[256px] @[820px]:w-[292px] @[680px]:shrink-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Skeleton className="h-5 w-11 rounded-md shrink-0" />
+                      <Skeleton className="h-4 w-36 max-w-[70%]" />
                     </div>
+                    <div className="mt-1 pl-[54px]">
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                  <Skeleton className="mt-0.5 h-3.5 w-24 @[680px]:hidden shrink-0" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <Skeleton className="h-4 w-48 max-w-[85%]" />
+                </div>
+                <div className="flex items-center justify-between @[680px]:justify-end gap-2 pt-2 border-t border-line/60 @[680px]:pt-0 @[680px]:border-t-0 shrink-0">
+                  <Skeleton className="h-4 w-24 @[680px]:hidden" />
+                  <div className="hidden @[680px]:flex @[680px]:w-[128px] justify-end shrink-0">
+                    <Skeleton className="h-3.5 w-24" />
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <Skeleton className="hidden @[680px]:block size-7 rounded-md" />
+                    <Skeleton className="size-7 rounded-md" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : loadError ? (
+          <div className="rounded-card border border-line bg-surface overflow-hidden">
+            <AdminStateView
+              variant="error"
+              message={loadError}
+              onRetry={() => void loadEntries()}
+            />
+          </div>
+        ) : filteredEntries.length === 0 ? (
+          <div className="rounded-card border border-line bg-surface overflow-hidden">
+            <AdminStateView
+              variant="empty"
+              message={
+                hasFilters
+                  ? "没有匹配当前筛选条件的黑名单记录。"
+                  : "当前黑名单为空。"
+              }
+              action={
+                hasFilters ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetFilters}
+                  >
+                    清空筛选
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={openCreateDialog}>
+                    <Plus
+                      className="size-3.5"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    新增拉黑
+                  </Button>
+                )
+              }
+            />
+          </div>
+        ) : (
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+            {filteredEntries.map((entry) => {
+              const entryKey = getEntryKey(entry);
+              const typeLabel = entry.targetType.toUpperCase();
+              const targetName = entry.targetName?.trim() || null;
+              const externalHref = getExternalHref(
+                entry.targetType,
+                entry.targetValue,
+              );
+              const externalLabel = getExternalActionLabel(entry.targetType);
+              const isCopied = copiedKey === entryKey;
+              const isSyncing = syncingKey === entryKey;
+              const isReasonSaving = Boolean(savingReasonKeys[entryKey]);
+              const draftReason = reasonDrafts[entryKey] ?? entry.reason ?? "";
 
-                    {/* 第 2 列：目标值 */}
-                    <div className="min-w-0">
+              return (
+                <article
+                  key={entryKey}
+                  className="group/block-row flex flex-col gap-2 @[680px]:flex-row @[680px]:items-center @[680px]:gap-4 px-3.5 py-2.5 min-w-0 transition-colors duration-150 hover:bg-surface-muted/35"
+                >
+                  {/* 左侧主标识槽：有名称时双行垂直对齐，无名称时紧凑单行（窄屏首行右侧保留拉黑时间） */}
+                  <div className="flex items-start justify-between gap-2 min-w-0 @[680px]:w-[256px] @[820px]:w-[292px] @[680px]:shrink-0">
+                    {targetName ? (
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Badge
+                            variant={
+                              entry.targetType === "uid"
+                                ? "destructive"
+                                : "warn"
+                            }
+                            className="w-11 justify-center font-mono shrink-0"
+                          >
+                            {typeLabel}
+                          </Badge>
+                          <span
+                            title={targetName}
+                            className="min-w-0 truncate text-[13px] font-semibold leading-snug text-ink"
+                          >
+                            {targetName}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 pl-[54px] flex items-center min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyTarget(entry)}
+                            title={`点击复制 ${typeLabel}`}
+                            aria-label={`复制 ${typeLabel} ${entry.targetValue}`}
+                            className="group/target inline-flex items-center gap-1 min-w-0 max-w-full rounded-sm font-mono text-[11px] tabular-nums text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          >
+                            <span className="truncate">
+                              {entry.targetType === "uid"
+                                ? `UID ${entry.targetValue}`
+                                : entry.targetValue}
+                            </span>
+                            {isCopied ? (
+                              <Check
+                                className="size-3 shrink-0 text-status-ok"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Copy
+                                className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/target:opacity-80 group-focus-visible/target:opacity-80"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <Badge
+                          variant={
+                            entry.targetType === "uid" ? "destructive" : "warn"
+                          }
+                          className="w-11 justify-center font-mono shrink-0"
+                        >
+                          {typeLabel}
+                        </Badge>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyTarget(entry)}
+                          title={`点击复制 ${typeLabel}`}
+                          aria-label={`复制 ${typeLabel} ${entry.targetValue}`}
+                          className="group/target inline-flex items-center gap-1.5 min-w-0 max-w-full rounded-sm font-mono text-[13px] font-semibold tabular-nums text-ink hover:text-accent transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                        >
+                          <span className="truncate">{entry.targetValue}</span>
+                          {isCopied ? (
+                            <Check
+                              className="size-3 shrink-0 text-status-ok"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Copy
+                              className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/target:opacity-80 group-focus-visible/target:opacity-80"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      </div>
+                    )}
+
+                    <span
+                      title="拉黑时间"
+                      className="@[680px]:hidden shrink-0 font-mono text-[11px] leading-5 tabular-nums text-ink-muted"
+                    >
+                      {formatBeijingDateTime(entry.createdAt)}
+                    </span>
+                  </div>
+
+                  {/* 中间原因区：Ghost Click-to-Edit 行内直编 */}
+                  <div className="min-w-0 flex-1">
+                    <div className="group/reason flex items-center h-8 sm:h-7 rounded-md border border-transparent bg-transparent px-2 -mx-2 @[680px]:mx-0 transition-colors duration-150 hover:bg-surface-muted/60 hover:border-line/80 focus-within:bg-surface focus-within:border-line-strong min-w-0">
+                      <input
+                        id={`block-reason-inline-${entryKey}`}
+                        type="text"
+                        aria-label={`${typeLabel} ${entry.targetValue} 的拉黑原因`}
+                        title={draftReason || undefined}
+                        placeholder="添加拉黑原因..."
+                        value={draftReason}
+                        disabled={isReasonSaving}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setReasonDrafts((prev) => ({
+                            ...prev,
+                            [entryKey]: value,
+                          }));
+                        }}
+                        onBlur={() => void handleInlineReasonCommit(entry)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                            return;
+                          }
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            skipBlurCommitRef.current.add(entryKey);
+                            setReasonDrafts((prev) => ({
+                              ...prev,
+                              [entryKey]: entry.reason ?? "",
+                            }));
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="h-full w-full min-w-0 bg-transparent text-base sm:text-xs text-ink-secondary focus:text-ink placeholder:text-ink-muted/60 focus:outline-none disabled:opacity-60"
+                      />
+                      {isReasonSaving ? (
+                        <Loader2
+                          className="size-3 ml-1.5 shrink-0 animate-spin text-ink-muted"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Pencil
+                          className="size-3 ml-1.5 shrink-0 text-ink-muted/70 opacity-0 group-hover/block-row:opacity-100 group-hover/reason:opacity-100 group-focus-within/reason:opacity-0 transition-opacity duration-150 pointer-events-none"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 右侧时间与定槽操作区 */}
+                  <div className="flex items-center justify-between @[680px]:justify-end gap-2 pt-2 border-t border-line/60 @[680px]:pt-0 @[680px]:border-t-0 shrink-0 min-w-0">
+                    {/* 窄屏底排左侧低噪外链 */}
+                    {externalHref ? (
                       <a
                         href={externalHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-xs text-ink hover:underline underline-offset-4 max-w-full"
+                        className="@[680px]:hidden inline-flex h-7 items-center gap-1 rounded-md px-1.5 -ml-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                       >
-                        <span className="truncate">{entry.targetValue}</span>
                         <ExternalLink
-                          className="size-3 shrink-0 text-ink-muted"
+                          className="size-3.5 shrink-0 text-ink-muted"
                           strokeWidth={1.75}
                           aria-hidden="true"
                         />
+                        <span>{externalLabel}</span>
                       </a>
-                    </div>
+                    ) : (
+                      <span className="@[680px]:hidden" aria-hidden="true" />
+                    )}
 
-                    {/* 第 3 列：原因 */}
-                    <div className="min-w-0">
-                      {entry.reason ? (
-                        <p className="text-xs text-ink-secondary break-words">
-                          {entry.reason}
-                        </p>
-                      ) : (
-                        <span className="text-xs text-ink-muted/75">—</span>
-                      )}
-                    </div>
-
-                    {/* 第 4 列：拉黑时间（桌面端） */}
-                    <span className="hidden lg:block text-xs font-mono tabular-nums text-ink-muted">
+                    {/* 桌面端定宽拉黑时间 */}
+                    <span
+                      title="拉黑时间"
+                      className="hidden @[680px]:block @[680px]:w-[128px] text-right font-mono text-xs tabular-nums text-ink-muted whitespace-nowrap shrink-0"
+                    >
                       {formatBeijingDateTime(entry.createdAt)}
                     </span>
 
-                    {/* 第 5 列：解除 */}
-                    <div className="flex items-center justify-end shrink-0">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setRemoveTarget(entry)}
-                        className="text-ink-secondary hover:text-ink"
-                      >
-                        <Undo2
-                          className="size-3"
-                          strokeWidth={1.75}
+                    {/* 行尾操作：快捷外链图标按钮 + 更多操作菜单 */}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {externalHref ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          asChild
+                          className="hidden @[680px]:inline-flex size-7 text-ink-muted hover:text-ink"
+                        >
+                          <a
+                            href={externalHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={externalLabel}
+                            aria-label={`${externalLabel}：${entry.targetValue}`}
+                          >
+                            <ExternalLink
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </Button>
+                      ) : (
+                        <span
+                          className="hidden @[680px]:inline-block size-7 shrink-0"
                           aria-hidden="true"
                         />
-                        解除
-                      </Button>
+                      )}
+
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={isSyncing}
+                            aria-label={
+                              isSyncing
+                                ? `正在同步 ${typeLabel} ${entry.targetValue}`
+                                : `更多操作：${typeLabel} ${entry.targetValue}`
+                            }
+                            className="size-7 text-ink-muted hover:text-ink"
+                          >
+                            {isSyncing ? (
+                              <Loader2
+                                className="size-3.5 animate-spin"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <MoreHorizontal
+                                className="size-4"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => void handleCopyTarget(entry)}
+                          >
+                            <Copy
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            {entry.targetType === "uid"
+                              ? "复制 UID"
+                              : "复制 BVID"}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={isSyncing}
+                            onSelect={() => void handleSyncEntry(entry)}
+                          >
+                            <RefreshCw
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            {entry.targetType === "uid"
+                              ? "同步 B 站昵称"
+                              : "同步稿件标题"}
+                          </DropdownMenuItem>
+                          {externalHref ? (
+                            <DropdownMenuItem asChild>
+                              <a
+                                href={externalHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <ExternalLink
+                                  className="size-3.5"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                {externalLabel}
+                              </a>
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => setRemoveTarget(entry)}
+                          >
+                            <Undo2
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            解除拉黑
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </>
+                </article>
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -417,7 +1019,7 @@ export function BlocklistManager() {
           <DialogHeader>
             <DialogTitle>新增黑名单与联动清理</DialogTitle>
             <DialogDescription>
-              贴入空间链接或视频链接自动提取规范值，下一步将进行不可逆清理确认。
+              贴入 B 站 UID、空间链接、BV 号或视频链接，自动识别目标类型；下一步将进行不可逆清理确认。
             </DialogDescription>
           </DialogHeader>
 
@@ -428,70 +1030,81 @@ export function BlocklistManager() {
               className="space-y-3.5"
               noValidate
             >
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-ink-secondary">
-                  目标类型
-                </label>
-                <Select
-                  value={targetType}
-                  onValueChange={(val) => {
-                    setTargetType(val as BlocklistTargetType);
-                    setTargetError(null);
-                  }}
-                >
-                  <SelectTrigger aria-label="选择拉黑目标类型">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="uid">UID（屏蔽 UP 主）</SelectItem>
-                    <SelectItem value="bvid">BVID（屏蔽单条稿件）</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="block-value"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  {targetType === "uid"
-                    ? "B 站 UID 或空间链接 *"
-                    : "BV 号或 B 站视频链接 *"}
-                </label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="block-value"
+                    className="block text-xs font-medium text-ink-secondary"
+                  >
+                    拉黑目标 *
+                  </label>
+                  {parsedTarget && previewExternalHref ? (
+                    <a
+                      href={previewExternalHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink hover:underline underline-offset-4 transition-colors duration-150"
+                    >
+                      {parsedTarget.targetType === "uid"
+                        ? "打开主页"
+                        : "打开视频"}
+                      <ExternalLink
+                        className="size-3"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </a>
+                  ) : null}
+                </div>
                 <Input
                   id="block-value"
                   autoFocus
                   aria-invalid={Boolean(targetError)}
                   value={targetInput}
-                  onChange={(e) => {
-                    setTargetInput(e.target.value);
-                    if (targetError) setTargetError(null);
-                  }}
-                  placeholder={
-                    targetType === "uid"
-                      ? "123456 或 space.bilibili.com/123456"
-                      : "BV1xx411c7mD 或 bilibili.com/video/BV..."
-                  }
+                  onChange={(e) => handleTargetInputChange(e.target.value)}
+                  placeholder="123456、BV1xx411c7mD 或空间/视频链接"
                   className="font-mono"
                 />
-                {targetError ? (
-                  <p className="text-xs text-status-danger">{targetError}</p>
-                ) : targetInput.trim() ? (
-                  normalizedValue ? (
-                    <p className="text-xs font-mono text-status-warn">
-                      规范值：{targetType.toUpperCase()} {normalizedValue}
+                {targetError || (targetInput.trim() && !parsedTarget) ? (
+                  <p className="text-xs text-status-danger">
+                    {targetError ?? TARGET_PARSE_ERROR}
+                  </p>
+                ) : parsedTarget ? (
+                  <div className="flex items-start gap-2 rounded-md border border-line bg-surface-muted/50 px-2.5 py-2 text-xs leading-relaxed text-ink-secondary">
+                    <Badge
+                      variant={
+                        parsedTarget.targetType === "uid"
+                          ? "destructive"
+                          : "warn"
+                      }
+                      className="mt-0.5 font-mono shrink-0"
+                    >
+                      {parsedTarget.targetType.toUpperCase()}
+                    </Badge>
+                    <p className="min-w-0">
+                      {parsedTarget.targetType === "uid" ? (
+                        <>
+                          将屏蔽 UP 主{" "}
+                          <span className="font-mono font-medium text-ink">
+                            {parsedTarget.targetValue}
+                          </span>
+                          （停用跟踪致谢，清理其录播、切片与课代表目录）
+                        </>
+                      ) : (
+                        <>
+                          将屏蔽单条稿件{" "}
+                          <span className="font-mono font-medium text-ink">
+                            {parsedTarget.targetValue}
+                          </span>
+                          （删除关联录播与切片，保留作品与场次档案）
+                        </>
+                      )}
                     </p>
-                  ) : (
-                    <p className="text-xs text-status-danger">
-                      {targetType === "uid"
-                        ? "无法识别 UID，请输入纯数字或空间链接"
-                        : "无法识别 BV 号，请输入 BV 编号或视频链接"}
-                    </p>
-                  )
+                  </div>
                 ) : null}
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="block-reason"
                   className="block text-xs font-medium text-ink-secondary"

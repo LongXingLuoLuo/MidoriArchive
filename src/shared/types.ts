@@ -65,7 +65,7 @@ export interface PublicStreamListResponse { ok: true; items: PublicStreamSummary
 export type PublicStreamDetailDto = Omit<StreamDetailDto, "aiDraftJson">;
 export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; role: TrackedUpRole; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
 export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }
-export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; reason: string | null; createdAt: string }
+export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; targetName: string | null; reason: string | null; createdAt: string }
 export interface PublicAboutDto { site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] }; trackedUps: TrackedUpDto[]; contributors: ContributorDto[] }
 export interface HealthResponse { ok: boolean; service: string; phase: string; timestamp: string; d1: { connected: boolean; latencyMs?: number; error?: string } }
 export interface PublicMetaResponse { name: string; subtitle: string; streamerName: string; timezone: string; phase: string; defaultTheme: ThemeId }

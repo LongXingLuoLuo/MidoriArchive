@@ -411,13 +411,44 @@ adminRoutes.delete("/contributors/:id", async c => {
   await database.delete(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, id });
 });
 adminRoutes.get("/blocklist", async c => {
-  const type = c.req.query("targetType"); const rows = await db(c).select().from(blocklist);
+  const type = c.req.query("targetType"); const rows = await db(c).select().from(blocklist).orderBy(desc(blocklist.createdAt));
   return c.json({ ok: true, items: rows.filter(row => !type || row.targetType === type).map(toBlocklistEntryDto) });
 });
 adminRoutes.post("/blocklist", async c => {
-  const data = await body(c, z.object({ targetType: z.enum(["uid", "bvid"]), targetValue: nonempty, reason: nullable }).strict());
+  const data = await body(c, z.object({ targetType: z.enum(["uid", "bvid"]), targetValue: nonempty, targetName: nullable, reason: nullable }).strict());
   if (!normalizeBlockTarget(data.targetType, data.targetValue)) invalid("Invalid blocklist target");
-  const { entry, cleaned } = await addBlocklistEntry(db(c), data); return c.json({ ok: true, item: entry, cleaned });
+  const database = db(c);
+  const { entry, cleaned } = await addBlocklistEntry(database, data);
+  if (!entry.targetName) {
+    try {
+      const targetName = (entry.targetType === "uid" ? (await fetchBilibiliUserProfile(entry.targetValue)).name : (await fetchBilibiliVideoMetadata(entry.targetValue)).title).trim();
+      if (targetName) {
+        await database.update(blocklist).set({ targetName }).where(and(eq(blocklist.targetType, entry.targetType), eq(blocklist.targetValue, entry.targetValue)));
+        entry.targetName = targetName;
+      }
+    } catch { /* Best effort after cleanup. */ }
+  }
+  return c.json({ ok: true, item: entry, cleaned });
+});
+adminRoutes.post("/blocklist/:targetType/:targetValue/sync", async c => {
+  const parsed = z.enum(["uid", "bvid"]).safeParse(c.req.param("targetType")); if (!parsed.success) invalid("Invalid target type");
+  const value = normalizeBlockTarget(parsed.data, c.req.param("targetValue")); if (!value) invalid("Invalid blocklist target");
+  const database = db(c), condition = and(eq(blocklist.targetType, parsed.data), eq(blocklist.targetValue, value));
+  const [row] = await database.select().from(blocklist).where(condition); if (!row) missing();
+  const targetName = parsed.data === "uid" ? (await fetchBilibiliUserProfile(value)).name : (await fetchBilibiliVideoMetadata(value)).title;
+  await database.update(blocklist).set({ targetName }).where(condition);
+  const [updated] = await database.select().from(blocklist).where(condition);
+  return c.json({ ok: true, item: toBlocklistEntryDto(updated) });
+});
+adminRoutes.patch("/blocklist/:targetType/:targetValue", async c => {
+  const parsed = z.enum(["uid", "bvid"]).safeParse(c.req.param("targetType")); if (!parsed.success) invalid("Invalid target type");
+  const value = normalizeBlockTarget(parsed.data, c.req.param("targetValue")); if (!value) invalid("Invalid blocklist target");
+  const data = await body(c, z.object({ reason: nullable }).strict());
+  const database = db(c), condition = and(eq(blocklist.targetType, parsed.data), eq(blocklist.targetValue, value));
+  const [row] = await database.select().from(blocklist).where(condition); if (!row) missing();
+  await database.update(blocklist).set({ reason: data.reason?.trim() || null }).where(condition);
+  const [updated] = await database.select().from(blocklist).where(condition);
+  return c.json({ ok: true, item: toBlocklistEntryDto(updated) });
 });
 adminRoutes.delete("/blocklist/:targetType/:targetValue", async c => {
   const parsed = z.enum(["uid", "bvid"]).safeParse(c.req.param("targetType")); if (!parsed.success) invalid("Invalid target type");

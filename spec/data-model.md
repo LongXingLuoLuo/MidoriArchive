@@ -77,6 +77,7 @@
 对 `target_type = 'uid' | 'bvid'` 拉黑时，后端通过 D1 `batch` 原子执行清理并永久防复抓：
 - **按 `uid` 拉黑**：① `tracked_ups` 对应记录置 `is_active = 0, show_in_thanks = 0`；② 物理删除 `contributors` 中该 `uid` 记录；③ 物理删除 `uploader_uid = uid` 的 `stream_videos` 与 `clips`；④ 清空 `chapter_notes_json` 中 `authorUid = uid` 的课代表目录；⑤ **保留 `works` 与 `streams` 壳子不删**；⑥ 写入 `blocklist`。
 - **按 `bvid` 拉黑**：立即物理删除对应 `bvid` 的 `stream_videos` 与 `clips`，保留场次与作品档案，并写入 `blocklist`。
+- **辅助可读快照不阻断核心写事务**：依赖外部平台元数据的可读快照字段（如 `blocklist.target_name`）必须与核心清理事务解耦——按「调用方透传 → 清理前本地记录回填 → 已有缓存保留 → 事务后远程尽力补拉」逐级取数；外部接口风控、超时或稿件失效时静默降级，绝不阻断主写事务，并辅以独立 `sync` 接口按需刷新存量记录。
 
 ### 2.6 `published` 场次保护红线
 当 `streams.status = 'published'`（已经人工审核发布）时，任何外部自动同步接口（如 S3 `/api/ingest/sync`）**严禁覆盖**人工确认过的 `title`、`quick_tags_json`、`stream_works`（作品列表、集数、备注）与 `status`；仅允许增量追加新发现的 `stream_videos`、补齐原本为空的 `work_anchors_json` / `chapter_notes_json`，以及更新 `availability`。
