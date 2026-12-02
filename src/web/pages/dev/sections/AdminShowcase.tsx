@@ -1101,8 +1101,8 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
 
       <ShowcaseItemBlock
         id="admin-work-card"
-        title="AdminWorkCard · 后台作品管理卡片"
-        note="展示影音与游戏双域管理卡：16:9 追更中、2:3 竖图兜底已看完、无封面断章中，以及游戏域内联进度摘要与 7 档状态。支持页内真实切换状态、± 微调集数、编辑进度摘要与 ··· 菜单回显。"
+        title="AdminWorkCard · 后台作品高密度列表行"
+        note="展示影音与游戏双域高密度紧凑行：16:9 精致缩略图、单行标题与数据源轻标、纯净场次统计与缺源/缺封面提示、列对齐状态下拉、紧凑集数步进器、游戏域 Ghost 点击即改备注，以及外置高频快捷图标与 ··· 菜单。"
         action={
           <Button
             type="button"
@@ -1120,12 +1120,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
         }
       >
         <div className="space-y-3.5 min-w-0">
-          <div
-            className={cn(
-              "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-w-0",
-              isCompact ? "gap-3.5" : "gap-4",
-            )}
-          >
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line min-w-0">
             {adminWorks.map((work) => (
               <AdminWorkCard
                 key={work.id}
@@ -1139,7 +1134,10 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
                 onProgressSummaryChange={handleWorkProgressSummaryChange}
                 onProgressSummaryCommit={handleWorkProgressSummaryCommit}
                 onOpenArtwork={(target) =>
-                  setWorkFeedback(`已点击《${target.title}》的「更换封面 / 海报」菜单。`)
+                  setWorkFeedback(`已点击《${target.title}》的「更换封面 / 海报」快捷入口。`)
+                }
+                onOpenClips={(target) =>
+                  setWorkFeedback(`已点击《${target.title}》的「管理切片」快捷入口。`)
                 }
                 onOpenRebind={(target) =>
                   setWorkFeedback(`已点击《${target.title}》的「更换外部数据源」菜单。`)

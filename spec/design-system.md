@@ -18,7 +18,7 @@
 - **共享业务组件层（优先复用，严禁在页面内重复造轮子）**
   - **媒体基础层（`src/web/components/`）**：`CoverMedia`（16:9 封面响应式压缩 + 竖图虚化铺底 + 两级容错）、`UploaderAvatar`（B 站圆形头像 + 首字母回退）。
   - **前台领域层（`src/web/components/domain/`）**：`WorkCard`、`WorkDetailDialog`、`WorkDetailSections`、`RecordingCard`（左图右文横向 / `16:9` 纵向双形态录播卡，含 `Popover` 切源与内嵌分段胶囊）、`WatchlistRow`、`RecordingItem`、`StreamActivityHeatmap`（多年度开播时长热力打卡条）、`StreamMiniCalendar`（紧凑迷你月历）、`StreamTimelineCard`（左图右文紧凑时间轴卡片）、`StreamDetailDialog`、`ClipCard`、`ClipCollectionPanel`、`CoverBadge`、`BiliUser`、`StateView`、`Skeletons`。
-  - **后台组件层（`src/web/components/admin/`）**：`AdminPageHeader`、`AdminWorkCard`、`InboxStreamRow`、`InboxVideoRow`、`InboxClipRow`（与 `InboxVideoRow` 保持同构的后台切片管理行）、`AdminStateView`、`AdminConfirmDialog`。
+  - **后台组件层（`src/web/components/admin/`）**：`AdminPageHeader`、`AdminWorkCard`（高密度作品管理行组件，兼容既有组件名）、`InboxStreamRow`、`InboxVideoRow`、`InboxClipRow`（与 `InboxVideoRow` 保持同构的后台切片管理行）、`AdminStateView`、`AdminConfirmDialog`。
   - **开发态实时画廊**：本地开发运行 `pnpm dev` 时访问 `/dev/components`（`DomainShowcasePage`，生产构建自动树摇剔除），可直接核对全部标准件与领域组件在亮/暗双主题下的表现。
 - **动效与无障碍硬指标**
   - 状态过渡严格控制在 `120ms–200ms`（仅限透明度与微位移，禁用夸张弹簧动效与卡片悬停放大），遵循 `prefers-reduced-motion`。
@@ -64,6 +64,7 @@
    - **搜作品**：选中外部条目自动带入横版 `cover_url`、竖版 `poster_url` 双图和总集数 `total_episodes`。
 3. **筛选即时生效**
    - 分类、状态、`Switch` 开关与快捷标签点击立即生效；搜索框统一采用 `300ms` 防抖 + 回车直搜，**去掉多余的「搜索 / 查询」确认按钮**。
+   - **筛选工具条「左锚定 + 零位移」**：主切换（`Segmented Control`）与搜索框须左锚定并赋予相对定宽（如 `w-full sm:w-56 xl:w-64 shrink-0`），禁止用 `justify-end` 让右侧条件控件反向推移搜索框；搜索框 `placeholder` 长度须适配最窄桌面定宽，禁止常态截断；条件显隐的重置按钮（如「清空筛选」）**禁止动态插入筛选条主轴**推挤其余控件或触发折行，须安置在独立无拥挤槽位（如页头主操作按钮左侧），确保任意筛选交互造成 **0px 位移**。
    - 前台筛选、详情弹窗与视图参数（`/`、`/games`、`/streams`）必须与 URL Query 双向同步。
 4. **主操作最短路径**
    - 前台作品详情 `RecordingCard` **1 次点击**按精准落点直达 B 站观看（强制 `target="_blank" rel="noopener noreferrer"`）。
@@ -75,7 +76,7 @@
 
 ### 4.1 加载态、空态与排版密度
 
-- **加载态（`Skeleton` / `Skeletons`）**：严格匹配真实内容骨架（如 `16:9` 作品封面卡、录播卡、时间轴卡、收件箱行），避免白屏闪烁和高度剧烈跳动；仅首屏加载（`loading && !hasLoadedOnce`）展示骨架屏，二次筛选、翻日或搜索重拉须原位保留已有列表并叠加轻过渡态，严禁卸载原列表闪整屏骨架。
+- **加载态（`Skeleton` / `Skeletons`）**：严格匹配真实内容骨架（如 `16:9` 作品封面卡、录播卡、时间轴卡、收件箱行），避免白屏闪烁和高度剧烈跳动；列表页统一拆分 `hasLoaded` / `fetching` / `showRefreshing` 三态——仅首屏加载（`!hasLoaded && fetching`）展示骨架屏，二次筛选、切换域、翻日或搜索重拉须原位保留已有列表与计数（严禁卸载原列表闪整屏骨架或将计数闪回 `...`），仅当请求持续超过 `150ms` 才呈现轻量加载图标与温和降透明过渡（如 `opacity-65`），确保 `<150ms` 快响应零视觉闪烁。
 - **空态（`StateView` / `AdminStateView`）**：结构固定为「克制的一句话客观说明 + 唯一有效行动按钮（如『清空筛选』）」；无后续动作时仅保留一句话说明，**禁写鸡汤或情绪修辞**。
 - **版心与字阶克制**：主内容区受控最大宽度（`max-w-6xl`），单视图字号收敛在 4 档以内，优先通过字重与中性灰明度建立层级。
 
@@ -105,6 +106,8 @@
 8. **空缺态转可执行动作槽**：可编辑列表的缺失字段不再用大面积 `—` 消极占位，改为轻虚线快捷槽（如 `+ 关联作品`、`+ 贴录播 BV`），点击直达编辑弹窗并自动聚焦对应编辑区域。
 9. **操作权重随就绪度分层**：未就绪草稿不直接挂高对比主发布按钮（统一收进 `···` 菜单防误发），仅数据就绪项在行尾高亮放行主发布按钮。
 10. **并列 Tab 表单与媒体行同构对齐**：同弹窗内并列同类 Tab（如「录播源 | 相关切片」）的顶部主输入行（输入框 + 同行提交按钮、批量粘贴）与下方媒体行（同宽 `16:9` 缩略图、状态圆点、外链、右端 `···`）保持结构同构、切换零跳动，并去除显而易见的快捷键废话提示。
+11. **行内短文本「Ghost Click-to-Edit」模式**：列表项内高频可编辑短文本（如游戏进度备注）使用真实 `<input>` 保证一键直输，常态透明无框呈现为轻文本，`hover` 显露轻底色、微边框与小铅笔图标，`focus` 切入标准输入态；`placeholder` 保持简短动作词（如 `"添加进度备注..."`），禁写冗长示例句。
+12. **单行视觉降噪（圆点唯一、标题占主行、外槽内贴合）**：单条目最多保留 **1 处**语义状态圆点（归属核心生命周期状态，次级统计用纯文本，异常态用弱语义色轻提醒）；列表行第一行仅放单行标题 + 必要域内区分标，外部来源（`Bangumi / TMDB / Steam / 手动`）、场次统计、缺图提示等次级元数据统一下沉第二行；需纵向列对齐的下拉触发器由外层固定槽宽承担对齐，按钮本体采用 `justify-start gap-1` 保持文案与箭头紧贴。
 
 ### 4.4 计数与元信息克制原则（Minimal Counter Discipline）
 
@@ -150,6 +153,7 @@
   - 单列干净排版（`max-w-3xl`），依次展示初衷、`tracked_ups` 与 `contributors` 头像卡、合规与开放数据声明及 Opt-out 通道。
 - **后台工作台（`/admin`）**
   - Notion 式极简工作区骨架：桌面端极轻浅灰左侧窄边栏 + 右侧纯净主画布（移动端退化为横向导航）。
+  - **前后台形态分流与合并页头范式**：前台偏浏览发现（多列展板卡），后台高频维护页（如「作品微调」）统一采用高密度紧凑行列表（`rounded-card border border-line bg-surface overflow-hidden divide-y divide-line`；`AdminWorkCard` 左侧 `96–104px` `16:9` 缩略图 + 中间双行信息 + 右侧固定列槽控件）；顶部采用单行合并页头（标题 + 计数 + 主按钮，窄屏同行不折行）+ `Segmented Control` 分段胶囊，禁用“页头底线 + Tab 底线”双横线结构。
   - 「审核收件箱」采用简洁页头 + 一体化控制条（状态 Tab 挂真实待审非零计数 + 搜索/标签）+ 按月轻量分组的档案队列行（`InboxStreamRow`，有图显 `16:9` 封面、无图显等尺日期牌，整行点击编辑、底部悬浮批量操作条）；「编辑场次」宽幅双栏弹窗（`size="4xl"`）支持自由输入新建快捷标签并自动入常用库、录播源与相关切片同构批量粘贴（`InboxVideoRow` / `InboxClipRow`）及弹窗内连刷「发布并下一场」。
 
 ---
@@ -189,6 +193,7 @@
 5. **移动端与窄屏防溢出**：最小 `390px` 视口下严禁整页横向滚动条；表单输入框字号在移动端不低于 `16px`。
 6. **无刷新丢状态与滚动保位**：前台列表页的分类、状态、可用录播开关、搜索词、详情弹窗（`?work=` / `?stream=`）与直播记录页参数（`month`、`date`、`quickTag`、`hasActiveVideo`、`q`、`stream`）必须与 URL Query 双向同步；URL Query 更新须携带 `preventScrollReset: true`，配合主内容列稳定最小高度（防条数骤减导致文档高度塌陷把滚动条强行弹回顶部），仅当内容列顶部已滚出吸顶区上方时才平滑回拉至粘性临界点。
 7. **面向粉丝的前台零工程黑话**：公开页（`/`、`/games`、`/works/:slug`、`/streams`、`/about`）**严禁暴露任何开发阶段或底层技术词汇**（如 `Phase`、`S1/S2/S3`、`D1`、`延迟 Xms`、`API`、`Schema`、`MVP`）。
+8. **侧边栏壳层内的断点后移（Sidebar-Aware Breakpoint）**：处于固定侧边栏布局壳（如 `/admin` 在 `md:` 占去约 `220px`）内部的高密度横排行或复杂多列组件，禁止与侧边栏共用同一断点（`md:`）切单行，横向单排切换至少后移一档至 `lg:`（或改用 CSS Container Query `@container`），防止 `768px–1023px` 中等视口下有效内容区过窄挤爆正文区。
 
 ### 7.1 B 站图片响应式压缩与两级容错规范
 
