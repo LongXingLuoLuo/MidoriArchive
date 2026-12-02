@@ -17,7 +17,7 @@
 1. **纯 B 站外链，零音视频托管**
    - 绝不下载、存储、转码、代理或分发任何音视频流。
    - 全站**只收录 B 站公开稿件外链**，一律新标签页直跳 B 站原稿件（`https://www.bilibili.com/video/{bvid}...`），**不做站内 `iframe` 嵌入试看**。
-   - 缓存的 B 站视频封面与外部海报统一使用 `https://` 并附带 `referrerPolicy="no-referrer"`。
+   - 缓存的 B 站视频封面与外部海报统一使用 `https://` 并附带 `referrerPolicy="no-referrer"`；数据库存原图，B 站 BFS 静态图在渲染层按容器档位走 AVIF/WebP 响应式加载与原图兜底（详见 [`spec/design-system.md`](./spec/design-system.md) 与 [`spec/data-model.md`](./spec/data-model.md)）。
 2. **版权缺源保留档案**
    - 当某场直播或某部看剧录播因版权下架、撞车或无人录播而缺失/失效时，**依然保留作品（`works`）与直播场次（`streams`）档案记录**。
    - 前台诚实标注「暂缺录播 / 原稿已失效」，若存在幸存的相关直播切片（`clips`）则正常展示，维持完整的看剧与直播历史脉络。

@@ -96,6 +96,15 @@
    - 立即清理站内对应 `bvid` 的 `stream_videos` 或 `clips` 记录；
    - 写入 `blocklist`，采集与巡检永久跳过该 `bvid` 防止复抓。
 
+### 2.6 视频图、直播图存储与展示边界及选图规范
+- **数据层只存干净原图**：`works`、`stream_videos`、`clips`、`live_sessions`、`tracked_ups` 等表中的 B 站图片 URL 一律存标准化 `https://` 原图，不写入 `@` 缩放参数。
+- **当前展示边界（现状约定）**：
+  - 作品封面（`works.cover_url` / `poster_url`）与切片封面（`clips.cover_url`）为当前前台实际渲染的封面图。
+  - 完整录播封面（`stream_videos.cover_url`）与直播场次图（`live_sessions.cover_url`、公开接口 `firstVideoCoverUrl`）目前后端已采集/返回，前后台页面暂不渲染。
+- **后续开放直播图 / 录播图展示的选图规范**：
+  - 直播间 `user_cover` 在主播不换房间封面时会连续多场完全相同，不可单独作为场次差异化封面；若未来需在场次列表/详情展示图片，应拆分存储 `user_cover` 与当场 `keyframe`，并按 **「关联作品封面 / 首条录播封面 / 当场 `keyframe` → 兜底 `user_cover`」** 的优先级回退。
+  - 多 P 录播如需分 P 预览，可从 B 站稿件接口 `pages[].first_frame`（`/bfs/storyff/`）采集分 P 首帧图。
+
 ---
 
 ## 3. 核心表结构（11 张表）

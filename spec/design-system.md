@@ -172,3 +172,17 @@
    - 前台列表页的分类、状态、可用录播开关、搜索词、视图模式与日历月份必须与 URL Query 双向同步，保证刷新、分享与详情页后退完整还原上下文。
 7. **面向粉丝的前台零工程黑话**
    - 前台公开页（`/`、`/works/:slug`、`/streams`、`/about`）**严禁暴露任何开发阶段或底层技术词汇**（如 `Phase`、`S1/S2`、`D1`、`延迟 Xms`、`API`、`Schema`、`MVP`），文案保持客观、克制、纯粹面向追更观众。
+
+### 7.1 B 站图片响应式压缩与两级容错规范
+
+- **存原图、渲染层动态变体**
+  - 数据库统一存不带 `@` 参数的 `https://` 原图；前端由 `src/shared/bilibiliImage.ts` 仅针对 `*.hdslb.com/bfs/` 与 `*.biliimg.com/bfs/` 静态图（`.jpg` / `.jpeg` / `.png` / `.webp` / `.avif`）按容器档位生成 `<picture>`（`<source type="image/avif">` → `<source type="image/webp">` → 原格式限宽 `<img>`），并强制附带 `referrerPolicy="no-referrer"`。
+- **跳过条件**
+  - 自动跳过 `.gif`（保留动图）、带 `?query` 链接、非 `/bfs/` 路径及其他外站/站内相对路径，保持原样 `<img>` 渲染。
+- **比例与裁切红线**
+  - **封面类（`CoverMedia`：`thumb` / `card` / `detail`；`WorkPosterThumb`）严禁追加 `1c` 裁切**：只用纯限宽 `@<w>w` 保持原图纵横比，避免服务端强裁为 16:9 从而破坏 `CoverMedia` 的竖图/方图自动检测（`naturalWidth / naturalHeight < 1.15` 时触发虚化铺底 + 居中完整展示）；虚化背景层固定使用 `@160w.webp`。
+  - **圆形头像类（`UploaderAvatar`：`xs` / `sm` / `md` / `lg`）**：固定 1:1 展示，使用 `@<w>w_<w>h_1c_1s` 裁切。
+- **两级容错回退**
+  - 优化变体加载失败（`onError`）时，先剥离 `@` 参数降级重试原图；原图再次失败才进入下一候选图（如 `posterUrl`）或回退为占位图标 / 首字母头像。
+- **B 站 CDN 实测特性备注**
+  - `live-key-frame` 等部分路径请求 `.avif` 时服务端会返回 `200 OK` 并自动降级输出 `image/webp`（主流浏览器可正常解码）；另支持 `@.avg_color` 返回主色 JSON（`{"RGB": "#..."}`），可供后续占位底色扩展复用。
