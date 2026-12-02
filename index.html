@@ -1,14 +1,21 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="neutral-mint">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MidoriArchive · 明前奶绿非官方直播档案站</title>
     <script>
       try {
-        const theme = localStorage.getItem("midori-archive-theme");
-        if (["neutral-mint", "warm-paper", "midnight-tea"].includes(theme)) {
+        const saved = localStorage.getItem("midori-archive-theme");
+        const theme =
+          saved === "dark" || saved === "midnight-tea"
+            ? "dark"
+            : saved === "light" || saved === "neutral-mint" || saved === "warm-paper"
+              ? "light"
+              : null;
+        if (theme) {
           document.documentElement.dataset.theme = theme;
+          if (saved !== theme) localStorage.setItem("midori-archive-theme", theme);
         }
       } catch {}
     </script>

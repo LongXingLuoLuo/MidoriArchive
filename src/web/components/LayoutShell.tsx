@@ -1,22 +1,13 @@
 import {
   BookMarked,
-  BookOpen,
   Moon,
   Shield,
   Sun,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { siteConfig } from "@/config/site.config";
-import type { ThemeId } from "@/shared/types";
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   Toaster,
 } from "@/web/components/ui";
 import { useTheme } from "@/web/hooks/useTheme";
@@ -29,18 +20,15 @@ const PUBLIC_NAV_ITEMS = [
   { to: "/about", label: "关于", exact: false },
 ] as const;
 
-function ThemeIcon({ theme }: { theme: ThemeId }) {
-  if (theme === "midnight-tea") {
+function ThemeIcon({ theme }: { theme: "light" | "dark" }) {
+  if (theme === "dark") {
     return <Moon className="size-4" strokeWidth={1.75} aria-hidden="true" />;
-  }
-  if (theme === "warm-paper") {
-    return <BookOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />;
   }
   return <Sun className="size-4" strokeWidth={1.75} aria-hidden="true" />;
 }
 
 export function LayoutShell() {
-  const { theme, setTheme, themes } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const { pathname } = useLocation();
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
 
@@ -100,40 +88,17 @@ export function LayoutShell() {
           </nav>
 
           <div className="flex items-center gap-1 shrink-0">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-ink-secondary hover:text-ink"
-                  aria-label="切换页面主题"
-                  title="切换主题"
-                >
-                  <ThemeIcon theme={theme} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuLabel>界面主题</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup
-                  value={theme}
-                  onValueChange={(value) => setTheme(value as ThemeId)}
-                >
-                  {themes.map((item) => (
-                    <DropdownMenuRadioItem key={item.id} value={item.id}>
-                      <span className="flex flex-col">
-                        <span className="text-[13px] leading-tight">
-                          {item.label}
-                        </span>
-                        <span className="text-[11px] text-ink-muted leading-tight mt-0.5">
-                          {item.description}
-                        </span>
-                      </span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 text-ink-secondary hover:text-ink"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
+              aria-pressed={theme === "dark"}
+              title={theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
+            >
+              <ThemeIcon theme={theme} />
+            </Button>
 
             <NavLink
               to="/admin"

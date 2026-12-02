@@ -9,12 +9,9 @@ export function Toaster({
   ...props
 }: ToasterProps) {
   const { theme } = useTheme();
-  const resolvedTheme: ToasterProps["theme"] =
-    theme === "midnight-tea" ? "dark" : "light";
-
   return (
     <SonnerToaster
-      theme={resolvedTheme}
+      theme={theme}
       position={position}
       duration={duration}
       className={cn("ui-toaster", className)}

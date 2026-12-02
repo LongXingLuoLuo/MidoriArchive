@@ -5,28 +5,35 @@ import { siteConfig } from "../src/config/site.config";
 import { app } from "../src/worker/index";
 import type { AppBindings } from "../src/worker/env";
 import type { ThemeId } from "../src/shared/types";
-import { getThemeSnapshot, setThemeStore, subscribeTheme } from "../src/web/hooks/useTheme";
+import { getThemeSnapshot, setThemeStore, subscribeTheme, toggleThemeStore } from "../src/web/hooks/useTheme";
 
 describe("foundation", () => {
   it("synchronizes all theme subscribers and rejects invalid themes", () => {
-    setThemeStore("neutral-mint");
+    setThemeStore("light");
     const first = vi.fn(() => getThemeSnapshot());
     const second = vi.fn(() => getThemeSnapshot());
     const unsubscribeFirst = subscribeTheme(first);
     const unsubscribeSecond = subscribeTheme(second);
     try {
-      setThemeStore("warm-paper");
-      expect(getThemeSnapshot()).toBe("warm-paper");
-      expect(first).toHaveReturnedWith("warm-paper");
-      expect(second).toHaveReturnedWith("warm-paper");
+      setThemeStore("dark");
+      expect(getThemeSnapshot()).toBe("dark");
+      expect(first).toHaveReturnedWith("dark");
+      expect(second).toHaveReturnedWith("dark");
       setThemeStore("invalid-theme" as ThemeId);
-      expect(getThemeSnapshot()).toBe("warm-paper");
+      setThemeStore("warm-paper" as ThemeId);
+      expect(getThemeSnapshot()).toBe("dark");
       expect(first).toHaveBeenCalledTimes(1);
       expect(second).toHaveBeenCalledTimes(1);
+      toggleThemeStore();
+      expect(getThemeSnapshot()).toBe("light");
+      expect(first).toHaveReturnedWith("light");
+      expect(second).toHaveReturnedWith("light");
+      expect(first).toHaveBeenCalledTimes(2);
+      expect(second).toHaveBeenCalledTimes(2);
     } finally {
       unsubscribeFirst();
       unsubscribeSecond();
-      setThemeStore("neutral-mint");
+      setThemeStore("light");
     }
   });
   it("serves health, public metadata, and JSON 404", async () => {
@@ -57,6 +64,8 @@ describe("foundation", () => {
   });
 
   it("contains all required configuration dictionaries and default theme", () => {
+    expect(siteConfig.defaultTheme).toBe("light");
+    expect(siteConfig.themes.map((theme) => theme.id)).toEqual(["light", "dark"]);
     expect(siteConfig.themes.map((theme) => theme.id)).toContain(siteConfig.defaultTheme);
     expect(Object.keys(siteConfig.workCategories).sort()).toEqual(["game", "anime", "movie", "series", "other"].sort());
     expect(Object.keys(siteConfig.workStatuses).sort()).toEqual(["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"].sort());

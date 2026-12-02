@@ -1,4 +1,4 @@
-export type ThemeId = "neutral-mint" | "warm-paper" | "midnight-tea";
+export type ThemeId = "light" | "dark";
 export const WORK_CATEGORY_VALUES = ["game", "movie", "series", "anime", "other"] as const;
 export type WorkCategory = (typeof WORK_CATEGORY_VALUES)[number];
 export const WORK_DOMAIN_VALUES = ["watch", "game"] as const;

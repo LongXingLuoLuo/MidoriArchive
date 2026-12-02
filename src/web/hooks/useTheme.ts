@@ -6,10 +6,27 @@ function isThemeId(value: unknown): value is ThemeId {
   return siteConfig.themes.some((theme) => theme.id === value);
 }
 
+function normalizeStoredTheme(value: unknown): ThemeId | null {
+  if (isThemeId(value)) return value;
+  if (value === "midnight-tea") return "dark";
+  if (value === "neutral-mint" || value === "warm-paper") return "light";
+  return null;
+}
+
 function readTheme(): ThemeId {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (isThemeId(saved)) return saved;
+    const normalized = normalizeStoredTheme(saved);
+    if (normalized) {
+      if (saved !== normalized) {
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, normalized);
+        } catch {
+          // Preserve the migrated theme even if writing is unavailable.
+        }
+      }
+      return normalized;
+    }
   } catch {
     // Storage can be unavailable in private or restricted browsing contexts.
   }
@@ -51,13 +68,18 @@ export function setThemeStore(next: ThemeId): void {
   if (changed) listeners.forEach((listener) => listener());
 }
 
+export function toggleThemeStore(): void {
+  setThemeStore(currentTheme === "dark" ? "light" : "dark");
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
     if (event.newValue === null) {
       applyTheme(siteConfig.defaultTheme);
-    } else if (isThemeId(event.newValue)) {
-      applyTheme(event.newValue);
+    } else {
+      const normalized = normalizeStoredTheme(event.newValue);
+      if (normalized) applyTheme(normalized);
     }
   });
 }
@@ -65,8 +87,9 @@ if (typeof window !== "undefined") {
 export function useTheme(): {
   theme: ThemeId;
   setTheme: (next: ThemeId) => void;
+  toggleTheme: () => void;
   themes: typeof siteConfig.themes;
 } {
   const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, () => siteConfig.defaultTheme);
-  return { theme, setTheme: setThemeStore, themes: siteConfig.themes };
+  return { theme, setTheme: setThemeStore, toggleTheme: toggleThemeStore, themes: siteConfig.themes };
 }
