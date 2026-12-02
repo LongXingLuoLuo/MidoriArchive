@@ -190,6 +190,7 @@ export function WorkDetailPage() {
       {/* 紧凑作品头部 */}
       <header className="grid grid-cols-1 md:grid-cols-[300px_1fr] lg:grid-cols-[340px_1fr] gap-5 sm:gap-6 items-start pb-6 border-b border-line">
         <CoverMedia
+          sizePreset="detail"
           coverUrl={work.coverUrl}
           posterUrl={work.posterUrl}
           title={work.title}

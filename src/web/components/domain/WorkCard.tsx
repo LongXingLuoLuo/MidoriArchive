@@ -189,6 +189,7 @@ export function WorkCompactRow({
       <div className={cn("shrink-0", thumbWidthClass)}>
         <CoverMedia
           coverUrl={work.coverUrl}
+          sizePreset="thumb"
           posterUrl={work.posterUrl}
           title={work.title}
           className={cn(

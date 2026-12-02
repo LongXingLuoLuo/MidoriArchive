@@ -53,6 +53,7 @@ export function ClipCard({
     >
       <CoverMedia
         coverUrl={clip.coverUrl}
+        sizePreset="card"
         title={clip.title}
         badge={
           hasDuration ? (
@@ -150,6 +151,8 @@ export function ClipRow({
         >
           <CoverMedia
             coverUrl={clip.coverUrl}
+            sizePreset="thumb"
+            sizes={isCompact ? "(min-width: 640px) 96px, 80px" : "(min-width: 640px) 128px, 112px"}
             title={clip.title}
             badge={
               hasDuration ? (

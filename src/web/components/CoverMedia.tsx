@@ -1,6 +1,7 @@
 import { useState, type ReactNode, type SyntheticEvent } from "react";
 import { Film, ImageOff } from "lucide-react";
 import { cn } from "../lib/utils";
+import { buildBilibiliImageSourceSet, buildBilibiliImageUrl, COVER_IMAGE_PRESETS, type CoverMediaSizePreset } from "@/shared/bilibiliImage";
 
 export interface CoverMediaProps {
   /** 首选 16:9 横版封面地址 */
@@ -27,6 +28,8 @@ export interface CoverMediaProps {
   className?: string;
   /** 图片元素自定义类名 */
   imgClassName?: string;
+  sizePreset?: CoverMediaSizePreset;
+  sizes?: string;
 }
 
 export function CoverMedia({
@@ -42,8 +45,11 @@ export function CoverMedia({
   priority = false,
   className,
   imgClassName,
+  sizePreset = "card",
+  sizes,
 }: CoverMediaProps) {
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const [fallbackOriginalUrls, setFallbackOriginalUrls] = useState<string[]>([]);
   const [ratioState, setRatioState] = useState<{
     url: string;
     ratio: number;
@@ -61,6 +67,9 @@ export function CoverMedia({
   const activeUrl =
     candidates.find((candidate) => !failedUrls.includes(candidate)) ?? "";
   const hasFailedAll = candidates.length > 0 && !activeUrl;
+  const preset = COVER_IMAGE_PRESETS[sizePreset];
+  const sourceSet = buildBilibiliImageSourceSet(activeUrl, { ...preset, sizes: sizes ?? preset.sizes });
+  const optimized = sourceSet !== null && !fallbackOriginalUrls.includes(activeUrl);
 
   const isUsingPosterFallback =
     Boolean(activeUrl) &&
@@ -93,6 +102,10 @@ export function CoverMedia({
 
   const handleError = () => {
     if (!activeUrl) return;
+    if (optimized) {
+      setFallbackOriginalUrls((prev) => prev.includes(activeUrl) ? prev : [...prev, activeUrl]);
+      return;
+    }
     setFailedUrls((prev) =>
       prev.includes(activeUrl) ? prev : [...prev, activeUrl],
     );
@@ -113,7 +126,7 @@ export function CoverMedia({
             <>
               <img
                 aria-hidden="true"
-                src={activeUrl}
+                src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? activeUrl}
                 alt=""
                 referrerPolicy="no-referrer"
                 decoding="async"
@@ -125,8 +138,25 @@ export function CoverMedia({
               />
             </>
           )}
-          <img
-            src={activeUrl}
+          {optimized ? <picture key={`optimized:${activeUrl}`} className="block h-full w-full">
+            <source type="image/avif" srcSet={sourceSet.avifSrcSet} sizes={sourceSet.sizes} />
+            <source type="image/webp" srcSet={sourceSet.webpSrcSet} sizes={sourceSet.sizes} />
+            <img
+            src={sourceSet.fallbackSrc}
+            srcSet={sourceSet.fallbackSrcSet}
+            sizes={sourceSet.sizes}
+            alt={resolvedAlt}
+            referrerPolicy="no-referrer"
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
+            decoding="async"
+            onLoad={handleLoad}
+            onError={handleError}
+            className={cn(useBlurredContain ? "relative z-10 h-full w-full object-contain p-1" : "h-full w-full object-cover", imgClassName)}
+            />
+          </picture> : <img
+            key={`raw:${activeUrl}`}
+            src={sourceSet?.originalSrc ?? activeUrl}
             alt={resolvedAlt}
             referrerPolicy="no-referrer"
             loading={priority ? "eager" : "lazy"}
@@ -139,7 +169,7 @@ export function CoverMedia({
                 : "h-full w-full object-cover",
               imgClassName,
             )}
-          />
+          />}
         </>
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-ink-muted">

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { buildBilibiliImageSourceSet } from "@/shared/bilibiliImage";
 import { Film, ImageOff } from "lucide-react";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import { cn } from "@/web/lib/utils";
@@ -46,10 +47,12 @@ export function WorkPosterThumb({
   className = "",
 }: WorkPosterThumbProps) {
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const [fallbackUrls, setFallbackUrls] = useState<string[]>([]);
 
   if (orientation === "landscape") {
     return (
       <CoverMedia
+        sizePreset={size === "sm" ? "thumb" : "card"}
         coverUrl={coverUrl ?? url ?? null}
         posterUrl={posterUrl ?? null}
         title={title}
@@ -71,6 +74,11 @@ export function WorkPosterThumb({
   const activeUrl =
     candidates.find((candidate) => !failedUrls.includes(candidate)) ?? "";
   const hasFailedAll = candidates.length > 0 && !activeUrl;
+  const sourceSet = buildBilibiliImageSourceSet(activeUrl, {
+    widths: [160, 320, 480], fallbackWidth: 320,
+    sizes: size === "sm" ? "48px" : size === "md" ? "96px" : "240px",
+  });
+  const optimized = sourceSet !== null && !fallbackUrls.includes(activeUrl);
 
   return (
     <div
@@ -82,8 +90,16 @@ export function WorkPosterThumb({
       )}
     >
       {activeUrl ? (
-        <img
-          src={activeUrl}
+        optimized ? <picture key={`optimized:${activeUrl}`} className="block h-full w-full">
+          <source type="image/avif" srcSet={sourceSet.avifSrcSet} sizes={sourceSet.sizes} />
+          <source type="image/webp" srcSet={sourceSet.webpSrcSet} sizes={sourceSet.sizes} />
+          <img src={sourceSet.fallbackSrc} srcSet={sourceSet.fallbackSrcSet} sizes={sourceSet.sizes}
+            alt={`${title || "作品"}竖版海报`} referrerPolicy="no-referrer" loading="lazy" decoding="async"
+            onError={() => setFallbackUrls((prev) => [...prev, activeUrl])}
+            className="h-full w-full object-cover" />
+        </picture> : <img
+          key={`raw:${activeUrl}`}
+          src={sourceSet?.originalSrc ?? activeUrl}
           alt={`${title || "作品"}竖版海报`}
           referrerPolicy="no-referrer"
           loading="lazy"

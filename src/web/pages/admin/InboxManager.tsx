@@ -2335,6 +2335,8 @@ function EditStreamDialog({
                           >
                             <div className="flex items-center gap-2.5 min-w-0 flex-1">
                               <CoverMedia
+                                sizePreset="thumb"
+                                sizes="44px"
                                 coverUrl={link.work.coverUrl}
                                 posterUrl={link.work.posterUrl}
                                 title={link.work.title}
