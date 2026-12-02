@@ -97,13 +97,13 @@ export async function upsertLiveSessions(database: Database, records: unknown) {
   }
   return { imported, updated, skipped };
 }
-export async function queryAdminLiveSessions(database: Database, params: { date?: string; q?: string; limit?: number; streamerUid?: string; includeShort?: boolean } = {}): Promise<LiveSessionDto[]> {
+export async function queryAdminLiveSessions(database: Database, params: { date?: string; dateFrom?: string; dateTo?: string; q?: string; limit?: number; streamerUid?: string; includeShort?: boolean } = {}): Promise<LiveSessionDto[]> {
   const conditions = [eq(liveSessions.isFinish, 1), eq(liveSessions.streamerUid, params.streamerUid ?? siteConfig.streamerUid)];
   if (!params.includeShort) conditions.push(gte(liveSessions.durationSec, 300));
   const rows = await database.select().from(liveSessions).where(and(...conditions)).orderBy(desc(liveSessions.startMs));
   const existing = new Map((await database.select({ id: streams.id, liveId: streams.externalLiveId }).from(streams)).map(r => [r.liveId, r.id]));
   const q = params.q?.toLowerCase(), day = params.date ? Date.parse(params.date + "T00:00:00Z") : 0;
-  return rows.filter(r => r.stopMs !== null && r.durationSec !== null && (!params.date || Math.abs(Date.parse(r.streamDate + "T00:00:00Z") - day) <= 86400000) && (!q || r.title.toLowerCase().includes(q) || r.streamDate.toLowerCase().includes(q) || history(r.titleHistoryJson).some(h => h.title?.toLowerCase().includes(q))))
+  return rows.filter(r => r.stopMs !== null && r.durationSec !== null && (!params.dateFrom || r.streamDate >= params.dateFrom) && (!params.dateTo || r.streamDate <= params.dateTo) && (!params.date || Math.abs(Date.parse(r.streamDate + "T00:00:00Z") - day) <= 86400000) && (!q || r.title.toLowerCase().includes(q) || r.streamDate.toLowerCase().includes(q) || history(r.titleHistoryJson).some(h => h.title?.toLowerCase().includes(q))))
     .sort((a, b) => Number(b.streamDate === params.date) - Number(a.streamDate === params.date) || b.startMs - a.startMs)
     .slice(0, params.limit ?? 50).map(r => ({ liveId: r.liveId, title: r.title, streamDate: r.streamDate, startTime: r.startTime, durationSec: r.durationSec!, startMs: r.startMs, stopMs: r.stopMs!, existingStreamId: existing.get(r.liveId) ?? null, source: r.source, area: r.area, coverUrl: r.coverUrl, titleHistory: history(r.titleHistoryJson) }));
 }

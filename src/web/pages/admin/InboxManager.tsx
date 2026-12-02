@@ -22,7 +22,6 @@ import {
   Pencil,
   Plus,
   Radio,
-  RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
@@ -89,6 +88,7 @@ import {
   Button,
   Checkbox,
   DatePicker,
+  DateRangePicker,
   Dialog,
   DialogBody,
   DialogContent,
@@ -115,6 +115,7 @@ import {
   Switch,
   Textarea,
   toast,
+  type DateRangeValue,
 } from "@/web/components/ui";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import { cn } from "@/web/lib/utils";
@@ -272,6 +273,8 @@ interface DanmakusImportDialogProps {
   onImported: () => Promise<void> | void;
 }
 
+const EMPTY_DATE_RANGE: DateRangeValue = { from: "", to: "" };
+
 function DanmakusImportDialog({
   open,
   onClose,
@@ -279,6 +282,7 @@ function DanmakusImportDialog({
 }: DanmakusImportDialogProps) {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>(EMPTY_DATE_RANGE);
   const [onlyUnimported, setOnlyUnimported] = useState(false);
 
   const [lives, setLives] = useState<DanmakusLiveDto[]>([]);
@@ -300,34 +304,41 @@ function DanmakusImportDialog({
 
   const abortRef = useRef<AbortController | null>(null);
 
-  const fetchLives = useCallback(async (queryText: string, refresh = false) => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+  const fetchLives = useCallback(
+    async (
+      queryText: string,
+      range: DateRangeValue,
+    ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const items = await listDanmakusLives(
-        {
-          q: queryText || undefined,
-          limit: MAX_DANMAKUS_BATCH,
-          refresh: refresh || undefined,
-        },
-        controller.signal,
-      );
-      if (!controller.signal.aborted) {
-        setLives(items);
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const items = await listDanmakusLives(
+          {
+            q: queryText || undefined,
+            dateFrom: range.from || undefined,
+            dateTo: range.to || undefined,
+            limit: MAX_DANMAKUS_BATCH,
+          },
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setLives(items);
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+        setLoadError(extractErrorMessage(err));
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      if (isAbortError(err)) return;
-      setLoadError(extractErrorMessage(err));
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!open) {
@@ -337,6 +348,7 @@ function DanmakusImportDialog({
 
     setSearchInput("");
     setDebouncedQuery("");
+    setDateRange(EMPTY_DATE_RANGE);
     setOnlyUnimported(false);
     setLives([]);
     setLoadError(null);
@@ -361,13 +373,16 @@ function DanmakusImportDialog({
     return () => window.clearTimeout(timer);
   }, [open, searchInput]);
 
+  const dateFrom = dateRange.from;
+  const dateTo = dateRange.to;
+
   useEffect(() => {
     if (!open) return;
-    void fetchLives(debouncedQuery, false);
+    void fetchLives(debouncedQuery, { from: dateFrom, to: dateTo });
     return () => {
       abortRef.current?.abort();
     };
-  }, [open, debouncedQuery, fetchLives]);
+  }, [open, debouncedQuery, dateFrom, dateTo, fetchLives]);
 
   const visibleLives = useMemo(
     () =>
@@ -513,6 +528,8 @@ function DanmakusImportDialog({
 
   const selectedCount = selectedMap.size;
   const isBusy = importing || creatingManual;
+  const hasDateFilter = Boolean(dateFrom || dateTo);
+  const hasSearchQuery = Boolean(searchInput.trim());
 
   return (
     <Dialog
@@ -524,7 +541,7 @@ function DanmakusImportDialog({
       <DialogContent size="lg" closeLabel="关闭导入弹窗">
         <DialogHeader>
           <DialogTitle>
-            {manualOpen ? "手动创建场次草稿" : "从 Danmakus 导入场次"}
+            {manualOpen ? "手动创建场次草稿" : "从直播记录导入场次"}
           </DialogTitle>
           <DialogDescription>
             {manualOpen
@@ -549,7 +566,7 @@ function DanmakusImportDialog({
                     aria-hidden="true"
                   />
                   <span>
-                    返回 Danmakus 列表
+                    返回直播记录列表
                     {selectedCount > 0 ? `（已选 ${selectedCount} 场）` : ""}
                   </span>
                 </button>
@@ -693,8 +710,8 @@ function DanmakusImportDialog({
             </div>
           ) : (
             <>
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative flex-1 min-w-0">
+              <div className="space-y-2">
+                <div className="relative">
                   <Search
                     className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
                     strokeWidth={1.75}
@@ -703,7 +720,7 @@ function DanmakusImportDialog({
                   <Input
                     type="search"
                     autoFocus
-                    aria-label="按标题或日期搜索 Danmakus 场次"
+                    aria-label="按标题或日期搜索直播记录"
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -712,7 +729,7 @@ function DanmakusImportDialog({
                         setDebouncedQuery(searchInput.trim());
                       }
                     }}
-                    placeholder="搜标题或历史日期（如 2024-06）..."
+                    placeholder="搜标题或历史日期..."
                     className="pl-8 pr-7"
                   />
                   {searchInput ? (
@@ -734,7 +751,15 @@ function DanmakusImportDialog({
                   ) : null}
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <DateRangePicker
+                    size="sm"
+                    align="start"
+                    value={dateRange}
+                    onChange={setDateRange}
+                    disabled={isBusy}
+                  />
+
                   <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer select-none">
                     <Switch
                       checked={onlyUnimported}
@@ -743,20 +768,6 @@ function DanmakusImportDialog({
                     />
                     <span>只看未入库</span>
                   </label>
-
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="强制刷新 Danmakus 场次列表"
-                    disabled={loading || isBusy}
-                    onClick={() => void fetchLives(searchInput.trim(), true)}
-                  >
-                    <RefreshCw
-                      className={cn("size-3.5", loading && "animate-spin")}
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </Button>
                 </div>
               </div>
 
@@ -797,7 +808,9 @@ function DanmakusImportDialog({
                     <AdminStateView
                       variant="error"
                       message={loadError}
-                      onRetry={() => void fetchLives(searchInput.trim(), true)}
+                      onRetry={() =>
+                        void fetchLives(searchInput.trim(), dateRange)
+                      }
                       className="py-8"
                     />
                   ) : visibleLives.length === 0 ? (
@@ -805,8 +818,27 @@ function DanmakusImportDialog({
                       variant="empty"
                       message={
                         onlyUnimported && lives.length > 0
-                          ? "当前列表中的 Danmakus 场次均已入库。"
-                          : "暂无匹配的 Danmakus 直播记录。"
+                          ? "当前列表中的直播记录均已入库。"
+                          : hasDateFilter
+                            ? "所选日期范围内暂无匹配的直播记录。"
+                            : "暂无匹配的直播记录。"
+                      }
+                      action={
+                        onlyUnimported && lives.length > 0 ? undefined : hasDateFilter ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setDateRange(EMPTY_DATE_RANGE);
+                              if (hasSearchQuery) {
+                                setSearchInput("");
+                                setDebouncedQuery("");
+                              }
+                            }}
+                          >
+                            {hasSearchQuery ? "清空筛选条件" : "清空日期筛选"}
+                          </Button>
+                        ) : undefined
                       }
                       className="py-8"
                     />
@@ -891,7 +923,7 @@ function DanmakusImportDialog({
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  <span>Danmakus 未收录？手动创建一场</span>
+                  <span>直播记录未收录？手动创建一场</span>
                 </button>
               </div>
             </>
@@ -3738,7 +3770,7 @@ export function InboxManager() {
         actions={
           <Button onClick={() => setImportOpen(true)}>
             <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-            从 Danmakus 导入
+            从直播记录导入
           </Button>
         }
         filters={
@@ -3937,7 +3969,7 @@ export function InboxManager() {
                     strokeWidth={2}
                     aria-hidden="true"
                   />
-                  从 Danmakus 导入
+                  从直播记录导入
                 </Button>
               )
             }

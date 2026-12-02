@@ -1,11 +1,42 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { app, scheduled } from "../src/worker/index";
 import { createDb } from "../src/worker/db";
-import { queryAdminLiveSessions, reconcileRoomSnapshot, setBilibiliLiveFetcherForTest } from "../src/worker/services/liveSessions";
+import { queryAdminLiveSessions, reconcileRoomSnapshot, setBilibiliLiveFetcherForTest, upsertLiveSessions } from "../src/worker/services/liveSessions";
 import { createTestD1 } from "./helpers/d1Mock";
 
 afterEach(() => setBilibiliLiveFetcherForTest());
 const snapshot = { liveStatus: 1, streamerUid: "2132180406", roomId: "25034104", title: "原题", area: "游戏", parentArea: null, coverUrl: null, liveTimeMs: 1000000 };
+it("filters inclusive date ranges before limiting, including single-sided and keyword queries", async () => {
+  const test = createTestD1();
+  try {
+    const db = createDb(test.d1);
+    const make = (date: string, title = "普通") => {
+      const startMs = Date.parse(`${date}T04:00:00Z`);
+      return { liveId: date, title, startMs, stopMs: startMs + 600000 };
+    };
+    const newer = Array.from({ length: 55 }, (_, i) => {
+      const date = new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10);
+      return make(date);
+    });
+    await upsertLiveSessions(db, [make("2020-01-01"), make("2020-01-02", "关键词"), make("2020-01-03"), make("2020-01-04", "关键词"), ...newer]);
+    const ids = async (params: Parameters<typeof queryAdminLiveSessions>[1]) => (await queryAdminLiveSessions(db, params)).map(r => r.liveId);
+    expect(await ids({ dateFrom: "2020-01-02", dateTo: "2020-01-03" })).toEqual(["2020-01-03", "2020-01-02"]);
+    expect(await ids({ dateFrom: "2020-01-02", dateTo: "2020-01-02" })).toEqual(["2020-01-02"]);
+    expect(await ids({ dateFrom: "2025-02-23" })).toEqual(["2025-02-24", "2025-02-23"]);
+    expect(await ids({ dateTo: "2020-01-02" })).toEqual(["2020-01-02", "2020-01-01"]);
+    expect(await ids({ dateFrom: "2020-01-01", dateTo: "2020-01-03", q: "关键词" })).toEqual(["2020-01-02"]);
+    expect(await ids({ date: "2020-01-02" })).toEqual(["2020-01-02", "2020-01-03", "2020-01-01"]);
+  } finally { test.sqlite.close(); }
+});
+it("rejects invalid date range query parameters", async () => {
+  const test = createTestD1();
+  try {
+    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    for (const query of ["dateFrom=2020-02-30", "dateTo=not-a-date", "dateFrom=2020-01-03&dateTo=2020-01-02"]) {
+      expect((await app.request(`/api/admin/danmakus/lives?${query}`, {}, env)).status).toBe(400);
+    }
+  } finally { test.sqlite.close(); }
+});
 it("reconciles changes, reconnect and completion, and searches history", async () => {
   const test = createTestD1();
   try {

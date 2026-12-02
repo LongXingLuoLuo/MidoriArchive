@@ -1,5 +1,5 @@
-import type { ComponentProps } from "react";
-import { DayPicker } from "react-day-picker";
+import { useEffect, useRef, type ComponentProps } from "react";
+import { DayPicker, type DayButtonProps } from "react-day-picker";
 import { zhCN } from "date-fns/locale/zh-CN";
 import {
   ChevronDown,
@@ -16,6 +16,44 @@ const DEFAULT_START_MONTH = new Date(2015, 0, 1);
 
 function getDefaultEndMonth(): Date {
   return new Date(new Date().getFullYear() + 2, 11, 31);
+}
+
+function CalendarDayButton({
+  day: _day,
+  modifiers,
+  className,
+  ...props
+}: DayButtonProps) {
+  const ref = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (modifiers.focused) {
+      ref.current?.focus();
+    }
+  }, [modifiers.focused]);
+
+  const isRangeStart = Boolean(modifiers.range_start);
+  const isRangeEnd = Boolean(modifiers.range_end);
+  const isRangeMiddle = Boolean(modifiers.range_middle);
+  const isSelected = Boolean(modifiers.selected);
+  const isSelectedSingle =
+    isSelected && !isRangeStart && !isRangeEnd && !isRangeMiddle;
+
+  return (
+    <button
+      ref={ref}
+      data-unselected={!isSelected ? "true" : undefined}
+      data-selected-single={isSelectedSingle ? "true" : undefined}
+      data-range-start={isRangeStart ? "true" : undefined}
+      data-range-end={isRangeEnd ? "true" : undefined}
+      data-range-middle={isRangeMiddle ? "true" : undefined}
+      data-today={modifiers.today ? "true" : undefined}
+      data-outside={modifiers.outside ? "true" : undefined}
+      data-disabled={modifiers.disabled ? "true" : undefined}
+      className={className}
+      {...props}
+    />
+  );
 }
 
 export function Calendar({
@@ -87,30 +125,35 @@ export function Calendar({
         week: "flex w-full",
         day: "group/day relative p-0 text-center text-xs",
         day_button: cn(
-          "inline-flex size-8 items-center justify-center rounded-control text-xs font-normal tabular-nums text-ink cursor-pointer",
+          "inline-flex size-8 items-center justify-center rounded-control text-xs font-normal tabular-nums cursor-pointer",
           "transition-[background-color,color] duration-150 ease-out",
-          "hover:bg-surface-muted",
-          "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-          "group-data-[today=true]/day:bg-surface-muted group-data-[today=true]/day:font-semibold",
-          "group-data-[outside=true]/day:text-ink-muted group-data-[outside=true]/day:opacity-50",
-          "group-data-[disabled=true]/day:pointer-events-none group-data-[disabled=true]/day:text-ink-muted group-data-[disabled=true]/day:opacity-35",
-          "group-data-[selected=true]/day:bg-accent group-data-[selected=true]/day:text-accent-ink group-data-[selected=true]/day:font-medium group-data-[selected=true]/day:opacity-100 group-data-[selected=true]/day:hover:bg-accent-hover group-data-[selected=true]/day:hover:text-accent-ink",
+          "focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+          "data-[unselected=true]:text-ink data-[unselected=true]:hover:bg-surface-muted",
+          "data-[unselected=true]:data-[today=true]:bg-surface-muted",
+          "data-[unselected=true]:data-[outside=true]:text-ink-muted data-[unselected=true]:data-[outside=true]:opacity-50",
+          "data-[today=true]:font-semibold",
+          "data-[disabled=true]:pointer-events-none data-[disabled=true]:text-ink-muted data-[disabled=true]:opacity-35",
+          "data-[selected-single=true]:bg-accent data-[selected-single=true]:text-accent-ink data-[selected-single=true]:font-medium data-[selected-single=true]:hover:bg-accent-hover data-[selected-single=true]:hover:text-accent-ink",
+          "data-[range-start=true]:bg-accent data-[range-start=true]:text-accent-ink data-[range-start=true]:font-medium data-[range-start=true]:rounded-control data-[range-start=true]:hover:bg-accent-hover data-[range-start=true]:hover:text-accent-ink",
+          "data-[range-end=true]:bg-accent data-[range-end=true]:text-accent-ink data-[range-end=true]:font-medium data-[range-end=true]:rounded-control data-[range-end=true]:hover:bg-accent-hover data-[range-end=true]:hover:text-accent-ink",
+          "data-[range-middle=true]:bg-accent-soft data-[range-middle=true]:text-accent data-[range-middle=true]:rounded-none data-[range-middle=true]:hover:bg-accent-soft data-[range-middle=true]:hover:text-accent",
+          "group-first/day:data-[range-middle=true]:rounded-l-control group-last/day:data-[range-middle=true]:rounded-r-control",
+          "data-[range-middle=true]:data-[outside=true]:opacity-70",
         ),
         today: "",
         selected: "",
         outside: "",
         disabled: "",
         hidden: "invisible",
-        range_start:
-          "[&>button]:bg-accent [&>button]:text-accent-ink [&>button]:rounded-control",
-        range_end:
-          "[&>button]:bg-accent [&>button]:text-accent-ink [&>button]:rounded-control",
+        range_start: "rounded-l-control last:rounded-r-control bg-accent-soft",
+        range_end: "rounded-r-control first:rounded-l-control bg-accent-soft",
         range_middle:
-          "[&>button]:bg-accent-soft [&>button]:text-accent [&>button]:rounded-none",
+          "bg-accent-soft first:rounded-l-control last:rounded-r-control",
         footer: "mt-2 border-t border-line pt-2",
         ...classNames,
       }}
       components={{
+        DayButton: CalendarDayButton,
         Chevron: ({ orientation, className: chevronClassName }) => {
           if (orientation === "left") {
             return (

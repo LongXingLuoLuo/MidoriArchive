@@ -211,13 +211,18 @@ async function insertVideo(database: ReturnType<typeof createDb>, streamId: stri
 }
 const listLiveSessions = async (c: Context<AppEnv>) => {
   const date = c.req.query("date")?.trim();
+  const dateFrom = c.req.query("dateFrom")?.trim();
+  const dateTo = c.req.query("dateTo")?.trim();
   if (date && !z.iso.date().safeParse(date).success) invalid("Invalid date");
+  if (dateFrom && !z.iso.date().safeParse(dateFrom).success) invalid("Invalid dateFrom");
+  if (dateTo && !z.iso.date().safeParse(dateTo).success) invalid("Invalid dateTo");
+  if (dateFrom && dateTo && dateFrom > dateTo) invalid("Invalid date range");
   const rawLimit = c.req.query("limit");
   if (rawLimit !== undefined && !/^[1-9]\d*$/.test(rawLimit)) invalid("Invalid limit");
   const limit = rawLimit ? Math.min(Number(rawLimit), 100) : 50;
   const database = db(c);
   const result = c.req.query("refresh") === "1" ? await pollBilibiliLiveStatus(database) : undefined;
-  return c.json({ ok: true, items: await queryAdminLiveSessions(database, { date, q: c.req.query("q")?.trim(), limit }), ...(result && !result.ok ? { warning: result.error ?? "直播状态刷新失败" } : {}) });
+  return c.json({ ok: true, items: await queryAdminLiveSessions(database, { date, dateFrom, dateTo, q: c.req.query("q")?.trim(), limit }), ...(result && !result.ok ? { warning: result.error ?? "直播状态刷新失败" } : {}) });
 };
 adminRoutes.get("/danmakus/lives", listLiveSessions);
 adminRoutes.get("/live-sessions", listLiveSessions);

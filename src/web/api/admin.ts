@@ -471,6 +471,8 @@ export async function lookupBilibiliVideo(
 export async function listDanmakusLives(
   params?: {
     date?: string;
+    dateFrom?: string;
+    dateTo?: string;
     q?: string;
     limit?: number;
     refresh?: boolean;
@@ -479,6 +481,8 @@ export async function listDanmakusLives(
 ): Promise<DanmakusLiveDto[]> {
   const query = buildQuery({
     date: params?.date,
+    dateFrom: params?.dateFrom,
+    dateTo: params?.dateTo,
     q: params?.q,
     limit:
       params?.limit !== undefined && Number.isFinite(params.limit)
