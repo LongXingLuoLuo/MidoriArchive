@@ -14,9 +14,9 @@
   │     └── 实时开播 / 改名换区 / 下播合并 ──► POST /api/ingest/live-webhook (写 D1 live_sessions)
   │
   └── 扩展模块：archive-sync [S3 规划中，默认关闭，每 3h 自动运行 + CLI 手动补跑]
-        ├── B 站独立小号 CLI 扫码登录 (bili-auth.json，失效自动告警并优雅降级无 Cookie 模式)
+        ├── B 站独立小号 CLI 扫码登录 (bili-auth.json，失效/风控通过 SMTP 邮件告警 [QQ 邮箱] 并优雅降级无 Cookie 模式)
         ├── WBI 签名 + 强制串行节流 (3–5s) + 412/-352 多级熔断（严禁拖垮 45s 直播心跳）
-        ├── 完整录播发现（tracked_ups 固定 archiver 合集/空间 + 全站散投录播搜索）+ 热评课代表弱依赖提取
+        ├── 完整录播发现（tracked_ups 固定 archiver 合集/空间 + 全站散投录播搜索）+ 简介/热评课代表候选原文轻量预筛（不移植时间轴解析器）
         ├── OpenAI 兼容便宜中转站 LLM 推理（识别作品/快捷标签/集数线索/L0–L4 落点，带单轮 Token 预算阀）
         ├── 切片三源发现（固定 clipper + 全站 7 天增量 + 老作品低频补捞）→ 硬过滤 → 多因子规则打分 → 批量 AI 裁决与延迟晋升
         └── 存量 BV 轮转存活巡检 ──► 调用下方 MidoriArchive /api/ingest/* 双向契约幂等落库
@@ -80,13 +80,16 @@
 - **Request 核心结构**：
   - `idempotencyKey`（必填唯一键，如 `"archive-sync:2026-12-02T03:00:00Z"`）、`jobType`（如 `"cron_sync"` | `"manual_sync"`）。
   - `streams`：`Array<{ externalLiveId, streamDate, startTime, durationSec, title, quickTags, works: [{ workId, episodeEnd, progressNote, sortOrder }], videos: [{ bvid, title, uploaderUid, uploaderName, coverUrl, partIndex, partLabel, pages, workAnchors, chapterNotes }], aiDraft?: { summary, autoCreatedWorkIds, unresolvedNewWorks } }>`。
+    - 其中 `videos[].chapterNotes`（可选）支持传候选原文 `{ authorName, authorUid?, rawText }`（推荐，上游仅做 `>= 2` 个 `MM:SS` / `HH:MM:SS` 时间戳轻量正则预筛并截断至 `16000` 字以内；来源于录播简介时署名填该录播的 `uploaderName` / `uploaderUid`），同时兼容保留可选的已解析结构 `{ authorName, authorUid?, items: [{ page, startSec, title }] }`。
+    - 录播与切片的 `coverUrl` 统一传无 `@` 缩放参数的 `https://` 原图 URL（服务端入库前亦做规范化兜底）。
   - `clips`：`Array<{ bvid, workId, streamId, externalLiveId?, title, uploaderUid, uploaderName, coverUrl, durationSec, pubDate }>`。
   - `summary`：`{ status, cookieState, llmUsage, unmatchedArchives, clipScoreSamples?, warnings }`。
 - **服务端幂等与护栏规则**：
   1. **二次 `blocklist` 守卫**：任何命中黑名单 `uid` 或 `bvid` 的录播、切片或课代表评论作者直接静默跳过，不中断整批写入。
-  2. **`published` 场次保护**：若 `externalLiveId` 命中的 `streams` 已处于 `published`，仅增量插入新 `(stream_id, bvid)` 录播源、补齐原本为空的 `work_anchors_json` / `chapter_notes_json`，**严禁改动** `title`、`quick_tags_json`、`stream_works`、集数或 `status`；新创建场次一律置为 `status = 'draft'`，且游戏域作品强制忽略 `episodeEnd`。
-  3. **切片双键挂载与幂等**：`clips` 支持直接传 `streamId` 或传 `externalLiveId`（服务端自动反查对应 `streams.id`），校验至少具备 `workId` 或有效 `streamId` 其一后按 `bvid` 幂等写入（`availability = 'active'`）。
-  4. **任务审计**：按 `idempotencyKey` 幂等写入或更新 `ingest_jobs` 表。
+  2. **`chapterNotes` 单一事实源解析与容错**：服务端收到 `chapterNotes.rawText`（且未传 `items`）时，落库前统一调用 `src/shared/timelineParser.ts` 的 `parseTimelineText(rawText)` 转为标准 `{ authorName, authorUid, items: [{ page, startSec, title }] }` 写入 `chapter_notes_json`（服务端防御性校验/截断 `rawText <= 16000` 字）；若解析后有效条目 `< 2` 条，直接静默忽略该 `chapterNotes`，不返回 `400` 中断整批同步；目标录播已有 `chapter_notes_json` 时不覆盖。
+  3. **`published` 场次保护**：若 `externalLiveId` 命中的 `streams` 已处于 `published`，仅增量插入新 `(stream_id, bvid)` 录播源、补齐原本为空的 `work_anchors_json` / `chapter_notes_json`，**严禁改动** `title`、`quick_tags_json`、`stream_works`、集数或 `status`；新创建场次一律置为 `status = 'draft'`，且游戏域作品强制忽略 `episodeEnd`。
+  4. **切片双键挂载与幂等**：`clips` 支持直接传 `streamId` 或传 `externalLiveId`（服务端自动反查对应 `streams.id`），校验至少具备 `workId` 或有效 `streamId` 其一后按 `bvid` 幂等写入（`availability = 'active'`）。
+  5. **任务审计**：按 `idempotencyKey` 幂等写入或更新 `ingest_jobs` 表。
 
 #### 1.4 `GET /api/ingest/availability-targets?limit=40`（获取待巡检存量 BV）
 - 按 `last_checked_at ASC NULLS FIRST` 轮转抽取最久未巡检的 `stream_videos` 与 `clips`（注：当前 `clips` 表尚未有 `last_checked_at` 列，S3 落地时需同步为 `clips` 补充迁移列），返回 `{ ok: true, items: Array<{ kind: "video" | "clip", bvid: string, currentAvailability: "active" | "broken" }> }`。
