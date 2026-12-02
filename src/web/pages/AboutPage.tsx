@@ -40,8 +40,8 @@ const OPEN_DATA_CREDITS = [
   },
   {
     name: "Danmakus",
-    url: "https://danmakus.com/",
-    desc: "直播开播时间、时长与场次骨架信息参考来源。",
+    url: "",
+    desc: "历史直播时间与标题元数据曾得益于 Danmakus，现已由本站自建存档服务接管。",
   },
   {
     name: "Bangumi",
@@ -368,7 +368,7 @@ export function AboutPage() {
           {OPEN_DATA_CREDITS.map((credit) => (
             <a
               key={credit.name}
-              href={credit.url}
+              href={credit.url || undefined}
               target="_blank"
               rel="noopener noreferrer"
               className="group ui-card-interactive p-3.5 space-y-1 block min-w-0 ui-focus-ring"
@@ -377,11 +377,11 @@ export function AboutPage() {
                 <span className="text-sm font-medium text-ink group-hover:text-accent transition-colors">
                   {credit.name}
                 </span>
-                <ArrowUpRight
+                {credit.url && <ArrowUpRight
                   className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors"
                   strokeWidth={1.75}
                   aria-hidden="true"
-                />
+                />}
               </div>
               <p className="text-xs text-ink-secondary leading-relaxed">
                 {credit.desc}

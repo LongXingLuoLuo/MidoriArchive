@@ -2,6 +2,7 @@
   "name": "midori-archive",
   "main": "./src/worker/index.ts",
   "compatibility_date": "2026-03-01",
+  "triggers": { "crons": ["*/2 * * * *"] },
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",

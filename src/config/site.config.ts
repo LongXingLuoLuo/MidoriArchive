@@ -7,6 +7,7 @@ export const siteConfig = {
   subtitle: "明前奶绿非官方直播档案站",
   streamerName: "明前奶绿",
   streamerUid: "2132180406",
+  streamerRoomId: "25034104",
   timezone: "Asia/Shanghai",
   license: "MIT",
   phase: "S1 · 瘦身底座",

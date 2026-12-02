@@ -24,17 +24,15 @@ it("normalizes finished lives, caches per UID, and refreshes on demand", async (
 it("filters dates and titles, marks saved lives, and rejects duplicate bindings", async () => {
   const test = createTestD1();
   try {
-    let calls = 0;
-    setDanmakusTestFetcher((async () => {
-      calls++;
-      return Response.json({ lives: [
+    const lives = [
         { liveId: "next", title: "游戏", isFinish: true, startDate: "2026-01-03T12:00:00Z", stopDate: "2026-01-03T13:00:00Z" },
         { liveId: "same", title: "游戏 夜场", isFinish: true, startDate: "2026-01-02T12:00:00Z", stopDate: "2026-01-02T13:00:00Z" },
         { liveId: "prev", title: "聊天", isFinish: true, startDate: "2026-01-01T12:00:00Z", stopDate: "2026-01-01T13:00:00Z" },
         { liveId: "old", title: "游戏", isFinish: true, startDate: "2025-12-30T12:00:00Z", stopDate: "2025-12-30T13:00:00Z" },
-      ] });
-    }) as typeof fetch);
+      ];
     const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    const imported = await app.request("/api/admin/live-sessions/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lives }) }, env);
+    expect(imported.status).toBe(200);
     const post = () => app.request("/api/admin/streams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "存档", streamDate: "2026-01-02", externalLiveId: "same" }) }, env);
     const created = await post(); expect(created.status).toBe(201);
     const saved = await created.json() as any; expect(saved.item.externalLiveId).toBe("same");
@@ -47,10 +45,6 @@ it("filters dates and titles, marks saved lives, and rejects duplicate bindings"
     expect(list.items[1].existingStreamId).toBeNull();
     expect((await get("date=2026-01-02&q=游戏&limit=1")).items.map((x: any) => x.liveId)).toEqual(["same"]);
     expect((await get("q=2026-01-01")).items[0].liveId).toBe("prev");
-    expect(calls).toBe(1); await get("refresh=1"); expect(calls).toBe(2);
-    setDanmakusTestFetcher((async () => { throw new Error("offline"); }) as typeof fetch);
-    const failure = await app.request("/api/admin/danmakus/lives?refresh=1", {}, env);
-    expect(failure.status).toBe(502); expect(await failure.json()).toMatchObject({ ok: false });
   } finally { test.sqlite.close(); }
 });
 

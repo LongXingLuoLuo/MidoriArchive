@@ -9,6 +9,7 @@ export interface AppBindings {
   TURNSTILE_SECRET_KEY?: string;
   IP_HASH_SALT?: string;
   TMDB_API_TOKEN?: string;
+  LIVE_INGEST_TOKEN?: string;
 }
 
 export interface AppEnv {

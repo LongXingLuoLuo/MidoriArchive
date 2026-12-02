@@ -1,0 +1,81 @@
+import { afterEach, expect, it } from "vitest";
+import { app, scheduled } from "../src/worker/index";
+import { createDb } from "../src/worker/db";
+import { queryAdminLiveSessions, reconcileRoomSnapshot, setBilibiliLiveFetcherForTest } from "../src/worker/services/liveSessions";
+import { createTestD1 } from "./helpers/d1Mock";
+
+afterEach(() => setBilibiliLiveFetcherForTest());
+const snapshot = { liveStatus: 1, streamerUid: "2132180406", roomId: "25034104", title: "原题", area: "游戏", parentArea: null, coverUrl: null, liveTimeMs: 1000000 };
+it("reconciles changes, reconnect and completion, and searches history", async () => {
+  const test = createTestD1();
+  try {
+    const db = createDb(test.d1);
+    const first = await reconcileRoomSnapshot(db, snapshot, 1000000);
+    await reconcileRoomSnapshot(db, { ...snapshot, title: "新题" }, 1300000);
+    await reconcileRoomSnapshot(db, { ...snapshot, liveStatus: 0 }, 1360000);
+    const again = await reconcileRoomSnapshot(db, { ...snapshot, liveTimeMs: 1400000, title: "新题" }, 1400000);
+    expect(again.liveId).toBe(first.liveId);
+    await reconcileRoomSnapshot(db, { ...snapshot, liveStatus: 0 }, 1500000);
+    expect(await queryAdminLiveSessions(db, { q: "原题" })).toMatchObject([{ liveId: first.liveId, durationSec: 500, titleHistory: [{ title: "原题" }, { title: "新题" }] }]);
+  } finally { test.sqlite.close(); }
+});
+it("imports locally, degrades on poll failure and authenticates webhooks", async () => {
+  const test = createTestD1();
+  try {
+    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true", LIVE_INGEST_TOKEN: "secret" };
+    const post = (path: string, data: unknown, headers: Record<string, string> = {}) => app.request(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(data) }, env);
+    const data = { data: { lives: [{ liveId: "x", title: "标题", area: "游戏", versions: [{ title: "旧版" }], isFinish: true, startDate: 1000000, stopDate: 1400000 }] } };
+    expect(await (await post("/api/admin/live-sessions/import", data)).json()).toMatchObject({ imported: 1 });
+    const imported = test.sqlite.prepare("SELECT raw_json, title_history_json FROM live_sessions WHERE live_id = ?").get("x") as { raw_json: string; title_history_json: string };
+    expect(JSON.parse(imported.raw_json)).not.toHaveProperty("versions");
+    expect(JSON.parse(imported.title_history_json)).toEqual([{ title: "标题", area: "游戏", at: 1000000 }]);
+    expect(await (await post("/api/admin/live-sessions/import", data)).json()).toMatchObject({ updated: 1 });
+    const created = await post("/api/admin/streams", { title: "存档", streamDate: "1970-01-01", externalLiveId: "x" });
+    const stream = await created.json() as { item: { id: string } };
+    expect(await (await app.request("/api/admin/live-sessions", {}, env)).json()).toMatchObject({ items: [{ liveId: "x", existingStreamId: stream.item.id }] });
+    setBilibiliLiveFetcherForTest((async () => new Response("", { status: 412 })) as typeof fetch);
+    expect(await (await post("/api/admin/live-sessions/poll", {})).json()).toMatchObject({ ok: false });
+    expect(await (await app.request("/api/admin/danmakus/lives?refresh=1", {}, env)).json()).toMatchObject({ ok: true, warning: expect.stringContaining("412"), items: [{ liveId: "x" }] });
+    expect((await post("/api/ingest/live-webhook", { event: "live_start" })).status).toBe(401);
+    expect((await app.request("/api/ingest/live-webhook", { method: "POST" }, { DB: test.d1 })).status).toBe(503);
+    expect((await post("/api/ingest/live-webhook", { event: "live_start", title: "直播" }, { Authorization: "Bearer secret" })).status).toBe(200);
+    expect((await post("/api/ingest/live-webhook", { EventType: "SessionEnded", EventData: { RoomId: 25034104 } }, { Authorization: "Bearer secret" })).status).toBe(200);
+    expect((await post("/api/ingest/live-webhook", { EventType: "SessionStarted", EventTimestamp: "2026-01-01T00:00:00Z", EventData: { RoomId: 25034104, Title: "录播姬" } }, { Authorization: "Bearer secret" })).status).toBe(200);
+  } finally { test.sqlite.close(); }
+});
+it("preserves omitted webhook metadata and records merged title history", async () => {
+  const test = createTestD1();
+  try {
+    const env = { DB: test.d1, LIVE_INGEST_TOKEN: "secret" };
+    const post = (payload: unknown) => app.request("/api/ingest/live-webhook", { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer secret" }, body: JSON.stringify(payload) }, env);
+    expect((await post({ event: "live_start", title: "原题", area: "子分区", parentArea: "主分区", coverUrl: "https://example.com/cover" })).status).toBe(200);
+    expect((await post({ event: "live_update", title: "新题" })).status).toBe(200);
+    const row = () => test.sqlite.prepare("SELECT title, area, parent_area, cover_url, title_history_json FROM live_sessions").get() as { title: string; area: string; parent_area: string; cover_url: string; title_history_json: string };
+    expect(row()).toMatchObject({ title: "新题", area: "子分区", parent_area: "主分区", cover_url: "https://example.com/cover" });
+    expect(JSON.parse(row().title_history_json)).toMatchObject([{ title: "原题", area: "子分区" }, { title: "新题", area: "子分区" }]);
+    expect((await post({ event: "live_update" })).status).toBe(200);
+    expect(row()).toMatchObject({ title: "新题", area: "子分区", parent_area: "主分区", cover_url: "https://example.com/cover" });
+    expect(JSON.parse(row().title_history_json)).toHaveLength(2);
+  } finally { test.sqlite.close(); }
+});
+it("excludes short sessions and orders matching date before adjacent dates", async () => {
+  const test = createTestD1();
+  try {
+    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    const lives = ["2026-01-01", "2026-01-02", "2026-01-03"].map(date => ({ liveId: date, title: date, isFinish: true, startDate: `${date}T04:00:00Z`, stopDate: `${date}T05:00:00Z` }));
+    lives.push({ liveId: "short", title: "short", isFinish: true, startDate: "2026-01-02T06:00:00Z", stopDate: "2026-01-02T06:04:59Z" });
+    await app.request("/api/admin/live-sessions/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lives }) }, env);
+    const result = await (await app.request("/api/admin/live-sessions?date=2026-01-02", {}, env)).json() as { items: Array<{ liveId: string }> };
+    expect(result.items.map(x => x.liveId)).toEqual(["2026-01-02", "2026-01-03", "2026-01-01"]);
+  } finally { test.sqlite.close(); }
+});
+it("scheduled polls into D1", async () => {
+  const test = createTestD1();
+  try {
+    setBilibiliLiveFetcherForTest((async () => Response.json({ code: 0, data: { live_status: 1, uid: 2132180406, room_id: 25034104, title: "直播", live_time: "2026-01-01 20:00:00" } })) as typeof fetch);
+    const promises: Promise<unknown>[] = [];
+    await scheduled({} as ScheduledController, { DB: test.d1 }, { waitUntil: (p: Promise<unknown>) => promises.push(p) } as ExecutionContext);
+    await Promise.all(promises);
+    expect(test.sqlite.prepare("SELECT title FROM live_sessions").get()).toMatchObject({ title: "直播" });
+  } finally { test.sqlite.close(); }
+});

@@ -12,7 +12,7 @@ import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
 import { getWorkLookupConfig, saveWorkLookupConfig, resetWorkLookupConfig, workLookupConfigPatchSchema, getStreamQuickTags, saveStreamQuickTags, resetStreamQuickTags, streamQuickTagsSchema, getClipFilterConfig, saveClipFilterConfig, resetClipFilterConfig, clipFilterConfigSchema } from "../services/siteSettings";
 import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfile } from "../services/bilibili";
-import { fetchDanmakusLives } from "../services/danmakus";
+import { pollBilibiliLiveStatus, queryAdminLiveSessions, upsertLiveSessions } from "../services/liveSessions";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => createDb(c.env.DB!);
@@ -144,23 +144,24 @@ async function insertVideo(database: ReturnType<typeof createDb>, streamId: stri
     lastCheckedAt: timestamp, createdAt: timestamp, updatedAt: timestamp });
   const [row] = await database.select().from(streamVideos).where(eq(streamVideos.id, id)); return toStreamVideoDto(row);
 }
-adminRoutes.get("/danmakus/lives", async c => {
+const listLiveSessions = async (c: Context<AppEnv>) => {
   const date = c.req.query("date")?.trim();
   if (date && !z.iso.date().safeParse(date).success) invalid("Invalid date");
   const rawLimit = c.req.query("limit");
   if (rawLimit !== undefined && !/^[1-9]\d*$/.test(rawLimit)) invalid("Invalid limit");
   const limit = rawLimit ? Math.min(Number(rawLimit), 100) : 50;
-  let lives: Awaited<ReturnType<typeof fetchDanmakusLives>>;
-  try { lives = await fetchDanmakusLives(undefined, { forceRefresh: c.req.query("refresh") === "1" }); }
-  catch { return c.json({ ok: false, error: "Danmakus 直播数据暂时不可用" }, 502); }
-  const q = c.req.query("q")?.trim().toLowerCase();
-  const day = date ? Date.parse(`${date}T00:00:00Z`) : 0;
-  const filtered = lives.filter(item => (!date || Math.abs(Date.parse(`${item.streamDate}T00:00:00Z`) - day) <= 86_400_000)
-    && (!q || item.title.toLowerCase().includes(q) || item.streamDate.includes(q)));
-  if (date) filtered.sort((a, b) => Number(b.streamDate === date) - Number(a.streamDate === date) || b.startMs - a.startMs);
-  const rows = await db(c).select({ id: streams.id, externalLiveId: streams.externalLiveId }).from(streams);
-  const existing = new Map(rows.filter(row => row.externalLiveId !== null).map(row => [row.externalLiveId, row.id]));
-  return c.json({ ok: true, items: filtered.slice(0, limit).map(item => ({ ...item, existingStreamId: existing.get(item.liveId) ?? null })) });
+  const database = db(c);
+  const result = c.req.query("refresh") === "1" ? await pollBilibiliLiveStatus(database) : undefined;
+  return c.json({ ok: true, items: await queryAdminLiveSessions(database, { date, q: c.req.query("q")?.trim(), limit }), ...(result && !result.ok ? { warning: result.error ?? "直播状态刷新失败" } : {}) });
+};
+adminRoutes.get("/danmakus/lives", listLiveSessions);
+adminRoutes.get("/live-sessions", listLiveSessions);
+adminRoutes.post("/live-sessions/poll", async c => c.json(await pollBilibiliLiveStatus(db(c))));
+adminRoutes.post("/live-sessions/import", async c => {
+  let payload: any; try { payload = await c.req.json(); } catch { invalid("Invalid JSON body"); }
+  const items = payload?.items ?? payload?.data?.lives ?? payload?.lives;
+  if (!Array.isArray(items) || items.length > 2000) invalid("Invalid items");
+  return c.json({ ok: true, ...await upsertLiveSessions(db(c), items) });
 });
 adminRoutes.get("/streams", async c => {
   const database = db(c); const { status, q, quickTag, includeDetail } = c.req.query();

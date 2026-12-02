@@ -1,4 +1,14 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const liveSessions = sqliteTable("live_sessions", {
+  liveId: text("live_id").primaryKey(), source: text("source").notNull(), streamerUid: text("streamer_uid").notNull(),
+  roomId: text("room_id"), title: text("title").notNull(), titleHistoryJson: text("title_history_json").notNull().default("[]"),
+  parentArea: text("parent_area"), area: text("area"), coverUrl: text("cover_url"),
+  startMs: integer("start_ms").notNull(), stopMs: integer("stop_ms"), lastSeenMs: integer("last_seen_ms"),
+  durationSec: integer("duration_sec"), streamDate: text("stream_date").notNull(), startTime: text("start_time").notNull(),
+  isFinish: integer("is_finish").notNull().default(0), danmakusCount: integer("danmakus_count"), totalIncome: real("total_income"),
+  watchCount: integer("watch_count"), rawJson: text("raw_json"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
+}, t => [index("idx_live_sessions_uid_finish_start").on(t.streamerUid, t.isFinish, t.startMs), index("idx_live_sessions_date_start").on(t.streamDate, t.startMs)]);
 
 export const works = sqliteTable("works", {
   id: text("id").primaryKey(), slug: text("slug").notNull().unique(), category: text("category").notNull(), title: text("title").notNull(),
