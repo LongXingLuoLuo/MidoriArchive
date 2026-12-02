@@ -13,6 +13,7 @@ import {
 import { getWorkStatusLabel } from "@/config/site.config";
 import { formatSeconds } from "@/shared/bilibili";
 import type {
+  ClipDto,
   StreamDetailDto,
   StreamStatus,
   StreamVideoDto,
@@ -27,7 +28,7 @@ import {
   AdminPageHeader,
   AdminStateView,
   AdminWorkCard,
-  INBOX_STREAM_GRID_COLS,
+  InboxClipRow,
   InboxStreamRow,
   InboxVideoRow,
 } from "@/web/components/admin";
@@ -279,6 +280,53 @@ const INITIAL_INBOX_STREAMS: readonly StreamDetailDto[] = [
         { availability: "broken" },
       ),
     ],
+    clips: [
+      {
+        id: "dev-inbox-clip-1",
+        bvid: "BV1kp411c7mK",
+        workId: INITIAL_ADMIN_WORKS[0].id,
+        streamId: "dev-inbox-stream-draft",
+        title: "【高能切片】滴血验亲名场面实时反应全场爆笑",
+        uploaderUid: "12345",
+        uploaderName: "奶绿切片机",
+        coverUrl: LANDSCAPE_COVER_PRIMARY,
+        durationSec: 185,
+        pubDate: "2026-04-13T08:00:00Z",
+        availability: "active",
+        createdAt: "2026-04-13T08:00:00Z",
+        updatedAt: "2026-04-13T08:00:00Z",
+      },
+      {
+        id: "dev-inbox-clip-2",
+        bvid: "BV1kp411c7mL",
+        workId: null,
+        streamId: "dev-inbox-stream-draft",
+        title: "【杂谈切片】开场吐槽午夜点外卖结果送错楼",
+        uploaderUid: null,
+        uploaderName: "小绿茶速剪",
+        coverUrl: LANDSCAPE_COVER_SECONDARY,
+        durationSec: 92,
+        pubDate: "2026-04-13T09:00:00Z",
+        availability: "active",
+        createdAt: "2026-04-13T09:00:00Z",
+        updatedAt: "2026-04-13T09:00:00Z",
+      },
+    ],
+  },
+  {
+    id: "dev-inbox-stream-shell",
+    streamDate: "2026-04-11",
+    startTime: "20:30",
+    durationSec: 5400,
+    title: "空壳草稿：刚从直播记录导入的场次（无封面自动展示日历牌与快捷补全槽）",
+    quickTags: [],
+    externalLiveId: "live-20260411",
+    status: "draft",
+    aiDraftJson: null,
+    createdAt: "2026-04-11T12:30:00Z",
+    updatedAt: "2026-04-11T14:00:00Z",
+    works: [],
+    videos: [],
     clips: [],
   },
   {
@@ -421,6 +469,39 @@ const INITIAL_INBOX_VIDEOS: readonly StreamVideoDto[] = [
   ),
 ];
 
+const INITIAL_INBOX_CLIPS: readonly ClipDto[] = [
+  {
+    id: "dev-clip-row-active",
+    bvid: "BV1kp411c7mK",
+    workId: INITIAL_ADMIN_WORKS[0].id,
+    streamId: "dev-inbox-video-demo",
+    title: "【明前奶绿切片】滴血验亲名场面实时反应全场爆笑（支持行内直切归属作品）",
+    uploaderUid: "12345",
+    uploaderName: "奶绿切片机",
+    coverUrl: LANDSCAPE_COVER_PRIMARY,
+    durationSec: 185,
+    pubDate: "2026-04-13T08:00:00Z",
+    availability: "active",
+    createdAt: "2026-04-13T08:00:00Z",
+    updatedAt: "2026-04-13T08:00:00Z",
+  },
+  {
+    id: "dev-clip-row-broken",
+    bvid: "BV1kp411c7mZ",
+    workId: null,
+    streamId: "dev-inbox-video-demo",
+    title: "【已失效切片】午夜电台安可段（未绑作品 · 可通过 ··· 菜单恢复可用）",
+    uploaderUid: null,
+    uploaderName: "小绿茶速剪",
+    coverUrl: null,
+    durationSec: 74,
+    pubDate: "2026-04-13T09:00:00Z",
+    availability: "broken",
+    createdAt: "2026-04-13T09:00:00Z",
+    updatedAt: "2026-04-13T09:00:00Z",
+  },
+];
+
 function formatAnchorFeedback(anchor: WorkAnchor): string {
   if (anchor.level === 1) return "L1 独立稿件";
   if (anchor.level === 2) return `L2 P${anchor.page ?? 1} 直达`;
@@ -481,6 +562,12 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
     tone: "ok" | "error";
     text: string;
   } | null>(null);
+
+  // InboxClipRow 交互状态
+  const [inboxClips, setInboxClips] = useState<ClipDto[]>(() => [
+    ...INITIAL_INBOX_CLIPS,
+  ]);
+  const [clipFeedback, setClipFeedback] = useState<string | null>(null);
 
   const currentTab =
     ADMIN_FILTER_TABS.find((tab) => tab.key === activeFilter) ??
@@ -638,7 +725,41 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
   const handleResetInboxStreams = () => {
     setInboxStreams([...INITIAL_INBOX_STREAMS]);
     setSelectedStreamIds(new Set());
-    setInboxFeedback("已重置 3 条收件箱场次行的初始状态。");
+    setInboxFeedback("已重置 4 条收件箱场次行的初始状态。");
+  };
+
+  const handleClipUpdateWork = (target: ClipDto, nextWorkId: string | null) => {
+    setInboxClips((prev) =>
+      prev.map((clip) =>
+        clip.id === target.id ? { ...clip, workId: nextWorkId } : clip,
+      ),
+    );
+    const workTitle = nextWorkId
+      ? DEMO_LINKED_WORKS.find((w) => w.workId === nextWorkId)?.work.title
+      : null;
+    setClipFeedback(
+      workTitle
+        ? `已将切片 ${target.bvid} 归属至《${workTitle}》。`
+        : `已将切片 ${target.bvid} 改为「仅关联本场（不绑作品）」。`,
+    );
+  };
+
+  const handleClipToggleAvailability = (
+    target: ClipDto,
+    nextAvailability: VideoAvailability,
+  ) => {
+    setInboxClips((prev) =>
+      prev.map((clip) =>
+        clip.id === target.id
+          ? { ...clip, availability: nextAvailability }
+          : clip,
+      ),
+    );
+    setClipFeedback(
+      nextAvailability === "active"
+        ? `已将切片 ${target.bvid} 恢复为可用状态。`
+        : `已将切片 ${target.bvid} 标记为已失效划线状态。`,
+    );
   };
 
   const handleVideoToggleAvailability = (
@@ -697,8 +818,8 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
           />
         }
         title="后台工作台组件"
-        components="AdminPageHeader / AdminStateView / AdminConfirmDialog / AdminWorkCard / InboxStreamRow / InboxVideoRow"
-        description="校验后台页头与筛选栏、错误重试与空态、危险确认弹窗，以及抽离后的作品管理卡、收件箱场次行与场次录播源行在亮暗主题下的交互表现。"
+        components="AdminPageHeader / AdminStateView / AdminConfirmDialog / AdminWorkCard / InboxStreamRow / InboxVideoRow / InboxClipRow"
+        description="校验后台页头与筛选栏、错误重试与空态、危险确认弹窗，以及抽离后的作品管理卡、收件箱档案队列行、录播源行与相关切片行在亮暗主题下的交互表现。"
       />
 
       <ShowcaseItemBlock
@@ -1054,8 +1175,8 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
 
       <ShowcaseItemBlock
         id="inbox-stream-row"
-        title="InboxStreamRow · 审核收件箱 4 列摘要行"
-        note="使用 INBOX_STREAM_GRID_COLS 渲染与真实审核收件箱一致的 4 列表头与 3 条不同状态场次行：待审草稿（4 条录播触发 +1 折叠）、已发布（缺源占位）、已归档（失效划线）。"
+        title="InboxStreamRow · 审核收件箱档案队列行"
+        note="展示整行点击编辑、垂直居中柔和圆形选择框、日历牌与封面混搭的档案队列行，以及去除冗余「编辑 / 补全」按钮后的极简右侧操作区。"
         action={
           <Button
             type="button"
@@ -1074,17 +1195,12 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
       >
         <div className="space-y-3 min-w-0">
           <div className="rounded-card border border-line bg-surface overflow-hidden min-w-0">
-            <div
-              className={cn(
-                "px-2 py-2 border-b border-line bg-surface-muted/40 flex flex-wrap items-center justify-between gap-2 min-h-[38px]",
-                INBOX_STREAM_GRID_COLS,
-                "lg:items-center",
-              )}
-            >
+            <div className="px-3.5 py-2 border-b border-line flex items-center min-h-[38px]">
               <label className="inline-flex items-center gap-3 text-xs font-medium text-ink-muted cursor-pointer select-none tabular-nums min-w-0">
                 <Checkbox
                   checked={allStreamsSelected}
                   onCheckedChange={toggleSelectAllStreams}
+                  className="size-[18px] rounded-full"
                 />
                 <span className="truncate">
                   {selectedStreamIds.size > 0 ? (
@@ -1092,27 +1208,11 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
                       已选 {selectedStreamIds.size} / {inboxStreams.length} 场
                     </span>
                   ) : (
-                    <>
-                      <span className="hidden lg:inline">
-                        场次（{inboxStreams.length}）
-                      </span>
-                      <span className="lg:hidden">
-                        共 {inboxStreams.length} 场
-                      </span>
-                    </>
+                    <>全选（共 {inboxStreams.length} 场）</>
                   )}
                 </span>
               </label>
 
-              <span className="hidden lg:block text-xs font-medium text-ink-muted">
-                关联作品
-              </span>
-              <span className="hidden lg:block text-xs font-medium text-ink-muted">
-                关联录播
-              </span>
-              <span className="hidden lg:block lg:w-[156px] text-right text-xs font-medium text-ink-muted">
-                操作
-              </span>
             </div>
 
             <div className="divide-y divide-line">
@@ -1121,6 +1221,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
                   key={stream.id}
                   stream={stream}
                   selected={selectedStreamIds.has(stream.id)}
+                  selectionActive={selectedStreamIds.size > 0}
                   onToggleSelect={toggleSelectStream}
                   onEdit={(target) =>
                     setInboxFeedback(
@@ -1152,7 +1253,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
             </div>
           ) : (
             <p className="text-xs text-ink-muted leading-relaxed">
-              可直接勾选左侧复选框、点击「发布」或打开右侧 ··· 菜单切换草稿 / 发布 / 归档状态，实时观察操作列按钮变化。
+              点击行内任意空白、封面或标题即可编辑场次；勾选左侧圆形选择框、点击虚线快捷补全槽或使用右侧发布按钮与 ··· 菜单不会误触整行编辑。
             </p>
           )}
         </div>
@@ -1226,6 +1327,32 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
               点击第 1 条录播右侧「调落点」可真实编辑两部关联作品的 L1–L4 定位；点击第 2 条录播右上角 ··· 菜单可将已失效划线态恢复为可用。
             </p>
           )}
+        </div>
+      </ShowcaseItemBlock>
+      <ShowcaseItemBlock
+        id="inbox-clip-row"
+        title="InboxClipRow · 场次编辑切片行"
+        note="与录播源统一的后台媒体行：可切换归属作品，并展示可用与失效状态。"
+      >
+        <div className="space-y-3 min-w-0">
+          <div className={cn(
+            "rounded-card border border-line bg-surface divide-y divide-line min-w-0",
+            isCompact ? "px-3.5 py-2.5" : "px-4 py-3",
+          )}>
+            {inboxClips.map((clip) => (
+              <InboxClipRow
+                key={clip.id}
+                clip={clip}
+                linkedWorks={DEMO_LINKED_WORKS}
+                onUpdateWork={handleClipUpdateWork}
+                onToggleAvailability={handleClipToggleAvailability}
+                onRequestDelete={(target) =>
+                  setClipFeedback(`已触发删除切片 ${target.bvid} 的确认入口（示例保留该条目）。`)
+                }
+              />
+            ))}
+          </div>
+          {clipFeedback ? <p role="status" className="text-xs text-ink-muted">{clipFeedback}</p> : null}
         </div>
       </ShowcaseItemBlock>
     </section>

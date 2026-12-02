@@ -77,6 +77,7 @@ const DIALOG_SIZE_CLASSES = {
   lg: "max-w-xl",
   "2xl": "max-w-2xl",
   "3xl": "max-w-4xl",
+  "4xl": "max-w-6xl",
 } as const;
 
 export type DialogSize = keyof typeof DIALOG_SIZE_CLASSES;

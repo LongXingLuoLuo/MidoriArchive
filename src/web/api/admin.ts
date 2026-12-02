@@ -1,4 +1,5 @@
 import type {
+  AdminStreamStatusCounts,
   AdminUser,
   BilibiliVideoLookupResult,
   BlocklistEntryDto,
@@ -564,6 +565,33 @@ export async function listStreamsWithDetail(
     { method: "GET", signal },
   );
   return data.items;
+}
+
+export async function listStreamsWithDetailAndCounts(
+  params?: {
+    status?: StreamStatus | "";
+    q?: string;
+    quickTag?: string;
+  },
+  signal?: AbortSignal,
+): Promise<{ items: StreamDetailDto[]; statusCounts: AdminStreamStatusCounts }> {
+  const query = buildQuery({
+    status: params?.status,
+    q: params?.q,
+    quickTag: params?.quickTag,
+    includeDetail: "1",
+  });
+  const data = await requestJson<{ ok: true; items: StreamDetailDto[]; statusCounts?: AdminStreamStatusCounts }>(
+    `/api/admin/streams${query}`,
+    { method: "GET", signal },
+  );
+  const statusCounts = data.statusCounts ?? { draft: 0, published: 0, archived: 0 };
+  if (!data.statusCounts) {
+    for (const item of data.items) {
+      if (item.status === "draft" || item.status === "published" || item.status === "archived") statusCounts[item.status]++;
+    }
+  }
+  return { items: data.items, statusCounts };
 }
 
 export async function batchUpdateStreamStatus(

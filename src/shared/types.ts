@@ -22,6 +22,7 @@ export function isWorkStatusAllowed(categoryOrDomain: WorkCategory | WorkDomain,
   return (getAllowedWorkStatuses(categoryOrDomain) as readonly string[]).includes(status);
 }
 export type StreamStatus = "draft" | "published" | "archived";
+export type AdminStreamStatusCounts = Record<StreamStatus, number>;
 export type VideoAvailability = "active" | "broken";
 export type TrackedUpRole = "archiver" | "clipper";
 export type BlocklistTargetType = "uid" | "bvid";

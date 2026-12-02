@@ -12,6 +12,7 @@ import { AdminStateView } from "../src/web/components/admin/AdminStateView";
 import { AdminConfirmDialog } from "../src/web/components/admin/AdminConfirmDialog";
 import { AdminWorkCard } from "../src/web/components/admin/AdminWorkCard";
 import { InboxStreamRow } from "../src/web/components/admin/InboxStreamRow";
+import { InboxClipRow } from "../src/web/components/admin/InboxClipRow";
 import { InboxVideoRow } from "../src/web/components/admin/InboxVideoRow";
 import { StateView } from "../src/web/components/domain/StateView";
 import { StreamRowSkeleton, WatchlistRowSkeleton } from "../src/web/components/domain/Skeletons";
@@ -1195,6 +1196,46 @@ describe("extracted state and admin display components", () => {
     for (const n of [4, 5]) expect(markup).not.toContain(`录播员${n}`);
     expect(markup).toContain("+2 条录播");
     expect(markup).toMatch(/<button[^>]*>.*?发布<\/button>/);
+  });
+
+  it("renders an empty draft as a calendar plaque with completion actions", () => {
+    const stream: StreamDetailDto = {
+      id: "empty", streamDate: "2026-11-20", startTime: null, durationSec: null,
+      title: "空草稿", quickTags: [], externalLiveId: null, status: "draft",
+      createdAt: "", updatedAt: "", aiDraftJson: null, clips: [], works: [], videos: [],
+    };
+    const markup = render(createElement(InboxStreamRow, { stream }));
+    expect(markup).toContain("11/20");
+    expect(markup).toContain("关联作品");
+    expect(markup).toContain("贴录播 BV");
+    expect(markup).toContain('aria-label="编辑场次：空草稿"');
+    expect(markup).not.toMatch(/<button[^>]*>.*?(补全|编辑|发布)<\/button>/);
+    expect(markup).not.toContain("<img");
+  });
+
+  it("renders a broken inbox clip with secure links and work control", () => {
+    const linkedWorks = [{
+      streamId: "stream-1", workId: adminWork.id, episodeEnd: null,
+      progressNote: null, sortOrder: 0, createdAt: "", updatedAt: "", work: adminWork,
+    }];
+    const markup = render(createElement(InboxClipRow, {
+      clip: { ...workDetail.clips[0], availability: "broken" },
+      linkedWorks,
+      onUpdateWork: () => {},
+    }));
+    expect(markup).toContain(clip.title);
+    expect(markup).toContain(clip.uploaderName);
+    const links = markup.match(/<a [^>]*>/g) ?? [];
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener noreferrer"');
+      expect(link).toContain("line-through");
+    }
+    expect(markup).toContain('aria-label="已失效"');
+    expect(markup).toMatch(/<button[^>]*>.*?测试作品.*?<\/button>/);
+    expect(markup.match(/>01:05<\/span>/g)).toHaveLength(1);
   });
 
   it("renders active video uploader, page count and secure BV links", () => {

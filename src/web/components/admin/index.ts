@@ -21,6 +21,7 @@ export {
 export {
   INBOX_STREAM_GRID_COLS,
   InboxStreamRow,
+  type InboxStreamQuickAction,
   type InboxStreamRowProps,
 } from "./InboxStreamRow";
 
@@ -28,3 +29,8 @@ export {
   InboxVideoRow,
   type InboxVideoRowProps,
 } from "./InboxVideoRow";
+
+export {
+  InboxClipRow,
+  type InboxClipRowProps,
+} from "./InboxClipRow";

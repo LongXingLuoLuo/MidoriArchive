@@ -93,10 +93,17 @@ it("creates draft inbox details, links progress, edits four anchor levels and pu
     expect(video).toMatchObject({ workAnchors: anchors, chapterNotes });
     expect((await req("PATCH", `/streams/${s.id}/videos/${video.id}`, { chapterNotes: null })).item.chapterNotes).toBeNull();
     db.sqlite.exec(`INSERT INTO clips(id,bvid,stream_id,title,uploader_name,created_at,updated_at) VALUES ('c','BV1234567892','${s.id}','C','U','t','t')`);
-    expect((await req("GET", "/streams?status=draft&includeDetail=1")).items[0]).toMatchObject({ works: [{ workId: w.id }], videos: expect.any(Array), clips: [{ id: "c" }] });
+    const draftList = await req("GET", "/streams?status=draft&includeDetail=1");
+    expect(draftList.items[0]).toMatchObject({ works: [{ workId: w.id }], videos: expect.any(Array), clips: [{ id: "c" }] });
+    expect(draftList.statusCounts).toEqual({ draft: 1, published: 0, archived: 0 });
     await req("PATCH", `/streams/${s.id}/status`, { status: "published" });
     const s2 = (await req("POST", "/streams", { title: "S2", streamDate: "2026-01-01" }, 201)).item;
     await req("POST", "/streams/batch-status", { ids: [s2.id], status: "published" });
+    await req("POST", "/streams", { title: "Archived", streamDate: "2026-01-02", status: "archived" }, 201);
+    await req("POST", "/streams", { title: "Draft", streamDate: "2026-01-03" }, 201);
+    const publishedList = await req("GET", "/streams?status=published&q=S2&quickTag=missing");
+    expect(publishedList.items).toHaveLength(0);
+    expect(publishedList.statusCounts).toEqual({ draft: 1, published: 2, archived: 1 });
     expect((await req("GET", "/streams?status=published")).items).toHaveLength(2);
   } finally { db.sqlite.close(); }
 });

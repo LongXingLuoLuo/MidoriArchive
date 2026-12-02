@@ -235,9 +235,11 @@ adminRoutes.post("/live-sessions/import", async c => {
 });
 adminRoutes.get("/streams", async c => {
   const database = db(c); const { status, q, quickTag, includeDetail } = c.req.query();
-  const rows = (await database.select().from(streams).orderBy(desc(streams.streamDate), desc(streams.startTime), desc(streams.createdAt)))
-    .filter(row => (!status || row.status === status) && (!q || row.searchText.includes(normalizeSearchText([q]))) && (!quickTag || toStreamSummaryDto(row).quickTags.includes(quickTag)));
-  return c.json({ ok: true, items: includeDetail === "1" ? await listStreamDetails(database, rows) : rows.map(toStreamSummaryDto) });
+  const allRows = await database.select().from(streams).orderBy(desc(streams.streamDate), desc(streams.startTime), desc(streams.createdAt));
+  const statusCounts = { draft: 0, published: 0, archived: 0 };
+  for (const row of allRows) if (row.status === "draft" || row.status === "published" || row.status === "archived") statusCounts[row.status]++;
+  const rows = allRows.filter(row => (!status || row.status === status) && (!q || row.searchText.includes(normalizeSearchText([q]))) && (!quickTag || toStreamSummaryDto(row).quickTags.includes(quickTag)));
+  return c.json({ ok: true, items: includeDetail === "1" ? await listStreamDetails(database, rows) : rows.map(toStreamSummaryDto), statusCounts });
 });
 adminRoutes.post("/streams/batch-status", async c => {
   const data = await body(c, z.object({ ids: z.array(nonempty).min(1), status: streamStatus }).strict()); const database = db(c);

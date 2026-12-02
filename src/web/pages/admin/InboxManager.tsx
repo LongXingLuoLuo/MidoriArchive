@@ -13,12 +13,11 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  EyeOff,
   Layers,
   ListOrdered,
   Loader2,
-  MoreHorizontal,
   Pencil,
   Plus,
   Radio,
@@ -31,6 +30,7 @@ import {
 import { siteConfig } from "@/config/site.config";
 import {
   isGameCategory,
+  type AdminStreamStatusCounts,
   type ClipDto,
   type DanmakusLiveDto,
   type StreamDetailDto,
@@ -61,9 +61,10 @@ import {
   getStream,
   getStreamQuickTags,
   listDanmakusLives,
-  listStreamsWithDetail,
+  listStreamsWithDetailAndCounts,
   listWorks,
   removeStreamWork,
+  saveStreamQuickTags,
   syncStreamVideo,
   updateAdminClip,
   updateStream,
@@ -74,15 +75,12 @@ import {
 } from "@/web/api/admin";
 import {
   AdminConfirmDialog,
-  AdminPageHeader,
   AdminStateView,
-} from "@/web/components/admin";
-import {
-  INBOX_STREAM_GRID_COLS,
+  InboxClipRow,
   InboxStreamRow,
-} from "@/web/components/admin/InboxStreamRow";
-import { InboxVideoRow } from "@/web/components/admin/InboxVideoRow";
-import { ClipRow } from "@/web/components/domain";
+  InboxVideoRow,
+  type InboxStreamQuickAction,
+} from "@/web/components/admin";
 import {
   Badge,
   Button,
@@ -99,8 +97,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
   Popover,
@@ -1009,13 +1005,23 @@ const CLIP_WORK_NONE = "__none__";
 
 interface EditStreamDialogProps {
   stream: StreamDetailDto | null;
+  initialFocus?: InboxStreamQuickAction | null;
   quickTagOptions: string[];
   allWorks: WorkDto[];
+  currentIndex: number;
+  totalCount: number;
+  onNavigate: (delta: -1 | 1) => void;
+  onQuickTagOptionsChange: (nextOptions: string[]) => void;
   onClose: () => void;
   onStreamReplaced: (updated: StreamDetailDto) => void;
   onStreamStatusChanged: (
     updated: StreamDetailDto,
+    prevStatus: StreamStatus,
     closeAfter: boolean,
+  ) => void;
+  onPublishAndAdvance: (
+    updated: StreamDetailDto,
+    prevStatus: StreamStatus,
   ) => void;
   onRequestDeleteStream: (stream: StreamDetailDto) => void;
   onRequestDeleteVideo: (streamId: string, video: StreamVideoDto) => void;
@@ -1028,11 +1034,17 @@ interface EditStreamDialogProps {
 
 function EditStreamDialog({
   stream,
+  initialFocus = null,
   quickTagOptions,
   allWorks,
+  currentIndex,
+  totalCount,
+  onNavigate,
+  onQuickTagOptionsChange,
   onClose,
   onStreamReplaced,
   onStreamStatusChanged,
+  onPublishAndAdvance,
   onRequestDeleteStream,
   onRequestDeleteVideo,
   onRequestDeleteClip,
@@ -1055,8 +1067,10 @@ function EditStreamDialog({
   }>({});
   const [savingTime, setSavingTime] = useState(false);
 
-  // 快捷标签
+  // 快捷标签（含行内新增）
   const [togglingTag, setTogglingTag] = useState<string | null>(null);
+  const [newTagInput, setNewTagInput] = useState("");
+  const [addingTag, setAddingTag] = useState(false);
 
   // 左栏 · 关联作品静默编辑 & 统一搜索栏
   const [workDrafts, setWorkDrafts] = useState<
@@ -1091,6 +1105,7 @@ function EditStreamDialog({
 
   // 右栏 · 相关切片添加与管理
   const [clipBvidInput, setClipBvidInput] = useState("");
+  const [clipBvidError, setClipBvidError] = useState<string | null>(null);
   const [clipWorkId, setClipWorkId] = useState<string>(CLIP_WORK_NONE);
   const [addingClip, setAddingClip] = useState(false);
   const [busyClipIds, setBusyClipIds] = useState<Record<string, boolean>>({});
@@ -1101,7 +1116,21 @@ function EditStreamDialog({
   const prevStreamIdRef = useRef<string | null>(null);
   const prevWorkCountRef = useRef<number>(0);
   const savingWorkIdsRef = useRef<Set<string>>(new Set());
+  const workSearchInputRef = useRef<HTMLInputElement | null>(null);
   const bvidTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const clipTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const focusQuickTarget = useCallback((target: InboxStreamQuickAction) => {
+    window.requestAnimationFrame(() => {
+      if (target === "works") {
+        workSearchInputRef.current?.focus();
+      } else if (target === "videos") {
+        bvidTextareaRef.current?.focus();
+      } else if (target === "clips") {
+        clipTextareaRef.current?.focus();
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (!stream) {
@@ -1123,9 +1152,10 @@ function EditStreamDialog({
 
     if (isSwitchedStream) {
       setTimePopoverOpen(false);
+      setNewTagInput("");
       setWorkSearchInput("");
       setWorkSearchFocused(false);
-      setRightTab("videos");
+      setRightTab(initialFocus === "clips" ? "clips" : "videos");
       setBvidInput("");
       setPartIndexInput("");
       setBvidError(null);
@@ -1135,10 +1165,14 @@ function EditStreamDialog({
       setSavingAnchorByVideo({});
       setAutoAssigningUploaderKey(null);
       setClipBvidInput("");
+      setClipBvidError(null);
       setBusyClipIds({});
       setClipWorkId(
         stream.works.length === 1 ? stream.works[0].workId : CLIP_WORK_NONE,
       );
+      if (initialFocus) {
+        focusQuickTarget(initialFocus);
+      }
     } else {
       const prevCount = prevWorkCountRef.current;
       setClipWorkId((current) => {
@@ -1157,7 +1191,7 @@ function EditStreamDialog({
       });
     }
     prevWorkCountRef.current = stream.works.length;
-  }, [stream]);
+  }, [stream, initialFocus, focusQuickTarget]);
 
   useEffect(() => {
     if (!stream) return;
@@ -1293,6 +1327,51 @@ function EditStreamDialog({
       toast.error(extractErrorMessage(err));
     } finally {
       setTogglingTag(null);
+    }
+  };
+
+  const handleAddCustomTag = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!stream || addingTag) return;
+
+    const trimmed = newTagInput.trim();
+    if (!trimmed) return;
+    if (trimmed.length > 100) {
+      toast.error("标签长度不能超过 100 字");
+      return;
+    }
+
+    const needsStreamUpdate = !stream.quickTags.includes(trimmed);
+    const needsLibraryUpdate = !quickTagOptions.includes(trimmed);
+
+    if (!needsStreamUpdate && !needsLibraryUpdate) {
+      setNewTagInput("");
+      toast.success(`标签「${trimmed}」已在本场中`);
+      return;
+    }
+
+    setAddingTag(true);
+    try {
+      if (needsStreamUpdate) {
+        const updated = await updateStream(stream.id, {
+          quickTags: [...stream.quickTags, trimmed],
+        });
+        onStreamReplaced(updated);
+      }
+      if (needsLibraryUpdate) {
+        const saved = await saveStreamQuickTags([...quickTagOptions, trimmed]);
+        onQuickTagOptionsChange(saved.config);
+      }
+      setNewTagInput("");
+      if (needsLibraryUpdate) {
+        toast.success(`已添加标签「${trimmed}」并加入常用库`);
+      } else {
+        toast.success(`已添加标签「${trimmed}」`);
+      }
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setAddingTag(false);
     }
   };
 
@@ -1749,33 +1828,82 @@ function EditStreamDialog({
     }
   };
 
-  const handleAddClip = async (e: FormEvent) => {
-    e.preventDefault();
+  const parsedClipBvids = useMemo(
+    () => extractBvidsFromText(clipBvidInput),
+    [clipBvidInput],
+  );
+
+  const handleAddClip = async (e?: FormEvent) => {
+    e?.preventDefault();
     if (!stream || addingClip) return;
-    const trimmed = clipBvidInput.trim();
-    if (!trimmed) return;
+
+    const bvids = extractBvidsFromText(clipBvidInput);
+    if (bvids.length === 0) {
+      setClipBvidError("请输入有效的 BV 号（如 BV1xx411c7mD）或 B 站视频链接");
+      return;
+    }
 
     const selectedWorkId =
       effectiveClipWorkId !== CLIP_WORK_NONE ? effectiveClipWorkId : null;
 
+    setClipBvidError(null);
     setAddingClip(true);
     try {
-      const { item, merged } = await createAdminClip({
-        bvid: trimmed,
-        streamId: stream.id,
-        workId: selectedWorkId,
-      });
-      setClipBvidInput("");
-      const fallbackClips = stream.clips.some((c) => c.id === item.id)
-        ? stream.clips.map((c) => (c.id === item.id ? item : c))
-        : [item, ...stream.clips];
-      await refreshStreamDetail(stream.id, {
-        ...stream,
-        clips: fallbackClips,
-      });
-      toast.success(merged ? "已合并关联该切片" : "已添加切片");
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
+      let currentClips = [...stream.clips];
+      let createdCount = 0;
+      let mergedCount = 0;
+      const failed: Array<{ bvid: string; error: string }> = [];
+
+      for (const bvid of bvids) {
+        try {
+          const { item, merged } = await createAdminClip({
+            bvid,
+            streamId: stream.id,
+            workId: selectedWorkId,
+          });
+          if (merged) mergedCount += 1;
+          else createdCount += 1;
+          currentClips = currentClips.some((c) => c.id === item.id)
+            ? currentClips.map((c) => (c.id === item.id ? item : c))
+            : [item, ...currentClips];
+        } catch (err) {
+          failed.push({ bvid, error: extractErrorMessage(err) });
+        }
+      }
+
+      const succeededCount = createdCount + mergedCount;
+      if (succeededCount > 0) {
+        await refreshStreamDetail(stream.id, {
+          ...stream,
+          clips: currentClips,
+        });
+      }
+
+      if (failed.length === 0) {
+        setClipBvidInput("");
+        if (bvids.length === 1) {
+          toast.success(mergedCount > 0 ? "已合并关联该切片" : "已添加切片");
+        } else if (mergedCount > 0 && createdCount > 0) {
+          toast.success(
+            `已批量处理 ${succeededCount} 条切片（新增 ${createdCount}，合并 ${mergedCount}）`,
+          );
+        } else if (mergedCount > 0) {
+          toast.success(`已批量合并关联 ${mergedCount} 条切片`);
+        } else {
+          toast.success(`已批量添加 ${createdCount} 条切片`);
+        }
+      } else if (succeededCount > 0) {
+        setClipBvidInput(failed.map((item) => item.bvid).join("\n"));
+        toast.error(
+          `成功 ${succeededCount} 条，失败 ${failed.length} 条（${failed[0].bvid}：${failed[0].error}），失败 BV 已保留在输入框`,
+        );
+      } else {
+        toast.error(
+          bvids.length === 1
+            ? failed[0].error
+            : `批量添加失败（${failed.length} 条）：${failed[0].error}`,
+        );
+      }
     } finally {
       setAddingClip(false);
     }
@@ -1849,10 +1977,11 @@ function EditStreamDialog({
     closeAfter = false,
   ) => {
     if (!stream || stream.status === nextStatus) return;
+    const prevStatus = stream.status;
     setStatusBusy(nextStatus);
     try {
       const updated = await updateStreamStatus(stream.id, nextStatus);
-      onStreamStatusChanged(updated, closeAfter);
+      onStreamStatusChanged(updated, prevStatus, closeAfter);
       toast.success(
         `已将「${updated.title}」切换为「${STREAM_STATUS_META[nextStatus].label}」`,
       );
@@ -1865,6 +1994,53 @@ function EditStreamDialog({
       setStatusBusy(null);
     }
   };
+
+  const handlePublishDraftInQueue = async () => {
+    if (!stream || stream.status !== "draft") return;
+    const prevStatus = stream.status;
+    setStatusBusy("published");
+    try {
+      const updated = await updateStreamStatus(stream.id, "published");
+      onPublishAndAdvance(updated, prevStatus);
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setStatusBusy(null);
+    }
+  };
+
+  const dialogBusy = Boolean(
+    savingTitle ||
+      savingTime ||
+      addingVideo ||
+      autoAssigningUploaderKey ||
+      addingClip ||
+      addingTag ||
+      statusBusy,
+  );
+  const canNavigate = currentIndex >= 0 && totalCount > 1;
+  const hasPrev = currentIndex > 0;
+  const hasNext = currentIndex >= 0 && currentIndex < totalCount - 1;
+  const isDraftQueueMode =
+    Boolean(stream) && stream?.status === "draft" && currentIndex >= 0;
+  const hasOtherDraftsInQueue = isDraftQueueMode && totalCount > 1;
+
+  useEffect(() => {
+    if (!stream || !canNavigate) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (dialogBusy) return;
+      if (e.key === "ArrowLeft" && hasPrev) {
+        e.preventDefault();
+        onNavigate(-1);
+      } else if (e.key === "ArrowRight" && hasNext) {
+        e.preventDefault();
+        onNavigate(1);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [stream, canNavigate, dialogBusy, hasPrev, hasNext, onNavigate]);
 
   const statusMeta = stream ? STREAM_STATUS_META[stream.status] : null;
   const compactDuration = stream
@@ -1885,25 +2061,28 @@ function EditStreamDialog({
     Boolean(stream && stream.videos.length > 0) ||
     parsedBvids.length >= 2 ||
     Boolean(partIndexInput);
+  const isMultilineClipInput =
+    clipBvidInput.includes("\n") || parsedClipBvids.length >= 2;
 
   return (
     <Dialog
       open={Boolean(stream)}
       onOpenChange={(nextOpen) => {
-        if (
-          !nextOpen &&
-          !savingTitle &&
-          !savingTime &&
-          !addingVideo &&
-          !autoAssigningUploaderKey &&
-          !addingClip &&
-          !statusBusy
-        ) {
+        if (!nextOpen && !dialogBusy) {
           onClose();
         }
       }}
     >
-      <DialogContent size="3xl" closeLabel="关闭编辑场次弹窗">
+      <DialogContent
+        size="4xl"
+        closeLabel="关闭编辑场次弹窗"
+        className="lg:h-[min(88vh,780px)]"
+        onOpenAutoFocus={(event) => {
+          if (!initialFocus) return;
+          event.preventDefault();
+          focusQuickTarget(initialFocus);
+        }}
+      >
         {stream && statusMeta ? (
           <>
             <DialogTitle className="sr-only">
@@ -2240,7 +2419,7 @@ function EditStreamDialog({
             </div>
 
             {/* 主体左右双栏（1px 细竖线分割，各自独立滚动） */}
-            <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:min-h-[360px]">
+            <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:min-h-[360px]">
               {/* 左栏 · 关联作品与快捷标签 */}
               <div className="min-w-0 p-5 sm:p-6 space-y-5 lg:overflow-y-auto">
                 <section className="space-y-3">
@@ -2262,6 +2441,7 @@ function EditStreamDialog({
                         aria-hidden="true"
                       />
                       <input
+                        ref={workSearchInputRef}
                         type="search"
                         aria-label="搜索库内或外部作品"
                         value={workSearchInput}
@@ -2490,8 +2670,8 @@ function EditStreamDialog({
                   )}
                 </section>
 
-                {/* 快捷标签行 */}
-                <section className="border-t border-line pt-4 space-y-2">
+                {/* 快捷标签行（支持随时行内创建并自动加入常用快捷标签库） */}
+                <section className="border-t border-line pt-4 space-y-2.5">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     快捷标签
                   </h3>
@@ -2503,7 +2683,7 @@ function EditStreamDialog({
                         <button
                           key={tag}
                           type="button"
-                          disabled={busy}
+                          disabled={busy || addingTag}
                           onClick={() => void handleToggleQuickTag(tag)}
                           className={cn(
                             "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors duration-150",
@@ -2525,6 +2705,51 @@ function EditStreamDialog({
                       );
                     })}
                   </div>
+
+                  <form
+                    onSubmit={(e) => void handleAddCustomTag(e)}
+                    className="flex items-center gap-1.5 max-w-xs"
+                  >
+                    <input
+                      type="text"
+                      maxLength={100}
+                      aria-label="输入新快捷标签"
+                      value={newTagInput}
+                      disabled={addingTag}
+                      onChange={(e) => setNewTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddCustomTag();
+                        }
+                      }}
+                      placeholder="+ 输入新标签，回车添加"
+                      className="flex h-7 min-w-0 flex-1 rounded-md border border-dashed border-line-strong/80 bg-transparent px-2 text-base sm:text-xs text-ink placeholder:text-ink-muted transition-colors duration-150 hover:border-line-strong hover:bg-surface-muted/40 focus:border-solid focus:border-line-strong focus:bg-surface focus:outline-none disabled:opacity-55"
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      disabled={addingTag || !newTagInput.trim()}
+                      className="h-7 px-2 text-xs shrink-0"
+                    >
+                      {addingTag ? (
+                        <Loader2
+                          className="size-3 animate-spin"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Plus
+                          className="size-3"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                      )}
+                      添加
+                    </Button>
+                  </form>
                 </section>
               </div>
 
@@ -2606,12 +2831,7 @@ function EditStreamDialog({
                       noValidate
                       className="shrink-0 space-y-1.5 border-b border-line px-5 py-3.5 sm:px-6"
                     >
-                      <div
-                        className={cn(
-                          "flex gap-1.5 min-w-0",
-                          showPartControlBar ? "flex-col" : "items-center",
-                        )}
-                      >
+                      <div className="flex items-start gap-1.5 min-w-0">
                         <Textarea
                           ref={bvidTextareaRef}
                           rows={isMultilineBvidInput ? 2 : 1}
@@ -2651,95 +2871,77 @@ function EditStreamDialog({
                           )}
                         />
 
-                        {showPartControlBar ? (
-                          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              <label
-                                htmlFor="edit-stream-part-index"
-                                className="shrink-0 text-[11px] text-ink-muted select-none"
-                              >
-                                {parsedBvids.length >= 2 ? "起始段号" : "段号"}
-                              </label>
-                              <div className="relative inline-flex items-center shrink-0">
-                                <Input
-                                  id="edit-stream-part-index"
-                                  type="number"
-                                  min={1}
-                                  max={99}
-                                  step={1}
-                                  inputMode="numeric"
-                                  value={partIndexInput}
-                                  disabled={addingVideo}
-                                  onChange={(e) => {
-                                    setPartIndexInput(e.target.value);
-                                    if (bvidError) setBvidError(null);
-                                  }}
-                                  placeholder={
-                                    parsedBvids.length >= 2 ? "1" : "选填"
-                                  }
-                                  className="h-7 w-14 px-1.5 text-center font-mono tabular-nums text-xs placeholder:font-sans"
-                                />
-                                {partIndexInput ? (
-                                  <button
-                                    type="button"
-                                    aria-label="清除段号"
-                                    disabled={addingVideo}
-                                    onClick={() => setPartIndexInput("")}
-                                    className="ml-0.5 inline-flex size-5 items-center justify-center rounded text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
-                                  >
-                                    <X
-                                      className="size-3"
-                                      strokeWidth={1.75}
-                                      aria-hidden="true"
-                                    />
-                                  </button>
-                                ) : null}
-                              </div>
-                              <span className="text-[11px] text-ink-muted truncate tabular-nums">
-                                {parsedBvids.length >= 2
-                                  ? `识别 ${parsedBvids.length} 个 BV · 第 ${batchStartPart}–${batchStartPart + parsedBvids.length - 1} 段`
-                                  : validStartPart !== null
-                                    ? `按第 ${validStartPart} 段添加`
-                                    : "留空=完整版"}
-                              </span>
-                            </div>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={addingVideo || !bvidInput.trim()}
+                          className="shrink-0 h-8 px-3"
+                        >
+                          {addingVideo ? (
+                            <Loader2
+                              className="size-3.5 animate-spin"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          {parsedBvids.length >= 2
+                            ? `批量添加（${parsedBvids.length}）`
+                            : "添加"}
+                        </Button>
+                      </div>
 
-                            <Button
-                              type="submit"
-                              size="sm"
-                              disabled={addingVideo || !bvidInput.trim()}
-                              className="shrink-0 h-7 px-2.5 text-xs"
-                            >
-                              {addingVideo ? (
-                                <Loader2
-                                  className="size-3 animate-spin"
+                      {showPartControlBar ? (
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <label
+                            htmlFor="edit-stream-part-index"
+                            className="shrink-0 text-[11px] text-ink-muted select-none"
+                          >
+                            {parsedBvids.length >= 2 ? "起始段号" : "段号"}
+                          </label>
+                          <div className="relative inline-flex items-center shrink-0">
+                            <Input
+                              id="edit-stream-part-index"
+                              type="number"
+                              min={1}
+                              max={99}
+                              step={1}
+                              inputMode="numeric"
+                              value={partIndexInput}
+                              disabled={addingVideo}
+                              onChange={(e) => {
+                                setPartIndexInput(e.target.value);
+                                if (bvidError) setBvidError(null);
+                              }}
+                              placeholder={
+                                parsedBvids.length >= 2 ? "1" : "选填"
+                              }
+                              className="h-7 w-14 px-1.5 text-center font-mono tabular-nums text-xs placeholder:font-sans"
+                            />
+                            {partIndexInput ? (
+                              <button
+                                type="button"
+                                aria-label="清除段号"
+                                disabled={addingVideo}
+                                onClick={() => setPartIndexInput("")}
+                                className="ml-0.5 inline-flex size-5 items-center justify-center rounded text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
+                              >
+                                <X
+                                  className="size-3"
                                   strokeWidth={1.75}
                                   aria-hidden="true"
                                 />
-                              ) : null}
-                              {parsedBvids.length >= 2
-                                ? `批量添加（${parsedBvids.length}）`
-                                : "添加"}
-                            </Button>
-                          </div>
-                        ) : (
-                          <Button
-                            type="submit"
-                            size="sm"
-                            disabled={addingVideo || !bvidInput.trim()}
-                            className="shrink-0"
-                          >
-                            {addingVideo ? (
-                              <Loader2
-                                className="size-3.5 animate-spin"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
+                              </button>
                             ) : null}
-                            添加
-                          </Button>
-                        )}
-                      </div>
+                          </div>
+                          <span className="text-[11px] text-ink-muted truncate tabular-nums">
+                            {parsedBvids.length >= 2
+                              ? `识别 ${parsedBvids.length} 个 BV · 第 ${batchStartPart}–${batchStartPart + parsedBvids.length - 1} 段`
+                              : validStartPart !== null
+                                ? `按第 ${validStartPart} 段添加`
+                                : "留空=完整版"}
+                          </span>
+                        </div>
+                      ) : null}
 
                       {bvidError ? (
                         <p className="text-[11px] text-status-danger">
@@ -3041,7 +3243,7 @@ function EditStreamDialog({
                     </div>
                   </div>
                 ) : (
-                  /* 面板 ②：相关切片（顶部表单固定 + 下方列表独立滚动） */
+                  /* 面板 ②：相关切片（顶部批量输入表单与录播源拉齐 + 下方 InboxClipRow 列表独立滚动） */
                   <div
                     id="edit-stream-panel-clips"
                     role="tabpanel"
@@ -3049,24 +3251,55 @@ function EditStreamDialog({
                     className="min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden"
                   >
                     <form
-                      onSubmit={handleAddClip}
+                      onSubmit={(e) => void handleAddClip(e)}
                       noValidate
-                      className="shrink-0 space-y-2 border-b border-line px-5 py-3.5 sm:px-6"
+                      className="shrink-0 space-y-1.5 border-b border-line px-5 py-3.5 sm:px-6"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Input
-                          aria-label="贴 B 站切片链接或 BV 号"
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <Textarea
+                          ref={clipTextareaRef}
+                          rows={isMultilineClipInput ? 2 : 1}
+                          aria-label="粘贴 1 个或多个切片 BV 号或 B 站链接"
+                          aria-invalid={Boolean(clipBvidError)}
                           value={clipBvidInput}
                           disabled={addingClip}
-                          onChange={(e) => setClipBvidInput(e.target.value)}
-                          placeholder="贴 B 站切片链接或 BV 号..."
-                          className="flex-1 min-w-0 font-mono placeholder:font-sans"
+                          onChange={(e) => {
+                            setClipBvidInput(e.target.value);
+                            if (clipBvidError) setClipBvidError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
+                            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                              e.preventDefault();
+                              void handleAddClip();
+                              return;
+                            }
+                            if (
+                              !e.shiftKey &&
+                              !e.metaKey &&
+                              !e.ctrlKey &&
+                              e.key === "Enter" &&
+                              !clipBvidInput.includes("\n") &&
+                              parsedClipBvids.length <= 1
+                            ) {
+                              e.preventDefault();
+                              void handleAddClip();
+                            }
+                          }}
+                          placeholder="贴 B 站切片链接或 BV 号（支持粘贴多个）"
+                          className={cn(
+                            "flex-1 min-w-0 font-mono placeholder:font-sans resize-none",
+                            isMultilineClipInput
+                              ? "min-h-[54px] max-h-28 px-2.5 py-1.5 text-xs leading-relaxed overflow-y-auto"
+                              : "h-8 min-h-8 px-2.5 py-1.5 text-base sm:text-[13px] leading-[18px] overflow-hidden",
+                          )}
                         />
+
                         <Button
                           type="submit"
                           size="sm"
                           disabled={addingClip || !clipBvidInput.trim()}
-                          className="shrink-0"
+                          className="shrink-0 h-8 px-3"
                         >
                           {addingClip ? (
                             <Loader2
@@ -3075,228 +3308,95 @@ function EditStreamDialog({
                               aria-hidden="true"
                             />
                           ) : null}
-                          添加
+                          {parsedClipBvids.length >= 2
+                            ? `批量添加（${parsedClipBvids.length}）`
+                            : "添加"}
                         </Button>
                       </div>
 
-                      {stream.works.length > 0 ? (
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[11px] text-ink-muted shrink-0">
-                            归属作品
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <Select
-                              value={effectiveClipWorkId}
-                              disabled={addingClip}
-                              onValueChange={setClipWorkId}
-                            >
-                              <SelectTrigger
-                                aria-label="选择切片归属作品"
-                                className="h-8 sm:h-7 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value={CLIP_WORK_NONE}>
-                                  仅关联本场（不绑作品）
-                                </SelectItem>
-                                {stream.works.map((link) => (
-                                  <SelectItem
-                                    key={link.workId}
-                                    value={link.workId}
+                      {stream.works.length > 0 || parsedClipBvids.length >= 2 ? (
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          {stream.works.length > 0 ? (
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1 max-w-[260px]">
+                              <span className="text-[11px] text-ink-muted shrink-0 select-none">
+                                归属作品
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <Select
+                                  value={effectiveClipWorkId}
+                                  disabled={addingClip}
+                                  onValueChange={setClipWorkId}
+                                >
+                                  <SelectTrigger
+                                    aria-label="选择切片归属作品"
+                                    className="h-7 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted text-xs"
                                   >
-                                    {link.work.title}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value={CLIP_WORK_NONE}>
+                                      仅关联本场（不绑作品）
+                                    </SelectItem>
+                                    {stream.works.map((link) => (
+                                      <SelectItem
+                                        key={link.workId}
+                                        value={link.workId}
+                                      >
+                                        {link.work.title}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {parsedClipBvids.length >= 2 ? (
+                            <span className="text-[11px] font-mono tabular-nums text-ink-muted truncate">
+                              识别 {parsedClipBvids.length} 个 BV
+                            </span>
+                          ) : null}
                         </div>
+                      ) : null}
+
+                      {clipBvidError ? (
+                        <p className="text-[11px] text-status-danger">
+                          {clipBvidError}
+                        </p>
                       ) : null}
                     </form>
 
                     <div className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
                       {stream.clips.length === 0 ? (
                         <p className="px-5 py-4 sm:px-6 text-xs text-ink-muted">
-                          暂无相关切片，可粘贴 B 站链接手动补充。
+                          暂无相关切片，可粘贴 1 个或多个 B 站链接 / BV 号添加。
                         </p>
                       ) : (
                         <div className="divide-y divide-line">
-                          {stream.clips.map((clip) => {
-                            const isBroken = clip.availability !== "active";
-                            const isClipBusy = Boolean(busyClipIds[clip.id]);
-                            const linkedWorkTitle = clip.workId
-                              ? (workTitleById.get(clip.workId) ?? null)
-                              : null;
-                            const hasBadges =
-                              isBroken || Boolean(linkedWorkTitle);
-
-                            return (
-                              <ClipRow
-                                key={clip.id}
-                                clip={clip}
-                                density="compact"
-                                showThumb={false}
-                                showPubDate={false}
-                                className="px-5 sm:px-6 py-2.5"
-                                trailing={
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    {hasBadges ? (
-                                      <div className="flex flex-col items-end gap-0.5 min-w-0">
-                                        {isBroken ? (
-                                          <Badge variant="default">已失效</Badge>
-                                        ) : null}
-                                        {linkedWorkTitle ? (
-                                          <Badge
-                                            variant="default"
-                                            title={linkedWorkTitle}
-                                            className="max-w-[104px]"
-                                          >
-                                            <span className="min-w-0 truncate">
-                                              {linkedWorkTitle}
-                                            </span>
-                                          </Badge>
-                                        ) : null}
-                                      </div>
-                                    ) : null}
-
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          disabled={isClipBusy}
-                                          aria-label="切片操作"
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="size-7 shrink-0 text-ink-muted hover:text-ink"
-                                        >
-                                          {isClipBusy ? (
-                                            <Loader2
-                                              className="size-3.5 animate-spin"
-                                              strokeWidth={1.75}
-                                              aria-hidden="true"
-                                            />
-                                          ) : (
-                                            <MoreHorizontal
-                                              className="size-3.5"
-                                              strokeWidth={1.75}
-                                              aria-hidden="true"
-                                            />
-                                          )}
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent
-                                        align="end"
-                                        className="w-48"
-                                      >
-                                        {stream.works.length > 0 ? (
-                                          <>
-                                            <DropdownMenuLabel className="text-[11px] py-1">
-                                              归属作品
-                                            </DropdownMenuLabel>
-                                            <DropdownMenuItem
-                                              disabled={isClipBusy}
-                                              onSelect={() =>
-                                                void handleUpdateClipWork(
-                                                  clip,
-                                                  null,
-                                                )
-                                              }
-                                            >
-                                              <span className="flex-1 truncate">
-                                                仅关联本场（不绑作品）
-                                              </span>
-                                              {clip.workId === null ? (
-                                                <Check
-                                                  className="size-3.5 shrink-0 text-ink"
-                                                  strokeWidth={1.75}
-                                                  aria-hidden="true"
-                                                />
-                                              ) : null}
-                                            </DropdownMenuItem>
-                                            {stream.works.map((link) => {
-                                              const selected =
-                                                clip.workId === link.workId;
-                                              return (
-                                                <DropdownMenuItem
-                                                  key={link.workId}
-                                                  disabled={isClipBusy}
-                                                  onSelect={() =>
-                                                    void handleUpdateClipWork(
-                                                      clip,
-                                                      link.workId,
-                                                    )
-                                                  }
-                                                >
-                                                  <span
-                                                    className="flex-1 truncate"
-                                                    title={link.work.title}
-                                                  >
-                                                    {link.work.title}
-                                                  </span>
-                                                  {selected ? (
-                                                    <Check
-                                                      className="size-3.5 shrink-0 text-ink"
-                                                      strokeWidth={1.75}
-                                                      aria-hidden="true"
-                                                    />
-                                                  ) : null}
-                                                </DropdownMenuItem>
-                                              );
-                                            })}
-                                            <DropdownMenuSeparator />
-                                          </>
-                                        ) : null}
-
-                                        <DropdownMenuItem
-                                          disabled={isClipBusy}
-                                          onSelect={() =>
-                                            void handleToggleClipAvailability(
-                                              clip,
-                                              isBroken ? "active" : "broken",
-                                            )
-                                          }
-                                        >
-                                          {isBroken ? (
-                                            <RotateCcw
-                                              className="size-3.5"
-                                              strokeWidth={1.75}
-                                              aria-hidden="true"
-                                            />
-                                          ) : (
-                                            <EyeOff
-                                              className="size-3.5"
-                                              strokeWidth={1.75}
-                                              aria-hidden="true"
-                                            />
-                                          )}
-                                          {isBroken
-                                            ? "恢复为可用"
-                                            : "标记为已失效"}
-                                        </DropdownMenuItem>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                          variant="destructive"
-                                          disabled={isClipBusy}
-                                          onSelect={() =>
-                                            onRequestDeleteClip(stream.id, clip)
-                                          }
-                                        >
-                                          <Trash2
-                                            className="size-3.5"
-                                            strokeWidth={1.75}
-                                            aria-hidden="true"
-                                          />
-                                          删除切片
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                }
-                              />
-                            );
-                          })}
+                          {stream.clips.map((clip) => (
+                            <InboxClipRow
+                              key={clip.id}
+                              clip={clip}
+                              linkedWorks={stream.works}
+                              busy={Boolean(busyClipIds[clip.id])}
+                              className="px-5 sm:px-6 py-2.5 first:pt-2.5 last:pb-2.5 transition-colors duration-150 hover:bg-surface-elevated/65"
+                              onUpdateWork={(target, nextWorkId) =>
+                                void handleUpdateClipWork(target, nextWorkId)
+                              }
+                              onToggleAvailability={(
+                                target,
+                                nextAvailability,
+                              ) =>
+                                void handleToggleClipAvailability(
+                                  target,
+                                  nextAvailability,
+                                )
+                              }
+                              onRequestDelete={(target) =>
+                                onRequestDeleteClip(stream.id, target)
+                              }
+                            />
+                          ))}
                         </div>
                       )}
                     </div>
@@ -3305,11 +3405,11 @@ function EditStreamDialog({
               </div>
             </div>
 
-            <DialogFooter className="justify-between">
+            <DialogFooter className="justify-between gap-2">
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={Boolean(statusBusy)}
+                disabled={dialogBusy}
                 onClick={() => onRequestDeleteStream(stream)}
                 className="text-status-danger hover:bg-status-danger-soft hover:text-status-danger"
               >
@@ -3321,11 +3421,51 @@ function EditStreamDialog({
                 删除场次
               </Button>
 
+              {canNavigate ? (
+                <div className="flex items-center gap-1 text-xs">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!hasPrev || dialogBusy}
+                    onClick={() => onNavigate(-1)}
+                    title="上一场（Alt + ←）"
+                    className="h-7 px-2 text-ink-secondary hover:text-ink"
+                  >
+                    <ChevronLeft
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    上一场
+                  </Button>
+                  <span className="px-1.5 font-mono tabular-nums text-ink-muted select-none">
+                    {currentIndex + 1} / {totalCount}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!hasNext || dialogBusy}
+                    onClick={() => onNavigate(1)}
+                    title="下一场（Alt + →）"
+                    className="h-7 px-2 text-ink-secondary hover:text-ink"
+                  >
+                    下一场
+                    <ChevronRight
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </div>
+              ) : null}
+
               <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={Boolean(statusBusy)}
+                  disabled={dialogBusy}
                   onClick={onClose}
                 >
                   关闭
@@ -3334,8 +3474,12 @@ function EditStreamDialog({
                 {stream.status === "draft" ? (
                   <Button
                     size="sm"
-                    disabled={Boolean(statusBusy)}
-                    onClick={() => void handleChangeStatus("published", true)}
+                    disabled={dialogBusy}
+                    onClick={() =>
+                      void (isDraftQueueMode
+                        ? handlePublishDraftInQueue()
+                        : handleChangeStatus("published", true))
+                    }
                   >
                     {statusBusy === "published" ? (
                       <Loader2
@@ -3349,7 +3493,7 @@ function EditStreamDialog({
                         aria-hidden="true"
                       />
                     )}
-                    确认发布
+                    {hasOtherDraftsInQueue ? "发布并下一场" : "确认发布"}
                   </Button>
                 ) : null}
 
@@ -3357,7 +3501,7 @@ function EditStreamDialog({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={Boolean(statusBusy)}
+                    disabled={dialogBusy}
                     onClick={() => void handleChangeStatus("draft", false)}
                   >
                     {statusBusy === "draft" ? (
@@ -3379,7 +3523,7 @@ function EditStreamDialog({
                 {stream.status === "archived" ? (
                   <Button
                     size="sm"
-                    disabled={Boolean(statusBusy)}
+                    disabled={dialogBusy}
                     onClick={() => void handleChangeStatus("published", true)}
                   >
                     {statusBusy === "published" ? (
@@ -3407,8 +3551,20 @@ function EditStreamDialog({
 }
 
 // ============================================================================
-// Main InboxManager (Frameless Notion Database)
+// Main InboxManager
 // ============================================================================
+
+const EMPTY_STATUS_COUNTS: AdminStreamStatusCounts = {
+  draft: 0,
+  published: 0,
+  archived: 0,
+};
+
+function formatMonthGroupLabel(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey || "未知日期";
+  return `${match[1]} 年 ${Number(match[2])} 月`;
+}
 
 export function InboxManager() {
   const [statusTab, setStatusTab] = useState<StreamStatus>("draft");
@@ -3417,6 +3573,8 @@ export function InboxManager() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
 
   const [streams, setStreams] = useState<StreamDetailDto[]>([]);
+  const [statusCounts, setStatusCounts] =
+    useState<AdminStreamStatusCounts>(EMPTY_STATUS_COUNTS);
   const [quickTagOptions, setQuickTagOptions] = useState<string[]>([
     ...siteConfig.defaultStreamQuickTags,
   ]);
@@ -3431,13 +3589,15 @@ export function InboxManager() {
   );
   const [rowBusyStreamId, setRowBusyStreamId] = useState<string | null>(null);
 
-  // 弹窗 ①：从 Danmakus 导入场次
+  // 弹窗 ①：从直播记录导入场次
   const [importOpen, setImportOpen] = useState(false);
 
   // 弹窗 ②：编辑场次（保留独立副本以支持在弹窗内切换状态不意外闪关）
   const [editingStream, setEditingStream] = useState<StreamDetailDto | null>(
     null,
   );
+  const [editInitialFocus, setEditInitialFocus] =
+    useState<InboxStreamQuickAction | null>(null);
 
   // 弹窗 ③：外部库检索新建并关联作品（支持携带搜索关键词）
   const [pickerState, setPickerState] = useState<{
@@ -3487,15 +3647,17 @@ export function InboxManager() {
     setLoading(true);
     setLoadError(null);
     try {
-      const items = await listStreamsWithDetail(
-        {
-          status: statusTab,
-          q: debouncedQuery,
-          quickTag: quickTagFilter,
-        },
-        controller.signal,
-      );
+      const { items, statusCounts: nextCounts } =
+        await listStreamsWithDetailAndCounts(
+          {
+            status: statusTab,
+            q: debouncedQuery,
+            quickTag: quickTagFilter,
+          },
+          controller.signal,
+        );
       setStreams(items);
+      setStatusCounts(nextCounts);
       setSelectedIds(new Set());
     } catch (err) {
       if (isAbortError(err)) return;
@@ -3516,11 +3678,36 @@ export function InboxManager() {
     };
   }, [loadStreams]);
 
+  const openEditStream = useCallback(
+    (target: StreamDetailDto, focus?: InboxStreamQuickAction) => {
+      setEditInitialFocus(focus ?? null);
+      setEditingStream(target);
+    },
+    [],
+  );
+
+  const closeEditStream = useCallback(() => {
+    setEditingStream(null);
+    setEditInitialFocus(null);
+  }, []);
+
   const handleResetFilters = () => {
     setSearchInput("");
     setDebouncedQuery("");
     setQuickTagFilter("");
   };
+
+  const adjustStatusCounts = useCallback(
+    (fromStatus: StreamStatus, toStatus: StreamStatus | null) => {
+      if (fromStatus === toStatus) return;
+      setStatusCounts((prev) => ({
+        ...prev,
+        [fromStatus]: Math.max(0, prev[fromStatus] - 1),
+        ...(toStatus ? { [toStatus]: prev[toStatus] + 1 } : {}),
+      }));
+    },
+    [],
+  );
 
   const allSelected =
     streams.length > 0 && selectedIds.size === streams.length;
@@ -3550,7 +3737,13 @@ export function InboxManager() {
   }, []);
 
   const handleStreamStatusChanged = useCallback(
-    (updated: StreamDetailDto, closeAfter = true) => {
+    (
+      updated: StreamDetailDto,
+      prevStatus: StreamStatus,
+      closeAfter = true,
+    ) => {
+      adjustStatusCounts(prevStatus, updated.status);
+
       if (updated.status !== statusTab) {
         setStreams((prev) => prev.filter((item) => item.id !== updated.id));
         setSelectedIds((prev) => {
@@ -3572,11 +3765,62 @@ export function InboxManager() {
 
       if (closeAfter) {
         setEditingStream((prev) => (prev?.id === updated.id ? null : prev));
+        setEditInitialFocus(null);
       } else {
         setEditingStream((prev) => (prev?.id === updated.id ? updated : prev));
       }
     },
-    [statusTab],
+    [statusTab, adjustStatusCounts],
+  );
+
+  const handlePublishAndAdvance = useCallback(
+    (updated: StreamDetailDto, prevStatus: StreamStatus) => {
+      adjustStatusCounts(prevStatus, updated.status);
+
+      const currentIdx = streams.findIndex((item) => item.id === updated.id);
+      const remaining = streams.filter((item) => item.id !== updated.id);
+
+      setStreams(remaining);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(updated.id);
+        return next;
+      });
+      setEditInitialFocus(null);
+
+      if (remaining.length === 0) {
+        setEditingStream(null);
+        toast.success("已发布，待审草稿已全部处理完");
+        return;
+      }
+
+      const nextTarget =
+        currentIdx >= 0 && currentIdx < remaining.length
+          ? remaining[currentIdx]
+          : remaining[remaining.length - 1];
+      setEditingStream(nextTarget);
+      toast.success(`已发布「${updated.title}」，已切至下一场`);
+    },
+    [streams, adjustStatusCounts],
+  );
+
+  const editingIndex = useMemo(
+    () =>
+      editingStream
+        ? streams.findIndex((item) => item.id === editingStream.id)
+        : -1,
+    [editingStream, streams],
+  );
+
+  const handleNavigateStream = useCallback(
+    (delta: -1 | 1) => {
+      if (editingIndex < 0) return;
+      const nextIndex = editingIndex + delta;
+      if (nextIndex < 0 || nextIndex >= streams.length) return;
+      setEditInitialFocus(null);
+      setEditingStream(streams[nextIndex]);
+    },
+    [editingIndex, streams],
   );
 
   const handleRowChangeStatus = async (
@@ -3586,7 +3830,7 @@ export function InboxManager() {
     setRowBusyStreamId(target.id);
     try {
       const updated = await updateStreamStatus(target.id, nextStatus);
-      handleStreamStatusChanged(updated, true);
+      handleStreamStatusChanged(updated, target.status, true);
       toast.success(
         `已将「${updated.title}」切换为「${STREAM_STATUS_META[nextStatus].label}」`,
       );
@@ -3620,6 +3864,7 @@ export function InboxManager() {
       if (deleteStreamTarget) {
         const target = deleteStreamTarget;
         await deleteStream(target.id);
+        adjustStatusCounts(target.status, null);
         setStreams((prev) => prev.filter((item) => item.id !== target.id));
         setSelectedIds((prev) => {
           const next = new Set(prev);
@@ -3759,186 +4004,206 @@ export function InboxManager() {
     }
   }, [statusTab, loadStreams]);
 
+  const monthGroups = useMemo(() => {
+    const groups: Array<{
+      monthKey: string;
+      label: string;
+      items: StreamDetailDto[];
+    }> = [];
+    const byMonth = new Map<
+      string,
+      { monthKey: string; label: string; items: StreamDetailDto[] }
+    >();
+
+    for (const item of streams) {
+      const monthKey = item.streamDate.slice(0, 7) || "unknown";
+      let group = byMonth.get(monthKey);
+      if (!group) {
+        group = {
+          monthKey,
+          label: formatMonthGroupLabel(monthKey),
+          items: [],
+        };
+        byMonth.set(monthKey, group);
+        groups.push(group);
+      }
+      group.items.push(item);
+    }
+    return groups;
+  }, [streams]);
+
   const hasFilters = Boolean(searchInput.trim() || quickTagFilter);
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头：标题 + 计数 + 主按钮 + 状态 Tab 与搜索筛选条 */}
-      <AdminPageHeader
-        title="审核收件箱"
-        count={loading ? "..." : `${streams.length} 场`}
-        actions={
-          <Button onClick={() => setImportOpen(true)}>
+      {/* 顶部合并页头 + 一体化控制栏（零多层横线叠罗汉） */}
+      <div className="space-y-3 min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-ink">
+            审核收件箱
+          </h1>
+          <Button size="sm" onClick={() => setImportOpen(true)}>
             <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
             从直播记录导入
           </Button>
-        }
-        filters={
-          <div className="space-y-3">
-            <div
-              role="tablist"
-              aria-label="按审核状态切换场次"
-              className="flex items-center gap-4 overflow-x-auto border-b border-line"
-            >
-              {STATUS_TABS.map((tab) => {
-                const active = statusTab === tab.value;
-                return (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setStatusTab(tab.value)}
-                    className={cn(
-                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                      active
-                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
-                        : "text-ink-muted hover:text-ink font-normal",
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+        </header>
+
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between min-w-0">
+          {/* 左侧：精致分段状态 Tab（非零计数轻显，零值静默） */}
+          <div
+            role="tablist"
+            aria-label="按审核状态切换场次"
+            className="inline-flex items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 self-start max-w-full overflow-x-auto"
+          >
+            {STATUS_TABS.map((tab) => {
+              const active = statusTab === tab.value;
+              const count = statusCounts[tab.value];
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setStatusTab(tab.value)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                    active
+                      ? "bg-surface text-ink font-semibold shadow-card"
+                      : "text-ink-secondary hover:text-ink font-medium",
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  {count > 0 ? (
+                    <span
+                      className={cn(
+                        "inline-flex items-center justify-center rounded-full px-1.5 min-w-[18px] h-[17px] text-[11px] font-mono tabular-nums leading-none",
+                        tab.value === "draft"
+                          ? active
+                            ? "bg-accent text-accent-ink font-semibold"
+                            : "bg-status-warn-soft text-status-warn font-semibold"
+                          : active
+                            ? "bg-surface-muted text-ink-secondary"
+                            : "text-ink-muted",
+                      )}
+                    >
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 右侧：紧凑搜索 + 快捷标签筛选 + 条件清空 */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="relative w-full sm:w-64 md:w-72 min-w-0">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="搜索场次标题、关联作品或快捷标签"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setDebouncedQuery(searchInput.trim());
+                  }
+                }}
+                placeholder="搜索场次标题、作品名或标签..."
+                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+              />
+              {searchInput ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索词"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedQuery("");
+                  }}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <X
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : null}
             </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="relative flex-1 max-w-md min-w-0">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  aria-label="搜索场次标题、关联作品或快捷标签"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      setDebouncedQuery(searchInput.trim());
-                    }
-                  }}
-                  placeholder="搜索场次标题、作品名或标签..."
-                  className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
-                />
-                {searchInput ? (
-                  <button
-                    type="button"
-                    aria-label="清空搜索词"
-                    onClick={() => {
-                      setSearchInput("");
-                      setDebouncedQuery("");
-                    }}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-                  >
-                    <X
-                      className="size-3.5"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </button>
-                ) : null}
-              </div>
+            <div className="w-36 shrink-0">
+              <Select
+                value={quickTagFilter || "all"}
+                onValueChange={(val) =>
+                  setQuickTagFilter(val === "all" ? "" : val)
+                }
+              >
+                <SelectTrigger
+                  aria-label="按快捷标签筛选"
+                  className="border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部标签</SelectItem>
+                  {quickTagOptions.map((tag) => (
+                    <SelectItem key={tag} value={tag}>
+                      {tag}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="w-36">
-                  <Select
-                    value={quickTagFilter || "all"}
-                    onValueChange={(val) =>
-                      setQuickTagFilter(val === "all" ? "" : val)
-                    }
-                  >
-                    <SelectTrigger
-                      aria-label="按快捷标签筛选"
-                      className="border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">全部标签</SelectItem>
-                      {quickTagOptions.map((tag) => (
-                        <SelectItem key={tag} value={tag}>
-                          {tag}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+            {hasFilters ? (
+              <Button variant="ghost" size="sm" onClick={handleResetFilters}>
+                清空筛选
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
 
-                {hasFilters ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleResetFilters}
+      {/* 列表主体：按月轻量分组的档案队列行 */}
+      <section className="min-w-0 space-y-3">
+        {loading ? (
+          <div className="space-y-4 min-w-0">
+            <div className="space-y-2 min-w-0">
+              <Skeleton className="h-3.5 w-24" />
+              <div className="rounded-lg border border-line bg-surface divide-y divide-line overflow-hidden">
+                {Array.from({ length: 5 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    aria-hidden="true"
+                    className="flex items-center gap-3 sm:gap-3.5 px-3.5 py-3.5 min-w-0"
                   >
-                    清空筛选
-                  </Button>
-                ) : null}
+                    <Skeleton className="size-[18px] rounded-full shrink-0" />
+                    <div className="flex-1 min-w-0 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3.5">
+                      <div className="flex items-start gap-3 sm:gap-3.5 min-w-0 flex-1">
+                        <Skeleton className="w-24 sm:w-28 aspect-video rounded-md shrink-0" />
+                        <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                          <Skeleton className="h-4 w-3/4 max-w-[320px]" />
+                          <Skeleton className="h-3.5 w-44" />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Skeleton className="h-5 w-24 rounded-md" />
+                            <Skeleton className="h-5 w-32 rounded-md" />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-end gap-1 shrink-0">
+                        <Skeleton className="size-7 rounded-md" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
-        }
-      />
-
-      {/* 去套盒 4 列对齐数据库表（纯 1px border-line 分割） */}
-      <section className="min-w-0 border-t border-line">
-        {loading ? (
-          <>
-            <div
-              className={cn(
-                "px-2 py-2 border-b border-line flex items-center justify-between gap-2 min-h-[38px]",
-                INBOX_STREAM_GRID_COLS,
-                "lg:items-center",
-              )}
-            >
-              <div className="flex items-center gap-3">
-                <Skeleton className="size-4 rounded-[4px] shrink-0" />
-                <Skeleton className="h-3.5 w-20" />
-              </div>
-              <span className="hidden lg:block text-xs font-medium text-ink-muted">
-                关联作品
-              </span>
-              <span className="hidden lg:block text-xs font-medium text-ink-muted">
-                关联录播
-              </span>
-              <span className="hidden lg:block lg:w-[156px] text-right text-xs font-medium text-ink-muted">
-                操作
-              </span>
-            </div>
-            <div className="divide-y divide-line">
-              {Array.from({ length: 6 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className={cn(
-                    "px-2 py-3 flex flex-col gap-2.5 min-w-0",
-                    INBOX_STREAM_GRID_COLS,
-                  )}
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <Skeleton className="size-4 mt-0.5 rounded-[4px] shrink-0" />
-                    <div className="flex-1 space-y-1.5 min-w-0">
-                      <Skeleton className="h-4 w-3/4 max-w-[220px]" />
-                      <Skeleton className="h-3.5 w-40" />
-                    </div>
-                  </div>
-                  <div className="pl-7 lg:pl-0 space-y-1.5">
-                    <Skeleton className="h-4 w-4/5 max-w-[200px]" />
-                  </div>
-                  <div className="pl-7 lg:pl-0 space-y-1.5">
-                    <Skeleton className="h-4 w-4/5 max-w-[180px]" />
-                  </div>
-                  <div className="flex items-center justify-end gap-1.5 pl-7 lg:pl-0 lg:w-[156px]">
-                    <Skeleton className="h-7 w-14" />
-                    <Skeleton className="h-7 w-14" />
-                    <Skeleton className="size-7" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
         ) : loadError ? (
           <AdminStateView
             variant="error"
@@ -3975,153 +4240,170 @@ export function InboxManager() {
             }
           />
         ) : (
-          <>
-            <div
-              className={cn(
-                "px-2 py-2 border-b border-line flex flex-wrap items-center justify-between gap-2 min-h-[38px]",
-                INBOX_STREAM_GRID_COLS,
-                "lg:items-center",
-              )}
-            >
-              <label className="inline-flex items-center gap-3 text-xs font-medium text-ink-muted cursor-pointer select-none tabular-nums min-w-0">
-                <Checkbox
-                  checked={allSelected}
-                  onCheckedChange={toggleSelectAll}
-                />
-                <span className="truncate">
-                  {selectedIds.size > 0 ? (
-                    <span className="text-ink">
-                      已选 {selectedIds.size} / {streams.length} 场
-                    </span>
-                  ) : (
-                    <>
-                      <span className="hidden lg:inline">
-                        场次（{streams.length}）
-                      </span>
-                      <span className="lg:hidden">共 {streams.length} 场</span>
-                    </>
-                  )}
-                </span>
-              </label>
-
-              {selectedIds.size > 0 ? (
-                <div className="flex flex-wrap items-center justify-end gap-1.5 lg:col-span-3">
-                  {statusTab !== "published" ? (
-                    <Button
-                      size="sm"
-                      disabled={Boolean(batchBusyStatus)}
-                      onClick={() => void handleBatchStatus("published")}
-                    >
-                      {batchBusyStatus === "published" ? (
-                        <Loader2
-                          className="size-3 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Check
-                          className="size-3"
-                          strokeWidth={2}
-                          aria-hidden="true"
-                        />
-                      )}
-                      批量发布（{selectedIds.size}）
-                    </Button>
-                  ) : null}
-                  {statusTab !== "archived" ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={Boolean(batchBusyStatus)}
-                      onClick={() => void handleBatchStatus("archived")}
-                    >
-                      {batchBusyStatus === "archived" ? (
-                        <Loader2
-                          className="size-3 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Archive
-                          className="size-3"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      )}
-                      批量归档（{selectedIds.size}）
-                    </Button>
-                  ) : null}
-                  {statusTab !== "draft" ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={Boolean(batchBusyStatus)}
-                      onClick={() => void handleBatchStatus("draft")}
-                    >
-                      {batchBusyStatus === "draft" ? (
-                        <Loader2
-                          className="size-3 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <RotateCcw
-                          className="size-3"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      )}
-                      批量退回草稿
-                    </Button>
-                  ) : null}
+          /* 按月分组容器 */
+          <div
+            className={cn(
+              "space-y-5 min-w-0",
+              selectedIds.size > 0 && "pb-20",
+            )}
+          >
+            {monthGroups.map((group) => (
+              <div key={group.monthKey} className="space-y-2 min-w-0">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h2 className="text-xs font-semibold tracking-wide text-ink-muted tabular-nums">
+                    {group.label}
+                  </h2>
                 </div>
-              ) : (
-                <>
-                  <span className="hidden lg:block text-xs font-medium text-ink-muted">
-                    关联作品
-                  </span>
-                  <span className="hidden lg:block text-xs font-medium text-ink-muted">
-                    关联录播
-                  </span>
-                  <span className="hidden lg:block lg:w-[156px] text-right text-xs font-medium text-ink-muted">
-                    操作
-                  </span>
-                </>
-              )}
-            </div>
 
-            <div className="divide-y divide-line border-b border-line">
-              {streams.map((stream) => (
-                <InboxStreamRow
-                  key={stream.id}
-                  stream={stream}
-                  selected={selectedIds.has(stream.id)}
-                  statusBusy={rowBusyStreamId === stream.id}
-                  onToggleSelect={toggleSelectOne}
-                  onEdit={(target) => setEditingStream(target)}
-                  onChangeStatus={(target, nextStatus) =>
-                    void handleRowChangeStatus(target, nextStatus)
-                  }
-                  onRequestDelete={setDeleteStreamTarget}
-                />
-              ))}
-            </div>
-          </>
+                <div className="rounded-lg border border-line bg-surface divide-y divide-line overflow-hidden">
+                  {group.items.map((stream) => (
+                    <InboxStreamRow
+                      key={stream.id}
+                      stream={stream}
+                      selected={selectedIds.has(stream.id)}
+                      selectionActive={selectedIds.size > 0}
+                      statusBusy={rowBusyStreamId === stream.id}
+                      onToggleSelect={toggleSelectOne}
+                      onEdit={(target) => openEditStream(target)}
+                      onQuickAction={(target, action) =>
+                        openEditStream(target, action)
+                      }
+                      onChangeStatus={(target, nextStatus) =>
+                        void handleRowChangeStatus(target, nextStatus)
+                      }
+                      onRequestDelete={setDeleteStreamTarget}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
-      {/* ==================== 弹窗 ①：从 Danmakus 导入场次 ==================== */}
+      {/* 视口底部居中悬浮批量操作胶囊（零位移，不挤动复选框） */}
+      {selectedIds.size > 0 ? (
+        <div
+          role="region"
+          aria-label="批量操作栏"
+          className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] rounded-full border border-line-strong bg-surface/95 backdrop-blur-md shadow-drawer px-3.5 py-2 flex flex-wrap items-center gap-2"
+        >
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer select-none tabular-nums whitespace-nowrap">
+            <Checkbox
+              checked={allSelected}
+              onCheckedChange={toggleSelectAll}
+              className="size-[18px] rounded-full"
+            />
+            <span>
+              已选 {selectedIds.size} / {streams.length} 场
+            </span>
+          </label>
+
+          <span aria-hidden="true" className="h-4 w-px bg-line shrink-0" />
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {statusTab !== "published" ? (
+              <Button
+                size="sm"
+                disabled={Boolean(batchBusyStatus)}
+                onClick={() => void handleBatchStatus("published")}
+                className="rounded-full"
+              >
+                {batchBusyStatus === "published" ? (
+                  <Loader2
+                    className="size-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Check
+                    className="size-3"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                )}
+                批量发布（{selectedIds.size}）
+              </Button>
+            ) : null}
+            {statusTab !== "archived" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={Boolean(batchBusyStatus)}
+                onClick={() => void handleBatchStatus("archived")}
+                className="rounded-full"
+              >
+                {batchBusyStatus === "archived" ? (
+                  <Loader2
+                    className="size-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Archive
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
+                批量归档（{selectedIds.size}）
+              </Button>
+            ) : null}
+            {statusTab !== "draft" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={Boolean(batchBusyStatus)}
+                onClick={() => void handleBatchStatus("draft")}
+                className="rounded-full"
+              >
+                {batchBusyStatus === "draft" ? (
+                  <Loader2
+                    className="size-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <RotateCcw
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
+                批量退回草稿
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={Boolean(batchBusyStatus)}
+              onClick={() => setSelectedIds(new Set())}
+              className="rounded-full text-ink-secondary hover:text-ink"
+            >
+              取消
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ==================== 弹窗 ①：从直播记录导入场次 ==================== */}
       <DanmakusImportDialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={handleImportedDrafts}
       />
 
-      {/* ==================== 弹窗 ②：编辑场次（Notion 宽幅双栏） ==================== */}
+      {/* ==================== 弹窗 ②：编辑场次（宽幅双栏 + 连刷审核） ==================== */}
       <EditStreamDialog
         stream={editingStream}
+        initialFocus={editInitialFocus}
         quickTagOptions={quickTagOptions}
         allWorks={allWorks}
-        onClose={() => setEditingStream(null)}
+        currentIndex={editingIndex}
+        totalCount={streams.length}
+        onNavigate={handleNavigateStream}
+        onQuickTagOptionsChange={setQuickTagOptions}
+        onClose={closeEditStream}
         onStreamReplaced={handleStreamReplaced}
         onStreamStatusChanged={handleStreamStatusChanged}
+        onPublishAndAdvance={handlePublishAndAdvance}
         onRequestDeleteStream={setDeleteStreamTarget}
         onRequestDeleteVideo={(streamId, video) =>
           setDeleteVideoTarget({ streamId, video })
