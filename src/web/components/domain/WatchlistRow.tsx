@@ -166,6 +166,7 @@ export interface WatchlistRowProps {
   entry: PublicWorkStreamEntryDto;
   workId: string;
   orderNumber?: number;
+  isGame?: boolean;
   defaultExpanded?: boolean;
   className?: string;
 }
@@ -173,6 +174,7 @@ export interface WatchlistRowProps {
 export function WatchlistRow({
   entry,
   workId,
+  isGame = false,
   defaultExpanded = false,
   className,
 }: WatchlistRowProps) {
@@ -283,7 +285,7 @@ export function WatchlistRow({
   const durationLabel = formatStreamDuration(entry.durationSec);
   const rangeLabel =
     entry.progressNote?.trim() ||
-    (entry.episodeEnd !== null ? `EP${entry.episodeEnd}` : null);
+    (!isGame && entry.episodeEnd !== null ? `EP${entry.episodeEnd}` : null);
 
   return (
     <div className={cn(!hasPlayableVideo && "bg-surface-muted/30", className)}>

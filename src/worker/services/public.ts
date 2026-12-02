@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { groupStreamVideos, isVideoIncludedForWork, selectPrimaryWorkVideo } from "../../shared/videoSources";
 import { normalizeSearchText } from "../../shared/searchText";
-import { WORK_CATEGORY_VALUES } from "../../shared/types";
+import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, type WorkStatus } from "../../shared/types";
 import type { ClipDto, PublicCalendarDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
 import type { DbClient } from "../db";
 import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
@@ -26,7 +26,8 @@ async function snapshot(db: DbClient) {
   const publicClips: ClipDto[] = clipRows.filter(x => (!x.streamId || ids.has(x.streamId)) && allowed(x))
     .map(x => ({ ...x, availability: x.availability as ClipDto["availability"] }))
     .sort((a, b) => (b.pubDate ?? "").localeCompare(a.pubDate ?? "") || b.createdAt.localeCompare(a.createdAt));
-  const publicLinks = links.filter(x => ids.has(x.streamId));
+  const gameIds = new Set(workRows.filter(x => x.category === "game").map(x => x.id));
+  const publicLinks = links.filter(x => ids.has(x.streamId)).map(x => gameIds.has(x.workId) ? { ...x, episodeEnd: null } : x);
   const workSummary = (row: typeof works.$inferSelect): PublicWorkSummaryDto => {
     const linked = publicLinks.filter(x => x.workId === row.id);
     const dates = linked.map(x => streamRows.find(s => s.id === x.streamId)!.streamDate).sort().reverse();
@@ -48,15 +49,21 @@ async function snapshot(db: DbClient) {
 
 export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
   const data = await snapshot(db);
-  const counts = { all: data.workRows.length, game: 0, movie: 0, series: 0, anime: 0, other: 0 };
-  for (const row of data.workRows) if ((WORK_CATEGORY_VALUES as readonly string[]).includes(row.category)) counts[row.category as WorkCategory]++;
+  const group = params.get("group");
+  const scopedRows = data.workRows.filter(row => group === "watch" ? row.category !== "game" : group === "game" ? row.category === "game" : true);
+  const counts = { all: scopedRows.length, game: 0, movie: 0, series: 0, anime: 0, other: 0 };
+  const statusCounts: Record<WorkStatus | "all", number> = { all: scopedRows.length, in_progress: 0, completed: 0, completed_offline: 0, recurring: 0, tried: 0, paused: 0, dropped: 0 };
+  for (const row of scopedRows) {
+    if ((WORK_CATEGORY_VALUES as readonly string[]).includes(row.category)) counts[row.category as WorkCategory]++;
+    if ((WORK_STATUS_VALUES as readonly string[]).includes(row.status)) statusCounts[row.status as WorkStatus]++;
+  }
   const q = normalizeSearchText([params.get("q")]);
   const category = params.get("category"), status = params.get("status");
-  const items = data.workRows.filter(x => (!category || category === "all" || x.category === category) &&
+  const items = scopedRows.filter(x => (!category || category === "all" || x.category === category) &&
     (!status || status === "all" || x.status === status) && (!q || x.searchText.includes(q)))
     .map(data.workSummary).filter(x => !["1", "true"].includes(params.get("hasActiveVideo") ?? "") || x.activeVideoStreamCount > 0)
     .sort((a,b) => (b.latestStreamDate ?? "").localeCompare(a.latestStreamDate ?? "") || b.updatedAt.localeCompare(a.updatedAt));
-  return { ok: true as const, items, counts };
+  return { ok: true as const, items, counts, statusCounts };
 }
 
 export async function getPublicWork(db: DbClient, slug: string): Promise<PublicWorkDetailDto | null> {

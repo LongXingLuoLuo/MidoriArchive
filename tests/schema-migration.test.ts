@@ -1,5 +1,30 @@
 import { expect, it } from "vitest";
 import { createTestD1 } from "./helpers/d1Mock";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+it("cleans historical game episodes while migrating", () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    const directory = join(process.cwd(), "drizzle");
+    const execute = (name: string) => {
+      for (const statement of readFileSync(join(directory, name), "utf8").split("--> statement-breakpoint")) {
+        if (statement.trim()) sqlite.exec(statement);
+      }
+    };
+    for (const name of readdirSync(directory).filter(x => x.endsWith(".sql") && x < "0003_lazy_avengers.sql").sort()) execute(name);
+    sqlite.exec(`INSERT INTO works(id,slug,category,title,current_episode,total_episodes,created_at,updated_at) VALUES
+      ('g','g','game','Game',5,10,'t','t'),('w','w','anime','Watch',5,10,'t','t');
+      INSERT INTO streams(id,stream_date,title,created_at,updated_at) VALUES ('s','2026-01-01','S','t','t');
+      INSERT INTO stream_works(stream_id,work_id,episode_end,created_at,updated_at) VALUES ('s','g',5,'t','t'),('s','w',5,'t','t');`);
+    execute("0003_lazy_avengers.sql");
+    expect(sqlite.prepare("SELECT current_episode, total_episodes FROM works WHERE id='g'").get()).toMatchObject({ current_episode: null, total_episodes: null });
+    expect(sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id='g'").get()).toMatchObject({ episode_end: null });
+    expect(sqlite.prepare("SELECT current_episode, total_episodes FROM works WHERE id='w'").get()).toMatchObject({ current_episode: 5, total_episodes: 10 });
+    expect(sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id='w'").get()).toMatchObject({ episode_end: 5 });
+  } finally { sqlite.close(); }
+});
 
 it("loads the S1 schema without legacy tables", () => {
   const db = createTestD1();
@@ -7,6 +32,7 @@ it("loads the S1 schema without legacy tables", () => {
     const names = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name);
     for (const name of ["works", "streams", "stream_works", "stream_videos", "clips", "tracked_ups", "contributors", "blocklist", "site_settings", "suggestions", "ingest_jobs"]) expect(names).toContain(name);
     for (const name of ["tags", "stream_tags", "stream_categories", "segments", "uploaders", "video_sources", "submissions"]) expect(names).not.toContain(name);
+    expect(db.sqlite.prepare("PRAGMA table_info(works)").all()).toContainEqual(expect.objectContaining({ name: "progress_summary", notnull: 0 }));
     expect(db.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally { db.sqlite.close(); }
 });

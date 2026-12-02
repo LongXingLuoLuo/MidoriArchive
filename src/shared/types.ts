@@ -1,7 +1,26 @@
 export type ThemeId = "neutral-mint" | "warm-paper" | "midnight-tea";
 export const WORK_CATEGORY_VALUES = ["game", "movie", "series", "anime", "other"] as const;
 export type WorkCategory = (typeof WORK_CATEGORY_VALUES)[number];
-export type WorkStatus = "in_progress" | "completed" | "paused";
+export const WORK_DOMAIN_VALUES = ["watch", "game"] as const;
+export type WorkDomain = (typeof WORK_DOMAIN_VALUES)[number];
+export const WATCH_CATEGORY_VALUES = ["anime", "movie", "series", "other"] as const;
+export type WatchCategory = (typeof WATCH_CATEGORY_VALUES)[number];
+export const GAME_CATEGORY_VALUES = ["game"] as const;
+export type GameCategory = (typeof GAME_CATEGORY_VALUES)[number];
+export const WATCH_STATUS_VALUES = ["in_progress", "completed", "completed_offline", "paused", "dropped"] as const;
+export type WatchWorkStatus = (typeof WATCH_STATUS_VALUES)[number];
+export const GAME_STATUS_VALUES = ["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"] as const;
+export type GameWorkStatus = (typeof GAME_STATUS_VALUES)[number];
+export const WORK_STATUS_VALUES = ["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"] as const;
+export type WorkStatus = (typeof WORK_STATUS_VALUES)[number];
+export function isGameCategory(category: WorkCategory): boolean { return category === "game"; }
+export function getWorkDomain(category: WorkCategory): WorkDomain { return isGameCategory(category) ? "game" : "watch"; }
+export function getAllowedWorkStatuses(categoryOrDomain: WorkCategory | WorkDomain): readonly WorkStatus[] {
+  return categoryOrDomain === "game" ? GAME_STATUS_VALUES : WATCH_STATUS_VALUES;
+}
+export function isWorkStatusAllowed(categoryOrDomain: WorkCategory | WorkDomain, status: string): status is WorkStatus {
+  return (getAllowedWorkStatuses(categoryOrDomain) as readonly string[]).includes(status);
+}
 export type StreamStatus = "draft" | "published" | "archived";
 export type VideoAvailability = "active" | "broken";
 export type TrackedUpRole = "archiver" | "clipper";
@@ -25,7 +44,7 @@ export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; port
 export interface AdminUser { email: string; authMode: "cloudflare-access" | "dev-bypass" }
 export interface VideoSourcePage { page: number; part: string; durationSec: number }
 export interface BilibiliVideoLookupResult { bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null; pages: VideoSourcePage[] }
-export interface WorkDto { id: string; slug: string; category: WorkCategory; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; createdAt: string; updatedAt: string }
+export interface WorkDto { id: string; slug: string; category: WorkCategory; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; progressSummary: string | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; createdAt: string; updatedAt: string }
 export interface StreamWorkDto { streamId: string; workId: string; episodeEnd: number | null; progressNote: string | null; sortOrder: number; createdAt: string; updatedAt: string; work: WorkDto }
 export interface StreamVideoDto { id: string; streamId: string; bvid: string; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; partIndex: number | null; partLabel: string | null; availability: VideoAvailability; pages: VideoSourcePage[]; workAnchors: Record<string, WorkAnchor>; chapterNotes: ChapterNotes | null; lastCheckedAt: string | null; createdAt: string; updatedAt: string }
 export interface ClipDto { id: string; bvid: string; workId: string | null; streamId: string | null; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; durationSec: number | null; pubDate: string | null; availability: VideoAvailability; createdAt: string; updatedAt: string }
@@ -34,7 +53,7 @@ export interface DanmakusLiveDto { liveId: string; title: string; streamDate: st
 export type LiveSessionDto = DanmakusLiveDto;
 export interface StreamDetailDto extends StreamSummaryDto { aiDraftJson: string | null; works: StreamWorkDto[]; videos: StreamVideoDto[]; clips: ClipDto[] }
 export interface PublicWorkSummaryDto extends WorkDto { latestStreamDate: string | null; clipCount: number }
-export interface PublicWorkListResponse { ok: true; items: PublicWorkSummaryDto[]; counts: Record<WorkCategory | "all", number> }
+export interface PublicWorkListResponse { ok: true; items: PublicWorkSummaryDto[]; counts: Record<WorkCategory | "all", number>; statusCounts: Record<WorkStatus | "all", number> }
 export interface PublicWorkStreamEntryDto { streamId: string; streamDate: string; startTime: string | null; durationSec: number | null; title: string; quickTags: string[]; episodeEnd: number | null; progressNote: string | null; videos: StreamVideoDto[]; primaryVideo: StreamVideoDto | null; primaryAnchor: WorkAnchor | null; hasActiveVideo: boolean }
 export interface PublicWorkDetailDto { work: PublicWorkSummaryDto; streams: PublicWorkStreamEntryDto[]; clips: ClipDto[] }
 export interface PublicStreamSummaryDto extends StreamSummaryDto { works: Array<{ id: string; slug: string; title: string; category: WorkCategory; coverUrl: string | null; posterUrl: string | null; episodeEnd: number | null; progressNote: string | null }>; activeVideoCount: number; totalVideoCount: number; clipCount: number; firstVideoCoverUrl: string | null }

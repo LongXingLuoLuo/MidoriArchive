@@ -1,4 +1,4 @@
-import type { WorkCategory, ThemeId, WorkStatus, TrackedUpRole } from "../shared/types";
+import type { WorkCategory, WorkDomain, WatchWorkStatus, GameWorkStatus, ThemeId, WorkStatus, TrackedUpRole } from "../shared/types";
 
 export const THEME_STORAGE_KEY = "midori-archive-theme";
 
@@ -30,6 +30,18 @@ export const siteConfig = {
     series: { label: "剧集 / 纪录片" }, other: { label: "其他" },
   } satisfies Record<WorkCategory, { label: string }>,
   workStatuses: {
-    in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "断章中" },
+    in_progress: { label: "正在看" }, completed: { label: "已看完" }, completed_offline: { label: "已私下补完" },
+    paused: { label: "断章中" }, dropped: { label: "已放弃" }, recurring: { label: "常驻" }, tried: { label: "浅尝 / 试玩" },
   } satisfies Record<WorkStatus, { label: string }>,
+  watchStatuses: {
+    in_progress: { label: "正在看" }, completed: { label: "已看完" }, completed_offline: { label: "已私下补完" }, paused: { label: "断章中" }, dropped: { label: "已放弃" },
+  } satisfies Record<WatchWorkStatus, { label: string }>,
+  gameStatuses: {
+    in_progress: { label: "游玩中" }, completed: { label: "已通关" }, completed_offline: { label: "已私下通关" }, recurring: { label: "常驻" }, tried: { label: "浅尝 / 试玩" }, paused: { label: "暂搁" }, dropped: { label: "已放弃" },
+  } satisfies Record<GameWorkStatus, { label: string }>,
 } as const;
+
+export function getWorkStatusLabel(status: WorkStatus, categoryOrDomain?: WorkCategory | WorkDomain): string {
+  if (categoryOrDomain === "game") return siteConfig.gameStatuses[status].label;
+  return (siteConfig.watchStatuses as Partial<Record<WorkStatus, { label: string }>>)[status]?.label ?? siteConfig.workStatuses[status].label;
+}

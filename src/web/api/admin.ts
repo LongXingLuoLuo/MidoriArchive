@@ -19,6 +19,7 @@ import type {
   WorkAnchor,
   WorkArtworkLookupResult,
   WorkCategory,
+  WorkDomain,
   WorkDto,
   WorkLookupCandidate,
   WorkLookupConfig,
@@ -70,6 +71,7 @@ export interface CreateWorkInput {
   status?: WorkStatus;
   currentEpisode?: number | null;
   totalEpisodes?: number | null;
+  progressSummary?: string | null;
   externalRef?: string | null;
   coverUrl?: string | null;
   posterUrl?: string | null;
@@ -729,16 +731,20 @@ export async function deleteStreamVideo(
 // Works & External Lookup
 // ============================================================================
 
-export async function listWorks(
-  params?: {
+export interface ListWorksParams {
+    group?: WorkDomain | "";
     category?: WorkCategory | "";
     status?: WorkStatus | "";
     q?: string;
     hasActiveVideo?: boolean;
-  },
+}
+
+export async function listWorks(
+  params?: ListWorksParams,
   signal?: AbortSignal,
 ): Promise<WorkDto[]> {
   const query = buildQuery({
+    group: params?.group,
     category: params?.category,
     status: params?.status,
     q: params?.q,

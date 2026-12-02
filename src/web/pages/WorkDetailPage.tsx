@@ -6,10 +6,11 @@ import {
   Scissors,
 } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { siteConfig } from "@/config/site.config";
-import type {
-  PublicWorkDetailDto,
-  WorkStatus,
+import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
+import {
+  isGameCategory,
+  type PublicWorkDetailDto,
+  type WorkStatus,
 } from "@/shared/types";
 import {
   fetchPublicWorkDetail,
@@ -28,10 +29,11 @@ import { Badge, Button, Skeleton } from "@/web/components/ui";
 
 function statusBadgeVariant(
   status: WorkStatus,
-): "accent" | "success" | "warn" {
-  if (status === "completed") return "success";
+): "accent" | "success" | "warn" | "default" {
+  if (status === "in_progress" || status === "recurring") return "accent";
+  if (status === "completed" || status === "completed_offline") return "success";
   if (status === "paused") return "warn";
-  return "accent";
+  return "default";
 }
 
 function WorkDetailSkeleton() {
@@ -138,7 +140,7 @@ export function WorkDetailPage() {
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              <span>返回作品库</span>
+              <span>返回影音库</span>
             </Link>
           </Button>
         }
@@ -159,31 +161,42 @@ export function WorkDetailPage() {
   }
 
   const { work, streams, clips } = detail;
+  const isGame = isGameCategory(work.category);
+  const backTo = isGame ? "/games" : "/";
+  const backLabel = isGame ? "返回游戏库" : "返回影音库";
   const categoryLabel = siteConfig.workCategories[work.category].label;
-  const statusLabel = siteConfig.workStatuses[work.status].label;
-  const progressText = formatWorkProgressSummary(work);
+  const statusLabel = getWorkStatusLabel(work.status, work.category);
+  const progressText = isGame
+    ? work.progressSummary?.trim() || null
+    : formatWorkProgressSummary(work);
   const progressPercent =
-    work.currentEpisode !== null &&
-    work.totalEpisodes !== null &&
-    work.totalEpisodes > 0
-      ? Math.min(
-          100,
-          Math.max(0, Math.round((work.currentEpisode / work.totalEpisodes) * 100)),
-        )
-      : work.status === "completed"
-        ? 100
-        : null;
+    isGame || work.status === "dropped"
+      ? null
+      : work.currentEpisode !== null &&
+          work.currentEpisode > 0 &&
+          work.totalEpisodes !== null &&
+          work.totalEpisodes > 0
+        ? Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round((work.currentEpisode / work.totalEpisodes) * 100),
+            ),
+          )
+        : work.status === "completed"
+          ? 100
+          : null;
 
   return (
     <div className="min-w-0 space-y-7">
       {/* 顶部返回 */}
       <div>
         <Link
-          to="/"
+          to={backTo}
           className="inline-flex items-center gap-1.5 text-sm text-ink-secondary hover:text-ink transition-colors duration-150 rounded-control ui-focus-ring"
         >
           <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>返回作品库</span>
+          <span>{backLabel}</span>
         </Link>
       </div>
 
@@ -218,14 +231,18 @@ export function WorkDetailPage() {
           </div>
 
           <div className="space-y-2 max-w-md pt-0.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs sm:text-sm tabular-nums">
-              <span className="font-medium text-ink">{progressText}</span>
-              {progressPercent !== null && (
-                <span className="text-xs text-ink-muted">
-                  {progressPercent}%
+            {progressText && (
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs sm:text-sm tabular-nums">
+                <span className="font-medium text-ink leading-relaxed break-words">
+                  {progressText}
                 </span>
-              )}
-            </div>
+                {progressPercent !== null && (
+                  <span className="text-xs text-ink-muted shrink-0">
+                    {progressPercent}%
+                  </span>
+                )}
+              </div>
+            )}
             {progressPercent !== null && (
               <div
                 role="progressbar"
@@ -250,7 +267,7 @@ export function WorkDetailPage() {
         </div>
       </header>
 
-      {/* 核心区：扁平单列追更清单 */}
+      {/* 核心区：扁平单列清单（影音：追更清单 / 游戏：游玩记录） */}
       <section aria-labelledby="watchlist-heading" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-2">
@@ -258,7 +275,7 @@ export function WorkDetailPage() {
               id="watchlist-heading"
               className="text-base sm:text-lg font-semibold ui-display-heading"
             >
-              追更清单
+              {isGame ? "游玩记录" : "追更清单"}
             </h2>
             <span className="text-xs text-ink-muted tabular-nums">
               {streams.length} 场
@@ -301,6 +318,7 @@ export function WorkDetailPage() {
                 entry={entry}
                 workId={work.id}
                 orderNumber={orderNumber}
+                isGame={isGame}
               />
             ))}
           </div>

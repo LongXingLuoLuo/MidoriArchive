@@ -1,4 +1,5 @@
 import { buildBilibiliUrl, formatSeconds, normalizeBvid } from "@/shared/bilibili";
+import { getWorkStatusLabel } from "@/config/site.config";
 import type {
   PublicAboutDto,
   PublicStreamDetailDto,
@@ -7,6 +8,7 @@ import type {
   PublicWorkListResponse,
   WorkAnchor,
   WorkCategory,
+  WorkDomain,
   WorkStatus,
 } from "@/shared/types";
 
@@ -50,6 +52,7 @@ async function requestJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 export interface FetchPublicWorksParams {
+  group?: WorkDomain | "all";
   category?: WorkCategory | "all";
   status?: WorkStatus | "all";
   hasActiveVideo?: boolean;
@@ -61,6 +64,7 @@ export async function fetchPublicWorks(
   signal?: AbortSignal,
 ): Promise<PublicWorkListResponse> {
   const query = new URLSearchParams();
+  if (params.group) query.set("group", params.group);
   if (params.category && params.category !== "all") {
     query.set("category", params.category);
   }
@@ -239,21 +243,21 @@ export function formatStreamDuration(durationSec: number | null): string | null 
 }
 
 export function formatWorkProgressSummary(work: {
+  category?: WorkCategory;
   status: WorkStatus;
   currentEpisode: number | null;
   totalEpisodes: number | null;
+  progressSummary?: string | null;
 }): string {
+  if (work.category === "game") return work.progressSummary || getWorkStatusLabel(work.status, "game");
+  if (work.status === "completed_offline" && work.currentEpisode) {
+    return `直播至第 ${work.currentEpisode}${work.totalEpisodes ? `/${work.totalEpisodes}` : ""} 集 · 已私下补完`;
+  }
   if (work.currentEpisode !== null && work.totalEpisodes !== null) {
     return `已看 ${work.currentEpisode}/${work.totalEpisodes} 集`;
   }
   if (work.currentEpisode !== null) {
     return `已看 ${work.currentEpisode} 集`;
   }
-  if (work.status === "completed") {
-    return "已看完";
-  }
-  if (work.status === "paused") {
-    return "断章中";
-  }
-  return "正在看";
+  return getWorkStatusLabel(work.status, "watch");
 }

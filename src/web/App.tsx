@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
 import { Button } from "@/web/components/ui";
 import { AboutPage } from "@/web/pages/AboutPage";
+import { GamesPage } from "@/web/pages/GamesPage";
 import { StreamsPage } from "@/web/pages/StreamsPage";
 import { WorkDetailPage } from "@/web/pages/WorkDetailPage";
 import { WorksPage } from "@/web/pages/WorksPage";
@@ -35,11 +36,11 @@ function NotFoundView() {
         未找到该页面
       </h1>
       <p className="text-sm text-ink-secondary leading-relaxed">
-        链接地址可能已变更，你可以先返回作品库继续浏览。
+        链接地址可能已变更，你可以先返回影音库继续浏览。
       </p>
       <div className="pt-1">
         <Button asChild size="sm">
-          <Link to="/">返回作品库</Link>
+          <Link to="/">返回影音库</Link>
         </Button>
       </div>
     </section>
@@ -51,6 +52,7 @@ export function App() {
     <Routes>
       <Route element={<LayoutShell />}>
         <Route index element={<WorksPage />} />
+        <Route path="games" element={<GamesPage />} />
         <Route path="works/:slug" element={<WorkDetailPage />} />
         <Route path="streams" element={<StreamsPage />} />
         <Route path="about" element={<AboutPage />} />

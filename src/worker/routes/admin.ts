@@ -1,9 +1,9 @@
 import { Hono, type Context } from "hono";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { normalizeBvid } from "../../shared/bilibili";
 import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
-import { WORK_CATEGORY_VALUES } from "../../shared/types";
+import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, type WorkCategory } from "../../shared/types";
 import { createDb } from "../db";
 import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { ClipDto } from "../../shared/types";
@@ -23,8 +23,9 @@ const uid = nonempty.regex(/^\d+$/);
 const nullable = z.string().nullable().optional();
 const streamStatus = z.enum(["draft", "published", "archived"]);
 const workSchema = z.object({ slug: nonempty.optional(), category: z.enum(WORK_CATEGORY_VALUES), title: nonempty,
-  aliases: z.array(z.string()).optional(), status: z.enum(["in_progress", "completed", "paused"]).optional(),
+  aliases: z.array(z.string()).optional(), status: z.enum(WORK_STATUS_VALUES).optional(),
   currentEpisode: z.number().int().nonnegative().nullable().optional(), totalEpisodes: z.number().int().positive().nullable().optional(),
+  progressSummary: z.string().trim().max(120).nullable().optional().transform(value => value || null),
   externalRef: nullable, coverUrl: nullable, posterUrl: nullable }).strict();
 const linkSchema = z.object({ episodeEnd: z.number().int().positive().nullable().optional(), progressNote: nullable,
   sortOrder: z.number().int().optional(), syncCurrentEpisode: z.boolean().optional() }).strict();
@@ -80,8 +81,8 @@ adminRoutes.get("/bilibili/video", async c => {
 });
 
 adminRoutes.get("/works", async c => {
-  const { category, status, q, hasActiveVideo } = c.req.query();
-  const rows = (await db(c).select().from(works)).filter(x => (!category || x.category === category) && (!status || x.status === status) && (!q || x.searchText.includes(normalizeSearchText([q]))));
+  const { category, status, q, hasActiveVideo, group } = c.req.query();
+  const rows = (await db(c).select().from(works)).filter(x => (group !== "watch" || x.category !== "game") && (group !== "game" || x.category === "game") && (!category || x.category === category) && (!status || x.status === status) && (!q || x.searchText.includes(normalizeSearchText([q]))));
   const items = (await attachWorkStats(db(c), rows)).filter(x => hasActiveVideo !== "1" || x.activeVideoStreamCount > 0);
   return c.json({ ok: true, items });
 });
@@ -93,13 +94,15 @@ adminRoutes.get("/works/lookup", async c => {
   return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef === item.externalRef)?.id ?? null })), tmdbConfigured: !!c.env.TMDB_API_TOKEN?.trim(), warnings: result.warnings });
 });
 async function createWork(database: ReturnType<typeof createDb>, data: z.infer<typeof workSchema>) {
+  if (!isWorkStatusAllowed(data.category, data.status ?? "in_progress")) invalid("该分类不支持当前状态，请同时调整状态");
   const { aliases = [], slug, ...rest } = data; const id = crypto.randomUUID(); const timestamp = now();
-  await database.insert(works).values({ ...rest, externalRef: rest.externalRef?.trim() || null, slug: slug ?? await ensureUniqueSlug(database, works, data.title),
+  await database.insert(works).values({ ...rest, ...(data.category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), externalRef: rest.externalRef?.trim() || null, slug: slug ?? await ensureUniqueSlug(database, works, data.title),
     id, aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title, aliases }), createdAt: timestamp, updatedAt: timestamp });
   return (await getWorkDto(database, id))!;
 }
 adminRoutes.post("/works/batch", async c => {
   const { items } = await body(c, z.object({ items: z.array(workSchema).min(1).max(30) }).strict());
+  for (const item of items) if (!isWorkStatusAllowed(item.category, item.status ?? "in_progress")) invalid("该分类不支持当前状态，请同时调整状态");
   const created = [], existing = []; const database = db(c);
   for (const item of items) {
     const [old] = item.externalRef?.trim() ? await database.select().from(works).where(eq(works.externalRef, item.externalRef.trim())) : [];
@@ -117,8 +120,12 @@ adminRoutes.get("/works/:id", async c => { const item = await getWorkDto(db(c), 
 adminRoutes.patch("/works/:id", async c => {
   const data = await body(c, workSchema.partial()); const database = db(c); const id = c.req.param("id");
   const [old] = await database.select().from(works).where(eq(works.id, id)); if (!old) missing();
+  const category = data.category ?? old.category as WorkCategory;
+  if (!isWorkStatusAllowed(category, data.status ?? old.status)) invalid("该分类不支持当前状态，请同时调整状态");
   const aliases = data.aliases ?? toWorkDto(old).aliases; const { aliases: _, ...rest } = data;
-  await database.update(works).set({ ...rest, aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title ?? old.title, aliases }), updatedAt: now() }).where(eq(works.id, id));
+  const updated = await database.update(works).set({ ...rest, ...(category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title ?? old.title, aliases }), updatedAt: now() }).where(and(eq(works.id, id), eq(works.category, old.category), eq(works.status, old.status))).returning({ id: works.id });
+  if (!updated.length) throw new ApiError(409, "作品分类或状态已被并发修改，请刷新后重试");
+  if (category === "game") await database.update(streamWorks).set({ episodeEnd: null }).where(and(eq(streamWorks.workId, id), isNotNull(streamWorks.episodeEnd)));
   await rebuildStreamsForWork(database, id); return c.json({ ok: true, item: await getWorkDto(database, id) });
 });
 adminRoutes.delete("/works/:id", async c => {
@@ -131,10 +138,15 @@ adminRoutes.delete("/works/:id", async c => {
 async function linkWork(database: ReturnType<typeof createDb>, streamId: string, workId: string, data: z.infer<typeof linkSchema>) {
   const [work] = await database.select().from(works).where(eq(works.id, workId)); if (!work) invalid("Unknown work ID");
   const { syncCurrentEpisode, ...link } = data; const timestamp = now();
+  if (work.category === "game") link.episodeEnd = null;
   await database.insert(streamWorks).values({ ...link, streamId, workId, createdAt: timestamp, updatedAt: timestamp })
     .onConflictDoUpdate({ target: [streamWorks.streamId, streamWorks.workId], set: { ...link, updatedAt: timestamp } });
-  if (syncCurrentEpisode !== false && link.episodeEnd != null && link.episodeEnd > (work.currentEpisode ?? 0))
-    await database.update(works).set({ currentEpisode: link.episodeEnd, updatedAt: timestamp }).where(eq(works.id, workId));
+  if (link.episodeEnd != null) await database.update(streamWorks).set({ episodeEnd: null }).where(and(
+    eq(streamWorks.streamId, streamId), eq(streamWorks.workId, workId),
+    inArray(streamWorks.workId, database.select({ id: works.id }).from(works).where(eq(works.category, "game"))),
+  ));
+  if (work.category !== "game" && syncCurrentEpisode !== false && link.episodeEnd != null && link.episodeEnd > (work.currentEpisode ?? 0))
+    await database.update(works).set({ currentEpisode: link.episodeEnd, updatedAt: timestamp }).where(and(eq(works.id, workId), ne(works.category, "game")));
   await rebuildStreamSearchText(database, streamId);
 }
 async function videoMetadata(database: ReturnType<typeof createDb>, bvidInput: string) {

@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { siteConfig } from "@/config/site.config";
+import { getWorkStatusLabel } from "@/config/site.config";
 import { formatSeconds } from "@/shared/bilibili";
 import type {
   StreamDetailDto,
@@ -100,6 +100,7 @@ const INITIAL_ADMIN_WORKS: readonly WorkDto[] = [
     status: "in_progress",
     currentEpisode: 18,
     totalEpisodes: 76,
+    progressSummary: null,
     externalRef: "tmdb:tv:46298",
     coverUrl: LANDSCAPE_COVER_PRIMARY,
     posterUrl: PORTRAIT_POSTER_SAMPLE,
@@ -117,6 +118,7 @@ const INITIAL_ADMIN_WORKS: readonly WorkDto[] = [
     status: "completed",
     currentEpisode: 2,
     totalEpisodes: 2,
+    progressSummary: null,
     externalRef: "bangumi:311",
     coverUrl: null,
     posterUrl: PORTRAIT_POSTER_SAMPLE,
@@ -134,6 +136,7 @@ const INITIAL_ADMIN_WORKS: readonly WorkDto[] = [
     status: "paused",
     currentEpisode: 4,
     totalEpisodes: 12,
+    progressSummary: null,
     externalRef: null,
     coverUrl: null,
     posterUrl: null,
@@ -141,6 +144,24 @@ const INITIAL_ADMIN_WORKS: readonly WorkDto[] = [
     activeVideoStreamCount: 0,
     createdAt: "2026-02-14T00:00:00Z",
     updatedAt: "2026-04-02T09:00:00Z",
+  },
+  {
+    id: "dev-admin-work-4",
+    slug: "dev-admin-game",
+    category: "game",
+    title: "黑神话：悟空 · 游戏域内联进度摘要与 7 档状态",
+    aliases: ["Black Myth: Wukong"],
+    status: "in_progress",
+    currentEpisode: null,
+    totalEpisodes: null,
+    progressSummary: "一周目通关 · 隐藏结局探索中",
+    externalRef: "steam:2358720",
+    coverUrl: LANDSCAPE_COVER_SECONDARY,
+    posterUrl: null,
+    streamCount: 5,
+    activeVideoStreamCount: 4,
+    createdAt: "2026-03-20T00:00:00Z",
+    updatedAt: "2026-04-14T15:00:00Z",
   },
 ];
 
@@ -434,6 +455,13 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
         ]),
       ),
   );
+  const [progressSummaryDrafts, setProgressSummaryDrafts] = useState<
+    Record<string, string>
+  >(() =>
+    Object.fromEntries(
+      INITIAL_ADMIN_WORKS.map((work) => [work.id, work.progressSummary ?? ""]),
+    ),
+  );
   const [workFeedback, setWorkFeedback] = useState<string | null>(null);
 
   // InboxStreamRow 交互状态
@@ -484,7 +512,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
       ),
     );
     setWorkFeedback(
-      `已将《${target.title}》状态切换为「${siteConfig.workStatuses[nextStatus].label}」。`,
+      `已将《${target.title}》状态切换为「${getWorkStatusLabel(nextStatus, target.category)}」。`,
     );
   };
 
@@ -526,6 +554,32 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
     );
   };
 
+  const handleWorkProgressSummaryChange = (target: WorkDto, value: string) => {
+    setProgressSummaryDrafts((prev) => ({ ...prev, [target.id]: value }));
+  };
+
+  const handleWorkProgressSummaryCommit = (target: WorkDto) => {
+    const raw = (progressSummaryDrafts[target.id] ?? "").trim();
+    const nextValue = raw || null;
+    const prevValue = target.progressSummary?.trim() || null;
+    if (nextValue === prevValue) return;
+
+    setAdminWorks((prev) =>
+      prev.map((item) =>
+        item.id === target.id ? { ...item, progressSummary: nextValue } : item,
+      ),
+    );
+    setProgressSummaryDrafts((prev) => ({
+      ...prev,
+      [target.id]: nextValue ?? "",
+    }));
+    setWorkFeedback(
+      nextValue === null
+        ? `已清空《${target.title}》的进度摘要。`
+        : `已保存《${target.title}》进度摘要：「${nextValue}」。`,
+    );
+  };
+
   const handleResetWorks = () => {
     setAdminWorks([...INITIAL_ADMIN_WORKS]);
     setEpisodeDrafts(
@@ -536,7 +590,12 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
         ]),
       ),
     );
-    setWorkFeedback("已恢复 3 张作品管理卡的初始示例数据。");
+    setProgressSummaryDrafts(
+      Object.fromEntries(
+        INITIAL_ADMIN_WORKS.map((work) => [work.id, work.progressSummary ?? ""]),
+      ),
+    );
+    setWorkFeedback("已恢复 4 张作品管理卡的初始示例数据。");
   };
 
   const allStreamsSelected =
@@ -922,7 +981,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
       <ShowcaseItemBlock
         id="admin-work-card"
         title="AdminWorkCard · 后台作品管理卡片"
-        note="3 列响应式网格展示 3 种典型封面与追更状态：16:9 追更中、2:3 竖图兜底已看完、无封面断章中。支持页内真实切换状态、± 微调集数与 ··· 菜单回显。"
+        note="展示影音与游戏双域管理卡：16:9 追更中、2:3 竖图兜底已看完、无封面断章中，以及游戏域内联进度摘要与 7 档状态。支持页内真实切换状态、± 微调集数、编辑进度摘要与 ··· 菜单回显。"
         action={
           <Button
             type="button"
@@ -951,10 +1010,13 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
                 key={work.id}
                 work={work}
                 episodeDraft={episodeDrafts[work.id]}
+                progressSummaryDraft={progressSummaryDrafts[work.id]}
                 onStatusChange={handleWorkStatusChange}
                 onEpisodeChange={handleWorkEpisodeChange}
                 onEpisodeCommit={handleWorkEpisodeCommit}
                 onEpisodeStep={handleWorkEpisodeStep}
+                onProgressSummaryChange={handleWorkProgressSummaryChange}
+                onProgressSummaryCommit={handleWorkProgressSummaryCommit}
                 onOpenArtwork={(target) =>
                   setWorkFeedback(`已点击《${target.title}》的「更换封面 / 海报」菜单。`)
                 }

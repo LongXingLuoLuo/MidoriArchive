@@ -5,9 +5,18 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { Loader2, Plus, Search, X } from "lucide-react";
-import { siteConfig } from "@/config/site.config";
-import type { WorkCategory, WorkDto, WorkStatus } from "@/shared/types";
+import { Film, Gamepad2, Loader2, Plus, Search, X } from "lucide-react";
+import {
+  WATCH_CATEGORY_VALUES,
+  getAllowedWorkStatuses,
+  getWorkDomain,
+  isGameCategory,
+  isWorkStatusAllowed,
+  type WorkCategory,
+  type WorkDomain,
+  type WorkDto,
+  type WorkStatus,
+} from "@/shared/types";
 import {
   batchCreateWorks,
   createWork,
@@ -45,13 +54,20 @@ import {
 import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
+  GAME_STATUSES,
+  WATCH_STATUSES,
   WORK_CATEGORIES,
-  WORK_STATUSES,
   extractErrorMessage,
   getWorkCategoryLabel,
+  getWorkStatusLabel,
   isAbortError,
   parseAliasesInput,
 } from "@/web/pages/admin/adminUtils";
+
+const DOMAIN_TABS: readonly { value: WorkDomain; label: string }[] = [
+  { value: "watch", label: "影音库" },
+  { value: "game", label: "游戏库" },
+];
 
 interface ManualEditFormState {
   title: string;
@@ -60,6 +76,7 @@ interface ManualEditFormState {
   status: WorkStatus;
   currentEpisode: string;
   totalEpisodes: string;
+  progressSummary: string;
   coverUrl: string;
   posterUrl: string;
 }
@@ -82,12 +99,17 @@ function workToManualEditForm(work: WorkDto): ManualEditFormState {
       work.currentEpisode !== null ? String(work.currentEpisode) : "",
     totalEpisodes:
       work.totalEpisodes !== null ? String(work.totalEpisodes) : "",
+    progressSummary: work.progressSummary ?? "",
     coverUrl: work.coverUrl ?? "",
     posterUrl: work.posterUrl ?? "",
   };
 }
 
 export function WorksManager() {
+  const [activeDomain, setActiveDomain] = useState<WorkDomain>("watch");
+  const activeDomainRef = useRef<WorkDomain>(activeDomain);
+  activeDomainRef.current = activeDomain;
+  const [reloadTick, setReloadTick] = useState(0);
   const [categoryFilter, setCategoryFilter] = useState<WorkCategory | "">("");
   const [statusFilter, setStatusFilter] = useState<WorkStatus | "">("");
   const [onlyActiveVideo, setOnlyActiveVideo] = useState(false);
@@ -99,13 +121,20 @@ export function WorksManager() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // 卡片内联集数草稿值
+  // 卡片内联集数与游戏进度摘要草稿值
   const [episodeDrafts, setEpisodeDrafts] = useState<Record<string, string>>(
     {},
   );
+  const [progressSummaryDrafts, setProgressSummaryDrafts] = useState<
+    Record<string, string>
+  >({});
   const [episodeBusyId, setEpisodeBusyId] = useState<string | null>(null);
+  const [progressSummaryBusyId, setProgressSummaryBusyId] = useState<
+    string | null
+  >(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const savingEpRef = useRef<Set<string>>(new Set());
+  const savingSummaryRef = useRef<Set<string>>(new Set());
 
   // 「添加作品」批量建档弹窗
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -119,6 +148,8 @@ export function WorksManager() {
     useState<WorkCategory>("anime");
   const [reclassifyStatus, setReclassifyStatus] =
     useState<WorkStatus>("in_progress");
+  const [reclassifyProgressSummary, setReclassifyProgressSummary] =
+    useState("");
   const [savingReclassify, setSavingReclassify] = useState(false);
 
   // 手动录入冷门作品：完整「编辑」弹窗
@@ -158,7 +189,8 @@ export function WorksManager() {
     try {
       const items = await listWorks(
         {
-          category: categoryFilter,
+          group: activeDomain,
+          category: activeDomain === "watch" ? categoryFilter : "",
           status: statusFilter,
           q: debouncedQuery,
           hasActiveVideo: onlyActiveVideo,
@@ -174,20 +206,39 @@ export function WorksManager() {
           ]),
         ),
       );
+      setProgressSummaryDrafts(
+        Object.fromEntries(
+          items.map((item) => [item.id, item.progressSummary ?? ""]),
+        ),
+      );
     } catch (err) {
       if (isAbortError(err)) return;
       setLoadError(extractErrorMessage(err));
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [categoryFilter, statusFilter, debouncedQuery, onlyActiveVideo]);
+  }, [
+    activeDomain,
+    categoryFilter,
+    statusFilter,
+    debouncedQuery,
+    onlyActiveVideo,
+  ]);
 
   useEffect(() => {
     void loadWorks();
     return () => {
       abortRef.current?.abort();
     };
-  }, [loadWorks]);
+  }, [loadWorks, reloadTick]);
+
+  const handleSwitchDomain = (nextDomain: WorkDomain) => {
+    if (nextDomain === activeDomain) return;
+    activeDomainRef.current = nextDomain;
+    setActiveDomain(nextDomain);
+    setCategoryFilter("");
+    setStatusFilter("");
+  };
 
   const handleResetFilters = () => {
     setCategoryFilter("");
@@ -204,6 +255,7 @@ export function WorksManager() {
   ) => {
     if (work.status === nextStatus) return;
     const prevStatus = work.status;
+    const workDomain = getWorkDomain(work.category);
     setStatusBusyId(work.id);
     setWorks((prev) =>
       prev.map((item) =>
@@ -212,24 +264,29 @@ export function WorksManager() {
     );
     try {
       const updated = await updateWork(work.id, { status: nextStatus });
+      toast.success(
+        `《${work.title}》状态已更新为「${getWorkStatusLabel(nextStatus, work.category)}」`,
+      );
+      if (activeDomainRef.current !== workDomain) {
+        return;
+      }
       setWorks((prev) =>
         prev.map((item) => (item.id === work.id ? updated : item)),
       );
-      toast.success(
-        `《${work.title}》状态已更新为「${siteConfig.workStatuses[nextStatus].label}」`,
-      );
       if (statusFilter && statusFilter !== nextStatus) {
-        await loadWorks();
+        setReloadTick((n) => n + 1);
       }
     } catch (err) {
-      setWorks((prev) =>
-        prev.map((item) =>
-          item.id === work.id ? { ...item, status: prevStatus } : item,
-        ),
-      );
+      if (activeDomainRef.current === workDomain) {
+        setWorks((prev) =>
+          prev.map((item) =>
+            item.id === work.id ? { ...item, status: prevStatus } : item,
+          ),
+        );
+      }
       toast.error(extractErrorMessage(err));
     } finally {
-      setStatusBusyId(null);
+      setStatusBusyId((prev) => (prev === work.id ? null : prev));
     }
   };
 
@@ -241,33 +298,38 @@ export function WorksManager() {
     if (work.currentEpisode === nextValue || savingEpRef.current.has(work.id)) {
       return;
     }
+    const workDomain = getWorkDomain(work.category);
     savingEpRef.current.add(work.id);
     setEpisodeBusyId(work.id);
     try {
       const updated = await updateWork(work.id, { currentEpisode: nextValue });
-      setWorks((prev) =>
-        prev.map((item) => (item.id === work.id ? updated : item)),
-      );
-      setEpisodeDrafts((prev) => ({
-        ...prev,
-        [work.id]:
-          updated.currentEpisode !== null ? String(updated.currentEpisode) : "",
-      }));
+      if (activeDomainRef.current === workDomain) {
+        setWorks((prev) =>
+          prev.map((item) => (item.id === work.id ? updated : item)),
+        );
+        setEpisodeDrafts((prev) => ({
+          ...prev,
+          [work.id]:
+            updated.currentEpisode !== null ? String(updated.currentEpisode) : "",
+        }));
+      }
       toast.success(
         nextValue === null
           ? `已清空《${work.title}》已看集数`
           : `《${work.title}》已更新至第 ${nextValue} 集`,
       );
     } catch (err) {
-      setEpisodeDrafts((prev) => ({
-        ...prev,
-        [work.id]:
-          work.currentEpisode !== null ? String(work.currentEpisode) : "",
-      }));
+      if (activeDomainRef.current === workDomain) {
+        setEpisodeDrafts((prev) => ({
+          ...prev,
+          [work.id]:
+            work.currentEpisode !== null ? String(work.currentEpisode) : "",
+        }));
+      }
       toast.error(extractErrorMessage(err));
     } finally {
       savingEpRef.current.delete(work.id);
-      setEpisodeBusyId(null);
+      setEpisodeBusyId((prev) => (prev === work.id ? null : prev));
     }
   };
 
@@ -295,6 +357,56 @@ export function WorksManager() {
     const next = Math.max(0, base + delta);
     setEpisodeDrafts((prev) => ({ ...prev, [work.id]: String(next) }));
     await commitCurrentEpisode(work, next);
+  };
+
+  // ==================== 游戏卡片内静默保存进度摘要 ====================
+  const handleSaveInlineProgressSummary = async (work: WorkDto) => {
+    if (savingSummaryRef.current.has(work.id)) return;
+    const raw = (progressSummaryDrafts[work.id] ?? "").trim();
+    const nextValue = raw || null;
+    const prevValue = work.progressSummary?.trim() || null;
+
+    if (nextValue === prevValue) {
+      if ((progressSummaryDrafts[work.id] ?? "") !== (prevValue ?? "")) {
+        setProgressSummaryDrafts((prev) => ({
+          ...prev,
+          [work.id]: prevValue ?? "",
+        }));
+      }
+      return;
+    }
+
+    const workDomain = getWorkDomain(work.category);
+    savingSummaryRef.current.add(work.id);
+    setProgressSummaryBusyId(work.id);
+    try {
+      const updated = await updateWork(work.id, { progressSummary: nextValue });
+      if (activeDomainRef.current === workDomain) {
+        setWorks((prev) =>
+          prev.map((item) => (item.id === work.id ? updated : item)),
+        );
+        setProgressSummaryDrafts((prev) => ({
+          ...prev,
+          [work.id]: updated.progressSummary ?? "",
+        }));
+      }
+      toast.success(
+        nextValue === null
+          ? `已清空《${work.title}》进度摘要`
+          : `已更新《${work.title}》进度摘要`,
+      );
+    } catch (err) {
+      if (activeDomainRef.current === workDomain) {
+        setProgressSummaryDrafts((prev) => ({
+          ...prev,
+          [work.id]: work.progressSummary ?? "",
+        }));
+      }
+      toast.error(extractErrorMessage(err));
+    } finally {
+      savingSummaryRef.current.delete(work.id);
+      setProgressSummaryBusyId((prev) => (prev === work.id ? null : prev));
+    }
   };
 
   // ==================== 批量建档 / 手动建档 ====================
@@ -343,7 +455,19 @@ export function WorksManager() {
   const openReclassifyModal = (work: WorkDto) => {
     setReclassifyingWork(work);
     setReclassifyCategory(work.category);
-    setReclassifyStatus(work.status);
+    setReclassifyStatus(
+      isWorkStatusAllowed(work.category, work.status)
+        ? work.status
+        : "in_progress",
+    );
+    setReclassifyProgressSummary(work.progressSummary ?? "");
+  };
+
+  const handleReclassifyCategoryChange = (nextCategory: WorkCategory) => {
+    setReclassifyCategory(nextCategory);
+    if (!isWorkStatusAllowed(nextCategory, reclassifyStatus)) {
+      setReclassifyStatus("in_progress");
+    }
   };
 
   const handleReclassifySubmit = async (e: FormEvent) => {
@@ -351,9 +475,13 @@ export function WorksManager() {
     if (!reclassifyingWork) return;
     setSavingReclassify(true);
     try {
+      const isGameTarget = isGameCategory(reclassifyCategory);
       const updated = await updateWork(reclassifyingWork.id, {
         category: reclassifyCategory,
         status: reclassifyStatus,
+        ...(isGameTarget
+          ? { progressSummary: reclassifyProgressSummary.trim() || null }
+          : {}),
       });
       toast.success(
         `已将《${updated.title}》调整为「${getWorkCategoryLabel(updated.category)}」`,
@@ -378,29 +506,32 @@ export function WorksManager() {
     e.preventDefault();
     if (!editingManualWork || !manualEditForm) return;
     const errors: ManualEditErrors = {};
+    const isGameTarget = isGameCategory(manualEditForm.category);
 
     const trimmedTitle = manualEditForm.title.trim();
     if (!trimmedTitle) errors.title = "请填写作品名称";
 
     let currentEpisodeNum: number | null = null;
-    const trimmedCur = manualEditForm.currentEpisode.trim();
-    if (trimmedCur) {
-      const parsed = Number(trimmedCur);
-      if (!Number.isSafeInteger(parsed) || parsed < 0) {
-        errors.currentEpisode = "已看集数需为非负整数";
-      } else {
-        currentEpisodeNum = parsed;
-      }
-    }
-
     let totalEpisodesNum: number | null = null;
-    const trimmedEp = manualEditForm.totalEpisodes.trim();
-    if (trimmedEp) {
-      const parsed = Number(trimmedEp);
-      if (!Number.isSafeInteger(parsed) || parsed < 1) {
-        errors.totalEpisodes = "总集数需为正整数";
-      } else {
-        totalEpisodesNum = parsed;
+    if (!isGameTarget) {
+      const trimmedCur = manualEditForm.currentEpisode.trim();
+      if (trimmedCur) {
+        const parsed = Number(trimmedCur);
+        if (!Number.isSafeInteger(parsed) || parsed < 0) {
+          errors.currentEpisode = "已看集数需为非负整数";
+        } else {
+          currentEpisodeNum = parsed;
+        }
+      }
+
+      const trimmedEp = manualEditForm.totalEpisodes.trim();
+      if (trimmedEp) {
+        const parsed = Number(trimmedEp);
+        if (!Number.isSafeInteger(parsed) || parsed < 1) {
+          errors.totalEpisodes = "总集数需为正整数";
+        } else {
+          totalEpisodesNum = parsed;
+        }
       }
     }
 
@@ -435,8 +566,11 @@ export function WorksManager() {
         category: manualEditForm.category,
         aliases: parseAliasesInput(manualEditForm.aliasesText),
         status: manualEditForm.status,
-        currentEpisode: currentEpisodeNum,
-        totalEpisodes: totalEpisodesNum,
+        currentEpisode: isGameTarget ? null : currentEpisodeNum,
+        totalEpisodes: isGameTarget ? null : totalEpisodesNum,
+        progressSummary: isGameTarget
+          ? manualEditForm.progressSummary.trim() || null
+          : null,
         coverUrl: trimmedCover || null,
         posterUrl: trimmedPoster || null,
       });
@@ -468,13 +602,18 @@ export function WorksManager() {
     }
   };
 
+  const isGameDomain = activeDomain === "game";
+  const statusOptions = isGameDomain ? GAME_STATUSES : WATCH_STATUSES;
   const hasFilters = Boolean(
-    categoryFilter || statusFilter || onlyActiveVideo || searchInput.trim(),
+    (!isGameDomain && categoryFilter) ||
+      statusFilter ||
+      onlyActiveVideo ||
+      searchInput.trim(),
   );
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头：标题 + 计数 + 主按钮 + 分类切换与工具筛选条 */}
+      {/* 顶部页头：标题 + 计数 + 主按钮 + 双域切换 Tab 与工具筛选条 */}
       <AdminPageHeader
         title="作品微调"
         count={loading ? "..." : `${works.length} 部`}
@@ -488,35 +627,40 @@ export function WorksManager() {
           <div className="space-y-3">
             <div
               role="tablist"
-              aria-label="按分类筛选作品"
-              className="flex items-center gap-4 overflow-x-auto border-b border-line"
+              aria-label="切换影音库与游戏库"
+              className="flex items-center gap-5 overflow-x-auto border-b border-line"
             >
-              {(
-                [
-                  { value: "", label: "全部" },
-                  ...WORK_CATEGORIES.map((cat) => ({
-                    value: cat,
-                    label: getWorkCategoryLabel(cat),
-                  })),
-                ] as const
-              ).map((tab) => {
-                const active = categoryFilter === tab.value;
+              {DOMAIN_TABS.map((tab) => {
+                const active = activeDomain === tab.value;
                 return (
                   <button
-                    key={tab.value || "all"}
+                    key={tab.value}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setCategoryFilter(tab.value)}
+                    onClick={() => handleSwitchDomain(tab.value)}
                     className={cn(
-                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                      "relative inline-flex items-center gap-1.5 pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
                       "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                       active
                         ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
                         : "text-ink-muted hover:text-ink font-normal",
                     )}
                   >
-                    {tab.label}
+                    {tab.value === "watch" ? (
+                      <Film
+                        className="size-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Gamepad2
+                        className="size-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{tab.label}</span>
                   </button>
                 );
               })}
@@ -531,7 +675,11 @@ export function WorksManager() {
                 />
                 <input
                   type="search"
-                  aria-label="搜索作品名称、别称或 Slug"
+                  aria-label={
+                    isGameDomain
+                      ? "搜索游戏名称、别称或 Slug"
+                      : "搜索影音名称、别称或 Slug"
+                  }
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -540,7 +688,11 @@ export function WorksManager() {
                       setDebouncedQuery(searchInput.trim());
                     }
                   }}
-                  placeholder="搜索作品名称、别称或 Slug..."
+                  placeholder={
+                    isGameDomain
+                      ? "搜索游戏名称、别称或 Slug..."
+                      : "搜索影音名称、别称或 Slug..."
+                  }
                   className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
                 />
                 {searchInput ? (
@@ -563,7 +715,35 @@ export function WorksManager() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="w-28">
+                {!isGameDomain ? (
+                  <div className="w-32">
+                    <Select
+                      value={categoryFilter || "all"}
+                      onValueChange={(val) =>
+                        setCategoryFilter(
+                          val === "all" ? "" : (val as WorkCategory),
+                        )
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="按影音分类筛选"
+                        className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部分类</SelectItem>
+                        {WATCH_CATEGORY_VALUES.map((cat) => (
+                          <SelectItem key={cat} value={cat}>
+                            {getWorkCategoryLabel(cat)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+
+                <div className="w-32">
                   <Select
                     value={statusFilter || "all"}
                     onValueChange={(val) =>
@@ -571,16 +751,18 @@ export function WorksManager() {
                     }
                   >
                     <SelectTrigger
-                      aria-label="按进度状态筛选"
+                      aria-label={
+                        isGameDomain ? "按游玩状态筛选" : "按追更状态筛选"
+                      }
                       className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">全部状态</SelectItem>
-                      {WORK_STATUSES.map((st) => (
+                      {statusOptions.map((st) => (
                         <SelectItem key={st} value={st}>
-                          {siteConfig.workStatuses[st].label}
+                          {getWorkStatusLabel(st, activeDomain)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -641,7 +823,9 @@ export function WorksManager() {
             message={
               hasFilters
                 ? "没有匹配当前筛选条件的作品。"
-                : "作品库暂无条目，可从外部目录批量建档。"
+                : isGameDomain
+                  ? "游戏库暂无条目，可从外部目录批量建档。"
+                  : "影音库暂无条目，可从外部目录批量建档。"
             }
             action={
               hasFilters ? (
@@ -672,8 +856,10 @@ export function WorksManager() {
                 key={work.id}
                 work={work}
                 episodeDraft={episodeDrafts[work.id]}
+                progressSummaryDraft={progressSummaryDrafts[work.id]}
                 statusBusy={statusBusyId === work.id}
                 episodeBusy={episodeBusyId === work.id}
+                progressSummaryBusy={progressSummaryBusyId === work.id}
                 onStatusChange={(target, nextStatus) =>
                   void handleInlineStatusChange(target, nextStatus)
                 }
@@ -683,6 +869,15 @@ export function WorksManager() {
                 onEpisodeCommit={(target) => void handleSaveInlineEpisode(target)}
                 onEpisodeStep={(target, delta) =>
                   void handleStepEpisode(target, delta)
+                }
+                onProgressSummaryChange={(target, value) =>
+                  setProgressSummaryDrafts((prev) => ({
+                    ...prev,
+                    [target.id]: value,
+                  }))
+                }
+                onProgressSummaryCommit={(target) =>
+                  void handleSaveInlineProgressSummary(target)
                 }
                 onOpenArtwork={setArtworkWork}
                 onOpenRebind={setRebindWork}
@@ -702,12 +897,17 @@ export function WorksManager() {
         onClose={() => {
           if (!creatingWorks) setCreateModalOpen(false);
         }}
-        title="从外部目录批量建档"
-        subtitle="检索 Bangumi / TMDB / Steam 目录批量勾选入库，冷门作品支持手动录入。"
+        title={isGameDomain ? "添加游戏作品" : "添加影音作品"}
+        subtitle={
+          isGameDomain
+            ? "检索 Steam / Bangumi 游戏目录批量勾选入库，冷门游戏支持手动录入。"
+            : "检索 Bangumi / TMDB 影音目录批量勾选入库，冷门作品支持手动录入。"
+        }
         size="lg"
       >
         <WorkLookupPicker
           mode="works"
+          lockedDomain={activeDomain}
           submitting={creatingWorks}
           onConfirmSelection={handleBatchCreateSelection}
           onManualCreate={handleManualCreate}
@@ -722,7 +922,7 @@ export function WorksManager() {
           if (!savingReclassify) setReclassifyingWork(null);
         }}
         title="调整作品分类与状态"
-        subtitle="外部托管作品可按需调整分类与追更状态。"
+        subtitle="外部托管作品可按需调整分类、状态与游戏进度摘要。"
         size="sm"
         footer={
           <>
@@ -785,7 +985,7 @@ export function WorksManager() {
                 <Select
                   value={reclassifyCategory}
                   onValueChange={(val) =>
-                    setReclassifyCategory(val as WorkCategory)
+                    handleReclassifyCategoryChange(val as WorkCategory)
                   }
                 >
                   <SelectTrigger aria-label="选择作品分类">
@@ -803,7 +1003,7 @@ export function WorksManager() {
 
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-ink-secondary">
-                  追更状态
+                  {isGameCategory(reclassifyCategory) ? "游玩状态" : "追更状态"}
                 </label>
                 <Select
                   value={reclassifyStatus}
@@ -811,19 +1011,42 @@ export function WorksManager() {
                     setReclassifyStatus(val as WorkStatus)
                   }
                 >
-                  <SelectTrigger aria-label="选择追更状态">
+                  <SelectTrigger
+                    aria-label={
+                      isGameCategory(reclassifyCategory)
+                        ? "选择游玩状态"
+                        : "选择追更状态"
+                    }
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {WORK_STATUSES.map((st) => (
+                    {getAllowedWorkStatuses(reclassifyCategory).map((st) => (
                       <SelectItem key={st} value={st}>
-                        {siteConfig.workStatuses[st].label}
+                        {getWorkStatusLabel(st, reclassifyCategory)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
+
+            {isGameCategory(reclassifyCategory) ? (
+              <div className="space-y-1">
+                <label
+                  htmlFor="reclassify-progress-summary"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  进度摘要（选填）
+                </label>
+                <Input
+                  id="reclassify-progress-summary"
+                  placeholder="一句进度摘要，如：一周目通关 · DLC 进行中"
+                  value={reclassifyProgressSummary}
+                  onChange={(e) => setReclassifyProgressSummary(e.target.value)}
+                />
+              </div>
+            ) : null}
           </form>
         ) : null}
       </AdminModal>
@@ -838,7 +1061,7 @@ export function WorksManager() {
           }
         }}
         title="编辑手动录入作品"
-        subtitle="可修改冷门手动作品的基础元数据、集数进度与双图链接。"
+        subtitle="可修改冷门手动作品的基础元数据、进度信息与双图链接。"
         size="md"
         footer={
           <>
@@ -914,11 +1137,26 @@ export function WorksManager() {
                 </label>
                 <Select
                   value={manualEditForm.category}
-                  onValueChange={(val) =>
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, category: val as WorkCategory } : prev,
-                    )
-                  }
+                  onValueChange={(val) => {
+                    const nextCat = val as WorkCategory;
+                    setManualEditForm((prev) => {
+                      if (!prev) return prev;
+                      const nextStatus = isWorkStatusAllowed(
+                        nextCat,
+                        prev.status,
+                      )
+                        ? prev.status
+                        : "in_progress";
+                      return { ...prev, category: nextCat, status: nextStatus };
+                    });
+                    if (isGameCategory(nextCat)) {
+                      setManualEditErrors((prev) => ({
+                        ...prev,
+                        currentEpisode: undefined,
+                        totalEpisodes: undefined,
+                      }));
+                    }
+                  }}
                 >
                   <SelectTrigger aria-label="选择作品分类">
                     <SelectValue />
@@ -935,7 +1173,9 @@ export function WorksManager() {
 
               <div className="sm:col-span-3 space-y-1">
                 <label className="block text-xs font-medium text-ink-secondary">
-                  追更状态
+                  {isGameCategory(manualEditForm.category)
+                    ? "游玩状态"
+                    : "追更状态"}
                 </label>
                 <Select
                   value={manualEditForm.status}
@@ -945,86 +1185,123 @@ export function WorksManager() {
                     )
                   }
                 >
-                  <SelectTrigger aria-label="选择追更状态">
+                  <SelectTrigger
+                    aria-label={
+                      isGameCategory(manualEditForm.category)
+                        ? "选择游玩状态"
+                        : "选择追更状态"
+                    }
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {WORK_STATUSES.map((st) => (
-                      <SelectItem key={st} value={st}>
-                        {siteConfig.workStatuses[st].label}
-                      </SelectItem>
-                    ))}
+                    {getAllowedWorkStatuses(manualEditForm.category).map(
+                      (st) => (
+                        <SelectItem key={st} value={st}>
+                          {getWorkStatusLabel(st, manualEditForm.category)}
+                        </SelectItem>
+                      ),
+                    )}
                   </SelectContent>
                 </Select>
               </div>
 
-              <div className="sm:col-span-3 space-y-1">
-                <label
-                  htmlFor="edit-manual-cur"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  已看集数
-                </label>
-                <Input
-                  id="edit-manual-cur"
-                  type="number"
-                  min={0}
-                  step={1}
-                  aria-invalid={Boolean(manualEditErrors.currentEpisode)}
-                  value={manualEditForm.currentEpisode}
-                  onChange={(e) => {
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, currentEpisode: e.target.value } : prev,
-                    );
-                    if (manualEditErrors.currentEpisode) {
-                      setManualEditErrors((prev) => ({
-                        ...prev,
-                        currentEpisode: undefined,
-                      }));
+              {isGameCategory(manualEditForm.category) ? (
+                <div className="sm:col-span-6 space-y-1">
+                  <label
+                    htmlFor="edit-manual-summary"
+                    className="block text-xs font-medium text-ink-secondary"
+                  >
+                    进度摘要（选填）
+                  </label>
+                  <Input
+                    id="edit-manual-summary"
+                    placeholder="一句进度摘要，如：一周目通关 · DLC 进行中"
+                    value={manualEditForm.progressSummary}
+                    onChange={(e) =>
+                      setManualEditForm((prev) =>
+                        prev
+                          ? { ...prev, progressSummary: e.target.value }
+                          : prev,
+                      )
                     }
-                  }}
-                  className="font-mono tabular-nums"
-                />
-                {manualEditErrors.currentEpisode ? (
-                  <p className="text-xs text-status-danger">
-                    {manualEditErrors.currentEpisode}
-                  </p>
-                ) : null}
-              </div>
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="sm:col-span-3 space-y-1">
+                    <label
+                      htmlFor="edit-manual-cur"
+                      className="block text-xs font-medium text-ink-secondary"
+                    >
+                      已看集数
+                    </label>
+                    <Input
+                      id="edit-manual-cur"
+                      type="number"
+                      min={0}
+                      step={1}
+                      aria-invalid={Boolean(manualEditErrors.currentEpisode)}
+                      value={manualEditForm.currentEpisode}
+                      onChange={(e) => {
+                        setManualEditForm((prev) =>
+                          prev
+                            ? { ...prev, currentEpisode: e.target.value }
+                            : prev,
+                        );
+                        if (manualEditErrors.currentEpisode) {
+                          setManualEditErrors((prev) => ({
+                            ...prev,
+                            currentEpisode: undefined,
+                          }));
+                        }
+                      }}
+                      className="font-mono tabular-nums"
+                    />
+                    {manualEditErrors.currentEpisode ? (
+                      <p className="text-xs text-status-danger">
+                        {manualEditErrors.currentEpisode}
+                      </p>
+                    ) : null}
+                  </div>
 
-              <div className="sm:col-span-3 space-y-1">
-                <label
-                  htmlFor="edit-manual-ep"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  总集数（选填）
-                </label>
-                <Input
-                  id="edit-manual-ep"
-                  type="number"
-                  min={1}
-                  step={1}
-                  aria-invalid={Boolean(manualEditErrors.totalEpisodes)}
-                  value={manualEditForm.totalEpisodes}
-                  onChange={(e) => {
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, totalEpisodes: e.target.value } : prev,
-                    );
-                    if (manualEditErrors.totalEpisodes) {
-                      setManualEditErrors((prev) => ({
-                        ...prev,
-                        totalEpisodes: undefined,
-                      }));
-                    }
-                  }}
-                  className="font-mono tabular-nums"
-                />
-                {manualEditErrors.totalEpisodes ? (
-                  <p className="text-xs text-status-danger">
-                    {manualEditErrors.totalEpisodes}
-                  </p>
-                ) : null}
-              </div>
+                  <div className="sm:col-span-3 space-y-1">
+                    <label
+                      htmlFor="edit-manual-ep"
+                      className="block text-xs font-medium text-ink-secondary"
+                    >
+                      总集数（选填）
+                    </label>
+                    <Input
+                      id="edit-manual-ep"
+                      type="number"
+                      min={1}
+                      step={1}
+                      aria-invalid={Boolean(manualEditErrors.totalEpisodes)}
+                      value={manualEditForm.totalEpisodes}
+                      onChange={(e) => {
+                        setManualEditForm((prev) =>
+                          prev
+                            ? { ...prev, totalEpisodes: e.target.value }
+                            : prev,
+                        );
+                        if (manualEditErrors.totalEpisodes) {
+                          setManualEditErrors((prev) => ({
+                            ...prev,
+                            totalEpisodes: undefined,
+                          }));
+                        }
+                      }}
+                      className="font-mono tabular-nums"
+                    />
+                    {manualEditErrors.totalEpisodes ? (
+                      <p className="text-xs text-status-danger">
+                        {manualEditErrors.totalEpisodes}
+                      </p>
+                    ) : null}
+                  </div>
+                </>
+              )}
 
               <div className="sm:col-span-6 space-y-1">
                 <label

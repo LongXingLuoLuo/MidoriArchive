@@ -12,8 +12,12 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { siteConfig } from "@/config/site.config";
-import type { WorkDto, WorkStatus } from "@/shared/types";
+import {
+  getAllowedWorkStatuses,
+  isGameCategory,
+  type WorkDto,
+  type WorkStatus,
+} from "@/shared/types";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
   Badge,
@@ -26,27 +30,42 @@ import {
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import {
-  WORK_STATUSES,
   computeEpisodePercent,
   getWorkCategoryLabel,
+  getWorkStatusLabel,
 } from "@/web/pages/admin/adminUtils";
 
 function getWorkStatusDotClass(status: WorkStatus): string {
-  if (status === "completed") return "bg-status-ok";
-  if (status === "paused") return "bg-status-warn";
-  return "bg-ink";
+  switch (status) {
+    case "completed":
+    case "completed_offline":
+      return "bg-status-ok";
+    case "paused":
+      return "bg-status-warn";
+    case "in_progress":
+    case "recurring":
+      return "bg-ink";
+    case "tried":
+    case "dropped":
+      return "bg-ink-muted";
+  }
 }
 
 export interface AdminWorkCardProps {
   work: WorkDto;
   /** 受控已看集数草稿值；缺省时回退到 work.currentEpisode */
   episodeDraft?: string;
+  /** 受控游戏进度摘要草稿值；缺省时回退到 work.progressSummary */
+  progressSummaryDraft?: string;
   statusBusy?: boolean;
   episodeBusy?: boolean;
+  progressSummaryBusy?: boolean;
   onStatusChange?: (work: WorkDto, nextStatus: WorkStatus) => void;
   onEpisodeChange?: (work: WorkDto, value: string) => void;
   onEpisodeCommit?: (work: WorkDto) => void;
   onEpisodeStep?: (work: WorkDto, delta: -1 | 1) => void;
+  onProgressSummaryChange?: (work: WorkDto, value: string) => void;
+  onProgressSummaryCommit?: (work: WorkDto) => void;
   onOpenArtwork?: (work: WorkDto) => void;
   onOpenRebind?: (work: WorkDto) => void;
   onOpenClips?: (work: WorkDto) => void;
@@ -61,12 +80,16 @@ export interface AdminWorkCardProps {
 export function AdminWorkCard({
   work,
   episodeDraft,
+  progressSummaryDraft,
   statusBusy = false,
   episodeBusy = false,
+  progressSummaryBusy = false,
   onStatusChange,
   onEpisodeChange,
   onEpisodeCommit,
   onEpisodeStep,
+  onProgressSummaryChange,
+  onProgressSummaryCommit,
   onOpenArtwork,
   onOpenRebind,
   onOpenClips,
@@ -76,13 +99,16 @@ export function AdminWorkCard({
   className,
 }: AdminWorkCardProps) {
   const isManaged = work.externalRef !== null;
-  const percent = computeEpisodePercent(
-    work.currentEpisode,
-    work.totalEpisodes,
-  );
+  const isGame = isGameCategory(work.category);
+  const allowedStatuses = getAllowedWorkStatuses(work.category);
+  // 影音按实际 currentEpisode / totalEpisodes 展示（completed_offline 与 dropped 不强拉 100%）；游戏隐藏进度条
+  const percent = isGame
+    ? null
+    : computeEpisodePercent(work.currentEpisode, work.totalEpisodes);
   const draftEp =
     episodeDraft ??
     (work.currentEpisode !== null ? String(work.currentEpisode) : "");
+  const draftSummary = progressSummaryDraft ?? work.progressSummary ?? "";
 
   return (
     <article
@@ -138,7 +164,39 @@ export function AdminWorkCard({
             ) : null}
           </div>
 
-          {percent !== null ? (
+          {isGame ? (
+            <div className="pt-0.5">
+              <div className="relative flex items-center h-7 rounded-md bg-surface-muted/70 px-2 border border-transparent hover:border-line focus-within:border-line-strong focus-within:bg-surface transition-colors">
+                <input
+                  id={`work-summary-inline-${work.id}`}
+                  type="text"
+                  aria-label={`《${work.title}》进度摘要`}
+                  placeholder="一句进度摘要，如：一周目通关 · DLC 进行中"
+                  value={draftSummary}
+                  disabled={progressSummaryBusy}
+                  onChange={(e) =>
+                    onProgressSummaryChange?.(work, e.target.value)
+                  }
+                  onBlur={() => onProgressSummaryCommit?.(work)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  className="h-full w-full min-w-0 bg-transparent text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none disabled:opacity-60"
+                />
+                {progressSummaryBusy ? (
+                  <Loader2
+                    className="size-3 ml-1.5 shrink-0 animate-spin text-ink-muted"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : percent !== null ? (
             <div
               className="ui-progress-track h-1"
               role="progressbar"
@@ -154,14 +212,18 @@ export function AdminWorkCard({
           ) : null}
         </div>
 
-        {/* 单行清爽底部控制：轻量状态切换 + 静默轻底集数微调 + 次级收纳菜单 */}
+        {/* 单行清爽底部控制：轻量状态切换 + 影音集数微调（游戏隐藏） + 次级收纳菜单 */}
         <div className="mt-auto pt-2.5 border-t border-line/70 flex items-center justify-between gap-2 min-w-0">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
                 disabled={statusBusy}
-                aria-label={`切换《${work.title}》追更状态`}
+                aria-label={
+                  isGame
+                    ? `切换《${work.title}》游玩状态`
+                    : `切换《${work.title}》追更状态`
+                }
                 className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 <span
@@ -171,7 +233,7 @@ export function AdminWorkCard({
                     getWorkStatusDotClass(work.status),
                   )}
                 />
-                <span>{siteConfig.workStatuses[work.status].label}</span>
+                <span>{getWorkStatusLabel(work.status, work.category)}</span>
                 <ChevronDown
                   className="size-3 text-ink-muted"
                   strokeWidth={1.75}
@@ -179,8 +241,8 @@ export function AdminWorkCard({
                 />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-32">
-              {WORK_STATUSES.map((st) => (
+            <DropdownMenuContent align="start" className="w-36">
+              {allowedStatuses.map((st) => (
                 <DropdownMenuItem
                   key={st}
                   onSelect={() => onStatusChange?.(work, st)}
@@ -193,7 +255,7 @@ export function AdminWorkCard({
                     )}
                   />
                   <span className="flex-1">
-                    {siteConfig.workStatuses[st].label}
+                    {getWorkStatusLabel(st, work.category)}
                   </span>
                   {work.status === st ? (
                     <Check
@@ -208,68 +270,70 @@ export function AdminWorkCard({
           </DropdownMenu>
 
           <div className="flex items-center gap-1 shrink-0">
-            {/* 静默轻底集数微调 */}
-            <div className="inline-flex items-center h-7 rounded-md bg-surface-muted/70 px-0.5 border border-transparent hover:border-line focus-within:border-line-strong focus-within:bg-surface transition-colors">
-              <button
-                type="button"
-                disabled={episodeBusy || (work.currentEpisode ?? 0) <= 0}
-                onClick={() => onEpisodeStep?.(work, -1)}
-                aria-label={`减少《${work.title}》已看集数`}
-                className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-              >
-                <Minus
-                  className="size-3"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </button>
-              <input
-                id={`work-ep-inline-${work.id}`}
-                type="text"
-                inputMode="numeric"
-                aria-label={`《${work.title}》已看集数`}
-                placeholder="—"
-                value={draftEp}
-                disabled={episodeBusy}
-                onChange={(e) =>
-                  onEpisodeChange?.(work, e.target.value.replace(/\D/g, ""))
-                }
-                onBlur={() => onEpisodeCommit?.(work)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.currentTarget.blur();
-                  }
-                }}
-                className="h-full w-9 bg-transparent text-center font-mono tabular-nums text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none"
-              />
-              {work.totalEpisodes !== null ? (
-                <span className="pr-1 font-mono tabular-nums text-[11px] text-ink-muted select-none">
-                  /{work.totalEpisodes}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                disabled={episodeBusy}
-                onClick={() => onEpisodeStep?.(work, 1)}
-                aria-label={`增加《${work.title}》已看集数`}
-                className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-              >
-                {episodeBusy ? (
-                  <Loader2
-                    className="size-3 animate-spin"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Plus
+            {/* 影音：静默轻底集数微调；游戏不展示集数微调 */}
+            {!isGame ? (
+              <div className="inline-flex items-center h-7 rounded-md bg-surface-muted/70 px-0.5 border border-transparent hover:border-line focus-within:border-line-strong focus-within:bg-surface transition-colors">
+                <button
+                  type="button"
+                  disabled={episodeBusy || (work.currentEpisode ?? 0) <= 0}
+                  onClick={() => onEpisodeStep?.(work, -1)}
+                  aria-label={`减少《${work.title}》已看集数`}
+                  className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Minus
                     className="size-3"
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                )}
-              </button>
-            </div>
+                </button>
+                <input
+                  id={`work-ep-inline-${work.id}`}
+                  type="text"
+                  inputMode="numeric"
+                  aria-label={`《${work.title}》已看集数`}
+                  placeholder="—"
+                  value={draftEp}
+                  disabled={episodeBusy}
+                  onChange={(e) =>
+                    onEpisodeChange?.(work, e.target.value.replace(/\D/g, ""))
+                  }
+                  onBlur={() => onEpisodeCommit?.(work)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  className="h-full w-9 bg-transparent text-center font-mono tabular-nums text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none"
+                />
+                {work.totalEpisodes !== null ? (
+                  <span className="pr-1 font-mono tabular-nums text-[11px] text-ink-muted select-none">
+                    /{work.totalEpisodes}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={episodeBusy}
+                  onClick={() => onEpisodeStep?.(work, 1)}
+                  aria-label={`增加《${work.title}》已看集数`}
+                  className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                >
+                  {episodeBusy ? (
+                    <Loader2
+                      className="size-3 animate-spin"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Plus
+                      className="size-3"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </div>
+            ) : null}
 
             {/* 次级操作收纳菜单（换图 / 换源 / 分类或元数据 / 删除） */}
             <DropdownMenu>

@@ -1,12 +1,19 @@
 import { siteConfig } from "@/config/site.config";
 import { buildBilibiliUrl, formatSeconds, normalizeBvid } from "@/shared/bilibili";
-import { WORK_CATEGORY_VALUES } from "@/shared/types";
+import {
+  GAME_STATUS_VALUES,
+  WATCH_STATUS_VALUES,
+  WORK_CATEGORY_VALUES,
+  WORK_STATUS_VALUES,
+} from "@/shared/types";
 import type {
   BilibiliVideoLookupResult,
   DanmakusLiveDto,
+  GameWorkStatus,
   StreamStatus,
   TrackedUpRole,
   VideoAvailability,
+  WatchWorkStatus,
   WorkAnchor,
   WorkArtworkProvider,
   WorkLookupProvider,
@@ -14,6 +21,8 @@ import type {
 } from "@/shared/types";
 import { AdminApiError } from "@/web/api/admin";
 import type { BadgeProps } from "@/web/components/ui";
+
+export { getWorkStatusLabel } from "@/config/site.config";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
@@ -46,16 +55,18 @@ export const VIDEO_AVAILABILITY_META: Record<
 
 export const WORK_CATEGORIES = WORK_CATEGORY_VALUES;
 
-export const WORK_STATUSES: readonly WorkStatus[] = [
-  "in_progress",
-  "completed",
-  "paused",
-];
+export const WORK_STATUSES: readonly WorkStatus[] = WORK_STATUS_VALUES;
+export const WATCH_STATUSES: readonly WatchWorkStatus[] = WATCH_STATUS_VALUES;
+export const GAME_STATUSES: readonly GameWorkStatus[] = GAME_STATUS_VALUES;
 
 export const WORK_STATUS_VARIANT: Record<WorkStatus, BadgeVariant> = {
   in_progress: "accent",
   completed: "success",
+  completed_offline: "success",
+  recurring: "accent",
+  tried: "default",
   paused: "warn",
+  dropped: "default",
 };
 
 export const TRACKED_UP_ROLES: readonly TrackedUpRole[] = [

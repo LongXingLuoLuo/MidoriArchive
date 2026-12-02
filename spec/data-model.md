@@ -9,23 +9,24 @@
 ```text
   ┌──────────────┐          ┌────────────────┐          ┌──────────────┐
   │    works     │◄────────►│  stream_works  │◄────────►│   streams    │
-  │  (作品档案)   │  多对多   │ (场次作品关联   │  多对多   │  (直播场次)   │
-  └──────┬───────┘          │  + 可选集数备注)│          └──┬───────┬───┘
-         │                  └────────────────┘             │       │
-         │ 1:N (优先主挂)          (有明确日期时可选关联) ◄─┘       │ 1:N
-         ▼                                 ▲                       ▼
-  ┌──────────────┐                         │            ┌───────────────────┐
-  │    clips     │ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘            │   stream_videos   │
-  │ (自动收录切片)│                                      │   (完整录播池)     │
-  └──────────────┘                                      │ · 4 级作品精准落点 │
-                                                        │ · 降级课代表目录   │
+  │(物理单表作品) │  多对多   │ (场次作品关联   │  多对多   │  (直播场次)   │
+  │ watch / game │          │ + 可选集数/备注)│          └──┬───────┬───┘
+  └──────┬───────┘          └────────────────┘             │       │
+         │                  (有明确日期时可选关联) ◄────────┘       │ 1:N
+         │ 1:N (优先主挂)                ▲                         ▼
+         ▼                               │              ┌───────────────────┐
+  ┌──────────────┐                       │              │   stream_videos   │
+  │    clips     │ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘              │   (完整录播池)     │
+  │ (自动收录切片)│                                      │ · 4 级作品精准落点 │
+  └──────────────┘                                      │ · 降级课代表目录   │
                                                         └───────────────────┘
 
   全局支撑与风控层：tracked_ups (跟踪 UP 名单) · contributors (贡献者与特别鸣谢) · blocklist (UID/BV 黑名单)
                    site_settings (动态配置) · suggestions (粉丝协助预留) · ingest_jobs (采集日志)
 ```
 
-- **`works` ↔ `streams` 双向直连**：通过 `stream_works` 关联。作品详情页按直播日期排列「追更清单」，场次详情页反向列出当晚看过的作品。即使某场录播因版权缺失/失效，作品与场次关联档案依然完整保留。
+- **物理单表 `works`，前后端分域**：始终保持单张 `works` 主表（绝不物理拆表，完整保护 `stream_works`、`clips`、`stream_videos.work_anchors_json` 与 `suggestions` 的外键及多对多关联），在应用层按 `category` 逻辑划分为**影音域（`watch`）**与**游戏域（`game`）**。
+- **`works` ↔ `streams` 双向直连**：通过 `stream_works` 关联。作品详情页按直播日期排列「追更清单」（影音）或「游玩记录」（游戏），场次详情页反向列出当晚看剧/游玩的作品。即使某场录播因版权缺失/失效，作品与场次关联档案依然完整保留。
 - **`stream_videos` 挂于 `streams` 下**：承载该场直播的完整录播池（多录播员备份共存），并在单条录播记录内通过轻量 JSON 内聚「针对各关联作品的 4 级渐进落点」与「可选课代表目录」。
 - **`clips` 优先挂 `works`**：自动收录的直播切片以 `work_id` 为主归属（哪怕原场录播版权阵亡，作品页仍有切片可看）；仅当能明确锁定直播日期时顺带写入 `stream_id`（常驻杂谈/歌回切片也可仅挂 `stream_id`）。
 
@@ -33,13 +34,16 @@
 
 ## 2. 核心业务规则
 
-### 2.1 作品一级分类（严格 5 类）
-直接对齐外部数据源（Steam / TMDB / Bangumi）标准体裁，不拆分琐碎子类：
-- `game`：游戏
-- `movie`：电影（含真人电影、动画电影 / 剧场版）
-- `series`：剧集（含真人剧、特摄剧、纪录片）
-- `anime`：番剧（TV / Web 连载动画，默认按季建档）
-- `other`：其他（无法归入前四类的独立企划或特殊作品）
+### 2.1 作品分域与一级分类（物理单表 `works`，逻辑双域 `WorkDomain`）
+底层存储保持单张 `works` 主表不拆表，直接对齐外部数据源（Steam / TMDB / Bangumi）标准体裁维护严格 5 类 `category`，并在业务与接口层划分为两大逻辑域（`WorkDomain = 'watch' | 'game'`）：
+
+- **影音域（`watch`）**
+  - `anime`：番剧（TV / Web 连载动画，默认按季建档）
+  - `movie`：电影（含真人电影、动画电影 / 剧场版）
+  - `series`：剧集 / 纪录片（含真人剧、特摄剧、纪录片）
+  - `other`：其他兜底（无法归入前三类的非游戏独立企划或特殊作品）
+- **游戏域（`game`）**
+  - `game`：游戏
 
 > **双图与防盗链规范**：建档自动分离写入 16:9 横图 `cover_url` 与 2:3 竖图 `poster_url`；全站主卡片统一按 16:9 渲染（缺横图时以 `poster_url` 虚化铺底居中兜底），外链图片统一强制 `https://` 与 `referrerPolicy="no-referrer"`。
 
@@ -53,9 +57,29 @@
 | **L3 秒级空降** | 自动抓到课代表评论且匹配到作品起始时间戳 | `https://www.bilibili.com/video/{bvid}?p={page}&t={sec}` | 「空降 B 站（P{page} · mm:ss）」 |
 | **L4 全场兜底** | 单 P 整场录播且无课代表时间戳 | `https://www.bilibili.com/video/{bvid}` | 「去 B 站原稿（暂无精准定位）」 |
 
-### 2.3 作品集数进度松耦合
-- **场次侧绝不卡发布**：`stream_works` 中的 `episode_end`（本场看到第几集）与 `progress_note`（如「看到第 8 集」「一周目通关」）**全部可选**，AI 没提出来或人工不想填时直接留空发布。
-- **作品侧独立可控**：`works` 自身维护 `status`（`in_progress` 正在看 | `completed` 已看完 | `paused` 暂停/断章）、外部带入的 `total_episodes`，以及**可人工独立微调的 `current_episode`**（新建关联时可按需同步最大 `episode_end`，也可在后台随时直接改数字），前台自然展示 `已看 X / 总集数`。
+### 2.3 双域差异化状态与极简进度模型
+针对影音追剧（线性集数）与直播打游戏（非线性周目/常驻/浅尝）的天然差异，采用按域分流的状态体系与零重度表单设计：
+
+1. **差异化状态体系（`works.status`）**
+   - **影音域（`watch`，5 档）**：
+     - `in_progress`：正在看
+     - `completed`：已看完
+     - `completed_offline`：已私下补完
+     - `paused`：断章中
+     - `dropped`：已放弃
+   - **游戏域（`game`，7 档）**：
+     - `in_progress`：游玩中
+     - `completed`：已通关
+     - `completed_offline`：已私下通关
+     - `recurring`：常驻
+     - `tried`：浅尝 / 试玩
+     - `paused`：暂搁
+     - `dropped`：已放弃
+   - **「已私下补完」进度条诚实规则**：当影音作品标为 `completed_offline` 时，保留实际在直播间看过的集数进度条（`current_episode / total_episodes`），**绝不硬拉满 100%**，避免误导观众以为全集均有直播录播。
+
+2. **差异化字段与场次记录方式（极简、零重度表单）**
+   - **影音域（`watch`）**：继续保留 `works.current_episode` / `works.total_episodes`（支持后台独立微调），关联场次（`stream_works`）时可选记录 `episode_end`（自动向 `works.current_episode` 推进最大集数）与 `progress_note`；AI 未识别或人工留空均不卡发布。
+   - **游戏域（`game`）**：`works` 表仅新增 1 个可空文本字段 `progress_summary` 记录游戏的一句进度摘要（如「一周目通关 · DLC 进行中」），**不做运行平台、玩法标签等重度字段**；游戏禁用/忽略 `current_episode` 与 `total_episodes`，关联场次（`stream_works`）时不记录 `episode_end`、不触发集数自动同步，仅复用可选的 `progress_note` 记录本场阶段或备注。
 
 ### 2.4 时间轴彻底降级
 - **废除独立 `segments` 表与 7 类段落枚举**：不再维护跨表强外键时间轴节点，也不做手工时间轴编辑器。
@@ -78,17 +102,18 @@
 
 > 主键统一使用 `TEXT`（ULID/UUID），布尔值使用 `INTEGER`（`0`/`1`），时间戳统一使用 ISO-8601 UTC 字符串（`created_at` / `updated_at`）。直播日期 `stream_date` 统一按北京时间（`Asia/Shanghai`）开播当日 `YYYY-MM-DD` 记录，跨零点不拆分。
 
-### 3.1 `works`（作品档案）
+### 3.1 `works`（作品档案，物理单表承载 `watch` / `game` 双域）
 | 字段 | 类型 | 约束与说明 |
 | --- | --- | --- |
 | `id` | TEXT | **PK** |
 | `slug` | TEXT | `NOT NULL UNIQUE`，URL 友好唯一标识 |
-| `category` | TEXT | `NOT NULL`，5 类枚举：`game` \| `movie` \| `series` \| `anime` \| `other` |
+| `category` | TEXT | `NOT NULL`，5 类枚举：影音域 `anime` \| `movie` \| `series` \| `other`；游戏域 `game` |
 | `title` | TEXT | `NOT NULL`，作品主标题 |
 | `aliases_json` | TEXT | `NOT NULL DEFAULT '[]'`，JSON 字符串数组（别称/原名，供检索与 AI 匹配） |
-| `status` | TEXT | `NOT NULL DEFAULT 'in_progress'`，枚举：`in_progress` \| `completed` \| `paused` |
-| `current_episode` | INTEGER | 可空，当前已看集数（支持人工独立微调） |
-| `total_episodes` | INTEGER | 可空，总集数/总话数（外部元数据自动带入或手填） |
+| `status` | TEXT | `NOT NULL DEFAULT 'in_progress'`，按域校验枚举——影音 5 档：`in_progress` \| `completed` \| `completed_offline` \| `paused` \| `dropped`；游戏 7 档：`in_progress` \| `completed` \| `completed_offline` \| `recurring` \| `tried` \| `paused` \| `dropped` |
+| `current_episode` | INTEGER | 可空，当前已看集数（仅影音域使用，支持人工微调与场次推进；`completed_offline` 时保留实际直播集数；游戏域禁用/忽略） |
+| `total_episodes` | INTEGER | 可空，总集数/总话数（仅影音域使用，外部元数据带入或手填；游戏域禁用/忽略） |
+| `progress_summary` | TEXT | 可空，一句进度摘要（用于游戏域，如「一周目通关 · DLC 进行中」；不做平台/玩法等重字段） |
 | `external_ref` | TEXT | `UNIQUE` 可空，外部源唯一键（如 `bgm:400602`、`tmdb:tv:1399`、`steam:374320`） |
 | `cover_url` | TEXT | 可空，16:9 横版封面/剧照 `https://` URL |
 | `poster_url` | TEXT | 可空，2:3 竖版海报 `https://` URL |
@@ -115,8 +140,8 @@
 | --- | --- | --- |
 | `stream_id` | TEXT | **FK -> `streams.id`**（`ON DELETE CASCADE`），复合主键之一 |
 | `work_id` | TEXT | **FK -> `works.id`**（`ON DELETE CASCADE`），复合主键之一 |
-| `episode_end` | INTEGER | 可空，本场看到第几集（松耦合，缺省不卡发布） |
-| `progress_note` | TEXT | 可空，本场简短进度备注（如「第 3-5 集」「结局」） |
+| `episode_end` | INTEGER | 可空，本场看到第几集（仅影音域可选记录并自动推进集数；游戏域忽略不填；缺省不卡发布） |
+| `progress_note` | TEXT | 可空，本场简短进度或阶段备注（影音如「第 3-5 集」「结局」，游戏如「初见开荒」「DLC 通关」） |
 | `sort_order` | INTEGER | `NOT NULL DEFAULT 0`，同场多作品展示顺序 |
 | `created_at` / `updated_at` | TEXT | `NOT NULL` |
 
@@ -220,7 +245,7 @@
 
 | 表名 | 索引定义 | 核心查询场景 |
 | --- | --- | --- |
-| `works` | `(category, status)` · `(slug)` UNIQUE · `(external_ref)` UNIQUE | 作品库首页多维筛选、详情页路由、外部源防重复建档 |
+| `works` | `(category, status)` · `(slug)` UNIQUE · `(external_ref)` UNIQUE | 影音页与游戏页分域多维筛选、详情页路由、外部源防重复建档 |
 | `streams` | `(status, stream_date, start_time)` · `(external_live_id)` UNIQUE | 直播记录列表/日历分页、后台待审草稿收件箱、场次幂等同步 |
 | `stream_works` | `(work_id, stream_id)` | 作品详情页反查追更场次清单、统计作品是否有可用录播 |
 | `stream_videos` | `(stream_id, availability, created_at)` · `(bvid)` · `(uploader_uid)` | 场次录播源客观排序、BV 存活巡检、按 UID 黑名单清理 |

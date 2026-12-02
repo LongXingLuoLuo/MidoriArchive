@@ -1,7 +1,22 @@
 import type { ReactNode } from "react";
-import { Check, ChevronRight, Pause, Play, VideoOff } from "lucide-react";
+import {
+  Ban,
+  Check,
+  CheckCheck,
+  ChevronRight,
+  Compass,
+  Pause,
+  Play,
+  Repeat,
+  VideoOff,
+} from "lucide-react";
 import { Link } from "react-router";
-import type { WorkCategory, WorkStatus } from "@/shared/types";
+import { getWorkStatusLabel } from "@/config/site.config";
+import {
+  isGameCategory,
+  type WorkCategory,
+  type WorkStatus,
+} from "@/shared/types";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import { Skeleton } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
@@ -25,6 +40,7 @@ export interface WorkCardData {
   status: WorkStatus;
   currentEpisode: number | null;
   totalEpisodes: number | null;
+  progressSummary?: string | null;
   streamCount: number;
   activeVideoStreamCount: number;
 }
@@ -42,9 +58,141 @@ export interface WorkCardProps {
   className?: string;
 }
 
-function renderWorkCoverBadge(work: WorkCardData): ReactNode {
+function renderGameCoverBadge(work: WorkCardData): ReactNode {
+  const label = getWorkStatusLabel(work.status, "game");
+  const hasActiveVideo = work.activeVideoStreamCount > 0;
+
+  switch (work.status) {
+    case "in_progress":
+      return (
+        <CoverBadge
+          tone={hasActiveVideo ? "live" : "muted"}
+          icon={
+            hasActiveVideo ? (
+              <Play
+                className="size-3 shrink-0 text-status-ok fill-current"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            ) : (
+              <Play
+                className="size-3 shrink-0 opacity-80"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            )
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+
+    case "completed":
+      return (
+        <CoverBadge
+          tone="default"
+          icon={
+            <Check
+              className="size-3 shrink-0"
+              strokeWidth={2.25}
+              aria-hidden="true"
+            />
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+
+    case "completed_offline":
+      return (
+        <CoverBadge
+          tone="default"
+          icon={
+            <CheckCheck
+              className="size-3 shrink-0"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+
+    case "recurring":
+      return (
+        <CoverBadge
+          tone={hasActiveVideo ? "live" : "default"}
+          icon={
+            <Repeat
+              className={cn(
+                "size-3 shrink-0",
+                hasActiveVideo ? "text-status-ok" : "opacity-85",
+              )}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+
+    case "tried":
+      return (
+        <CoverBadge
+          tone="muted"
+          icon={
+            <Compass
+              className="size-3 shrink-0 opacity-85"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+
+    case "paused":
+      return (
+        <CoverBadge
+          tone="muted"
+          icon={
+            <Pause
+              className="size-3 shrink-0 opacity-85"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+
+    case "dropped":
+      return (
+        <CoverBadge
+          tone="muted"
+          icon={
+            <Ban
+              className="size-3 shrink-0 opacity-80"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          }
+        >
+          {label}
+        </CoverBadge>
+      );
+  }
+}
+
+function renderWatchCoverBadge(work: WorkCardData): ReactNode {
+  const statusLabel = getWorkStatusLabel(work.status, "watch");
+
   if (work.status === "in_progress" || work.status === "paused") {
-    let label = work.status === "in_progress" ? "正在看" : "断章中";
+    let label = statusLabel;
     if (
       work.currentEpisode !== null &&
       work.totalEpisodes !== null &&
@@ -55,24 +203,101 @@ function renderWorkCoverBadge(work: WorkCardData): ReactNode {
       label += ` · 第 ${work.currentEpisode} 集`;
     }
     const hasActiveVideo = work.activeVideoStreamCount > 0;
-    const icon = work.status === "paused" ? (
-      <Pause className="size-3 shrink-0 opacity-85" strokeWidth={2} aria-hidden="true" />
-    ) : hasActiveVideo ? (
-      <Play className="size-3 shrink-0 text-status-ok fill-current" strokeWidth={2} aria-hidden="true" />
-    ) : (
-      <Play className="size-3 shrink-0 opacity-80" strokeWidth={2} aria-hidden="true" />
+    const icon =
+      work.status === "paused" ? (
+        <Pause
+          className="size-3 shrink-0 opacity-85"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      ) : hasActiveVideo ? (
+        <Play
+          className="size-3 shrink-0 text-status-ok fill-current"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      ) : (
+        <Play
+          className="size-3 shrink-0 opacity-80"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      );
+    return (
+      <CoverBadge
+        tone={work.status === "in_progress" && hasActiveVideo ? "live" : "muted"}
+        icon={icon}
+      >
+        {label}
+      </CoverBadge>
     );
-    return <CoverBadge tone={work.status === "in_progress" && hasActiveVideo ? "live" : "muted"} icon={icon}>{label}</CoverBadge>;
   }
 
   if (work.status === "completed") {
-    return <CoverBadge tone="default" icon={<Check className="size-3 shrink-0" strokeWidth={2.25} aria-hidden="true" />}>已看完</CoverBadge>;
+    return (
+      <CoverBadge
+        tone="default"
+        icon={
+          <Check
+            className="size-3 shrink-0"
+            strokeWidth={2.25}
+            aria-hidden="true"
+          />
+        }
+      >
+        {statusLabel}
+      </CoverBadge>
+    );
   }
 
-  return null;
+  if (work.status === "completed_offline") {
+    return (
+      <CoverBadge
+        tone="default"
+        icon={
+          <CheckCheck
+            className="size-3 shrink-0"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        }
+      >
+        {statusLabel}
+      </CoverBadge>
+    );
+  }
+
+  if (work.status === "dropped") {
+    return (
+      <CoverBadge
+        tone="muted"
+        icon={
+          <Ban
+            className="size-3 shrink-0 opacity-80"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        }
+      >
+        {statusLabel}
+      </CoverBadge>
+    );
+  }
+
+  return <CoverBadge tone="muted">{statusLabel}</CoverBadge>;
+}
+
+function renderWorkCoverBadge(work: WorkCardData): ReactNode {
+  return isGameCategory(work.category)
+    ? renderGameCoverBadge(work)
+    : renderWatchCoverBadge(work);
 }
 
 function resolveWorkProgressPercent(work: WorkCardData): number | null {
+  if (isGameCategory(work.category) || work.status === "dropped") {
+    return null;
+  }
+
   if (
     work.activeVideoStreamCount <= 0 ||
     work.totalEpisodes === null ||
@@ -100,10 +325,14 @@ export function WorkCard({
   priority = false,
   className,
 }: WorkCardProps) {
+  const isGame = isGameCategory(work.category);
   const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
   const isMissingRecording = work.activeVideoStreamCount === 0;
   const coverBadge = renderWorkCoverBadge(work);
   const progressPercent = resolveWorkProgressPercent(work);
+  const gameProgressSummary = isGame
+    ? work.progressSummary?.trim() || null
+    : null;
 
   const metaParts = [
     categoryLabel,
@@ -128,7 +357,13 @@ export function WorkCard({
           isMissingRecording ? (
             <CoverBadge
               tone="warn"
-              icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}
+              icon={
+                <VideoOff
+                  className="size-3 shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              }
             >
               暂缺录播
             </CoverBadge>
@@ -142,7 +377,20 @@ export function WorkCard({
         <h2 className="text-sm sm:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
           {work.title}
         </h2>
-        <p className="text-xs text-ink-secondary truncate tabular-nums">
+        {gameProgressSummary && (
+          <p
+            title={gameProgressSummary}
+            className="text-xs text-ink-secondary truncate"
+          >
+            {gameProgressSummary}
+          </p>
+        )}
+        <p
+          className={cn(
+            "text-xs truncate tabular-nums",
+            gameProgressSummary ? "text-ink-muted" : "text-ink-secondary",
+          )}
+        >
           {metaParts.join(" · ")}
         </p>
       </div>

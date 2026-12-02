@@ -23,9 +23,10 @@ import { useTheme } from "@/web/hooks/useTheme";
 import { cn } from "@/web/lib/utils";
 
 const PUBLIC_NAV_ITEMS = [
-  { to: "/", label: "作品库", matchWorks: true },
-  { to: "/streams", label: "直播记录", matchWorks: false },
-  { to: "/about", label: "关于", matchWorks: false },
+  { to: "/", label: "影音", exact: true },
+  { to: "/games", label: "游戏", exact: false },
+  { to: "/streams", label: "直播记录", exact: false },
+  { to: "/about", label: "关于", exact: false },
 ] as const;
 
 function ThemeIcon({ theme }: { theme: ThemeId }) {
@@ -77,14 +78,14 @@ export function LayoutShell() {
             className="flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0"
           >
             {PUBLIC_NAV_ITEMS.map((item) => {
-              const isActive = item.matchWorks
-                ? pathname === "/" || pathname.startsWith("/works/")
+              const isActive = item.exact
+                ? pathname === item.to
                 : pathname === item.to || pathname.startsWith(`${item.to}/`);
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.to === "/"}
+                  end={item.exact}
                   className={cn(
                     "px-2 sm:px-2.5 py-1 text-xs sm:text-[13px] rounded-md whitespace-nowrap transition-colors duration-150 ui-focus-ring",
                     isActive

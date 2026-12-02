@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, Loader2, Search } from "lucide-react";
-import { siteConfig } from "@/config/site.config";
-import type {
-  WorkCategory,
-  WorkLookupCandidate,
-  WorkLookupProvider,
-  WorkStatus,
+import {
+  GAME_STATUS_VALUES,
+  WATCH_CATEGORY_VALUES,
+  WATCH_STATUS_VALUES,
+  getAllowedWorkStatuses,
+  isGameCategory,
+  isWorkStatusAllowed,
+  type WorkCategory,
+  type WorkDomain,
+  type WorkLookupCandidate,
+  type WorkLookupProvider,
+  type WorkStatus,
 } from "@/shared/types";
 import {
   lookupExternalWorks,
@@ -29,9 +35,9 @@ import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import {
   WORK_CATEGORIES,
   WORK_LOOKUP_PROVIDER_LABEL,
-  WORK_STATUSES,
   extractErrorMessage,
   getWorkCategoryLabel,
+  getWorkStatusLabel,
   inferEpisodeEndFromRange,
   isAbortError,
   parseAliasesInput,
@@ -56,6 +62,8 @@ export interface WorkLookupPickerSelection {
 
 interface WorkLookupPickerProps {
   mode: "works" | "stream";
+  /** 锁定目标域（从影音库/游戏库打开时传入；审核收件箱调用不传，保持全分类可搜） */
+  lockedDomain?: WorkDomain;
   initialQuery?: string;
   linkedWorkIds?: ReadonlySet<string>;
   submitting?: boolean;
@@ -77,6 +85,7 @@ interface ManualFormState {
   category: WorkCategory;
   status: WorkStatus;
   totalEpisodes: string;
+  progressSummary: string;
   aliasesText: string;
   coverUrl: string;
   posterUrl: string;
@@ -90,16 +99,19 @@ interface ManualFormErrors {
   posterUrl?: string;
 }
 
-const EMPTY_MANUAL_FORM: ManualFormState = {
-  title: "",
-  category: "game",
-  status: "in_progress",
-  totalEpisodes: "",
-  aliasesText: "",
-  coverUrl: "",
-  posterUrl: "",
-  streamProgressNote: "",
-};
+function createEmptyManualForm(lockedDomain?: WorkDomain): ManualFormState {
+  return {
+    title: "",
+    category: lockedDomain === "game" ? "game" : lockedDomain === "watch" ? "anime" : "game",
+    status: "in_progress",
+    totalEpisodes: "",
+    progressSummary: "",
+    aliasesText: "",
+    coverUrl: "",
+    posterUrl: "",
+    streamProgressNote: "",
+  };
+}
 
 function getArtworkStatusLabel(
   coverUrl: string | null,
@@ -142,6 +154,7 @@ function parsePositiveEpisode(
 
 export function WorkLookupPicker({
   mode,
+  lockedDomain,
   initialQuery = "",
   linkedWorkIds,
   submitting = false,
@@ -149,11 +162,19 @@ export function WorkLookupPicker({
   onManualCreate,
   onCancel,
 }: WorkLookupPickerProps) {
+  const isLockedGame = lockedDomain === "game";
+  const isLockedWatch = lockedDomain === "watch";
+  const selectableCategories: readonly WorkCategory[] = isLockedGame
+    ? ["game"]
+    : isLockedWatch
+      ? WATCH_CATEGORY_VALUES
+      : WORK_CATEGORIES;
+
   const [view, setView] = useState<"catalog" | "manual">("catalog");
 
   // 目录检索状态与三维本地筛选状态
   const [categoryFilter, setCategoryFilter] = useState<WorkCategory | "all">(
-    "all",
+    isLockedGame ? "game" : "all",
   );
   const [lastFetchedCategory, setLastFetchedCategory] = useState<
     WorkCategory | "all" | null
@@ -181,8 +202,9 @@ export function WorkLookupPicker({
   const [singleProgressNote, setSingleProgressNote] = useState("");
 
   // 冷门手动兜底表单状态
-  const [manualForm, setManualForm] =
-    useState<ManualFormState>(EMPTY_MANUAL_FORM);
+  const [manualForm, setManualForm] = useState<ManualFormState>(() =>
+    createEmptyManualForm(lockedDomain),
+  );
   const [manualErrors, setManualErrors] = useState<ManualFormErrors>({});
 
   const executeLookup = async (
@@ -194,6 +216,9 @@ export function WorkLookupPicker({
       setQueryError("请输入作品名称或关键词");
       return;
     }
+    const effectiveRequestedCategory: WorkCategory | "all" = isLockedGame
+      ? "game"
+      : requestedCategory;
     setQueryError(null);
     searchAbortRef.current?.abort();
     const controller = new AbortController();
@@ -202,14 +227,14 @@ export function WorkLookupPicker({
     setSearching(true);
     try {
       const res = await lookupExternalWorks(
-        { q: trimmed, category: requestedCategory },
+        { q: trimmed, category: effectiveRequestedCategory },
         controller.signal,
       );
       if (controller.signal.aborted) return;
       setResults(res.items);
       setWarnings(res.warnings);
       setTmdbConfigured(res.tmdbConfigured);
-      setLastFetchedCategory(requestedCategory);
+      setLastFetchedCategory(effectiveRequestedCategory);
       setProviderFilter("all");
       setHasSearched(true);
     } catch (err) {
@@ -226,8 +251,8 @@ export function WorkLookupPicker({
     setQuery(trimmed);
     if (autoSearchedQueryRef.current === trimmed) return;
     autoSearchedQueryRef.current = trimmed;
-    void executeLookup(trimmed, "all");
-  }, [initialQuery]);
+    void executeLookup(trimmed, isLockedGame ? "game" : "all");
+  }, [initialQuery, isLockedGame]);
 
   useEffect(() => {
     return () => {
@@ -236,26 +261,63 @@ export function WorkLookupPicker({
   }, []);
 
   const selectedCount = selectedMap.size;
+  const selectedEntries = useMemo(
+    () => Array.from(selectedMap.values()),
+    [selectedMap],
+  );
+  const singleSelectedEntry =
+    selectedEntries.length === 1 ? selectedEntries[0] : null;
+  const isSingleSelectedGame = singleSelectedEntry
+    ? isGameCategory(singleSelectedEntry.category)
+    : false;
+
+  // 底部批量新作品状态域：锁定域直接对应；未锁定时若全部已选均为游戏则用游戏状态，否则用影音通用状态
+  const batchStatusDomain: WorkDomain = isLockedGame
+    ? "game"
+    : isLockedWatch
+      ? "watch"
+      : selectedEntries.length > 0 &&
+          selectedEntries.every((entry) => isGameCategory(entry.category))
+        ? "game"
+        : "watch";
+  const batchStatusOptions = getAllowedWorkStatuses(batchStatusDomain);
+
+  useEffect(() => {
+    if (!isWorkStatusAllowed(batchStatusDomain, batchStatus)) {
+      setBatchStatus("in_progress");
+    }
+  }, [batchStatusDomain, batchStatus]);
+
+  const domainScopedResults = useMemo(() => {
+    if (isLockedGame) {
+      return results.filter((item) => isGameCategory(item.category));
+    }
+    if (isLockedWatch) {
+      return results.filter((item) => !isGameCategory(item.category));
+    }
+    return results;
+  }, [results, isLockedGame, isLockedWatch]);
 
   const categoryChips = useMemo(() => {
+    if (isLockedGame) return [];
     const counts = new Map<WorkCategory, number>();
-    for (const item of results) {
+    for (const item of domainScopedResults) {
       counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
     }
-    return WORK_CATEGORIES.filter(
-      (cat) => (counts.get(cat) ?? 0) > 0 || categoryFilter === cat,
-    ).map((category) => ({
-      category,
-      count: counts.get(category) ?? 0,
-    }));
-  }, [results, categoryFilter]);
+    return selectableCategories
+      .filter((cat) => (counts.get(cat) ?? 0) > 0 || categoryFilter === cat)
+      .map((category) => ({
+        category,
+        count: counts.get(category) ?? 0,
+      }));
+  }, [domainScopedResults, isLockedGame, selectableCategories, categoryFilter]);
 
   const categoryMatchedResults = useMemo(
     () =>
-      categoryFilter === "all"
-        ? results
-        : results.filter((item) => item.category === categoryFilter),
-    [results, categoryFilter],
+      isLockedGame || categoryFilter === "all"
+        ? domainScopedResults
+        : domainScopedResults.filter((item) => item.category === categoryFilter),
+    [domainScopedResults, isLockedGame, categoryFilter],
   );
 
   const providerChips = useMemo(() => {
@@ -278,6 +340,7 @@ export function WorkLookupPicker({
           return false;
         }
         if (
+          !isLockedGame &&
           onlyWithEpisodes &&
           (item.totalEpisodes === null || item.totalEpisodes <= 0)
         ) {
@@ -285,14 +348,16 @@ export function WorkLookupPicker({
         }
         return true;
       }),
-    [categoryMatchedResults, providerFilter, onlyWithEpisodes],
+    [categoryMatchedResults, providerFilter, isLockedGame, onlyWithEpisodes],
   );
 
   const hasActiveLocalFilter =
-    categoryFilter !== "all" || providerFilter !== "all" || onlyWithEpisodes;
+    (!isLockedGame && categoryFilter !== "all") ||
+    providerFilter !== "all" ||
+    (!isLockedGame && onlyWithEpisodes);
 
   const resetLocalFilters = () => {
-    setCategoryFilter("all");
+    setCategoryFilter(isLockedGame ? "game" : "all");
     setProviderFilter("all");
     setOnlyWithEpisodes(false);
   };
@@ -306,7 +371,7 @@ export function WorkLookupPicker({
 
   const handleSearch = async (e?: FormEvent) => {
     e?.preventDefault();
-    await executeLookup(query, categoryFilter);
+    await executeLookup(query, isLockedGame ? "game" : categoryFilter);
   };
 
   const toggleCandidate = (item: WorkLookupCandidate) => {
@@ -320,9 +385,14 @@ export function WorkLookupPicker({
           toast.error("单次最多批量勾选 30 部作品，请先提交当前选择");
           return prev;
         }
+        const initialCat: WorkCategory = isLockedGame
+          ? "game"
+          : isLockedWatch && isGameCategory(item.category)
+            ? "anime"
+            : item.category;
         next.set(item.externalRef, {
           candidate: item,
-          category: item.category,
+          category: initialCat,
         });
       }
       return next;
@@ -347,7 +417,9 @@ export function WorkLookupPicker({
     let singleStreamProgress: SingleStreamProgressInput | undefined;
     if (mode === "stream" && selectedCount === 1) {
       singleStreamProgress = {
-        episodeEnd: inferEpisodeEndFromRange(singleProgressNote),
+        episodeEnd: isSingleSelectedGame
+          ? null
+          : inferEpisodeEndFromRange(singleProgressNote),
         progressNote: singleProgressNote.trim() || null,
       };
     }
@@ -359,12 +431,19 @@ export function WorkLookupPicker({
       if (candidate.existingWorkId) {
         existingWorkIds.push(candidate.existingWorkId);
       } else {
+        const isGameItem = isGameCategory(category);
+        const safeStatus: WorkStatus = isWorkStatusAllowed(
+          category,
+          batchStatus,
+        )
+          ? batchStatus
+          : "in_progress";
         newItems.push({
           title: candidate.title,
           category,
           aliases: buildAliasesFromCandidate(candidate),
-          status: batchStatus,
-          totalEpisodes: candidate.totalEpisodes,
+          status: safeStatus,
+          totalEpisodes: isGameItem ? null : candidate.totalEpisodes,
           externalRef: candidate.externalRef,
           coverUrl: candidate.coverUrl,
           posterUrl: candidate.posterUrl,
@@ -382,15 +461,26 @@ export function WorkLookupPicker({
   const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const errors: ManualFormErrors = {};
+    const effectiveCategory: WorkCategory = isLockedGame
+      ? "game"
+      : manualForm.category;
+    const isGameManual = isGameCategory(effectiveCategory);
 
     const trimmedTitle = manualForm.title.trim();
     if (!trimmedTitle) errors.title = "请填写作品名称";
 
-    const totalEpParsed = parsePositiveEpisode(
-      manualForm.totalEpisodes,
-      "总集数",
-    );
-    if (!totalEpParsed.ok) errors.totalEpisodes = totalEpParsed.error;
+    let totalEpisodesValue: number | null = null;
+    if (!isGameManual) {
+      const totalEpParsed = parsePositiveEpisode(
+        manualForm.totalEpisodes,
+        "总集数",
+      );
+      if (!totalEpParsed.ok) {
+        errors.totalEpisodes = totalEpParsed.error;
+      } else {
+        totalEpisodesValue = totalEpParsed.value;
+      }
+    }
 
     const trimmedCover = manualForm.coverUrl.trim();
     if (
@@ -413,7 +503,9 @@ export function WorkLookupPicker({
     let streamProgress: SingleStreamProgressInput | undefined;
     if (mode === "stream") {
       streamProgress = {
-        episodeEnd: inferEpisodeEndFromRange(manualForm.streamProgressNote),
+        episodeEnd: isGameManual
+          ? null
+          : inferEpisodeEndFromRange(manualForm.streamProgressNote),
         progressNote: manualForm.streamProgressNote.trim() || null,
       };
     }
@@ -424,13 +516,22 @@ export function WorkLookupPicker({
     }
 
     setManualErrors({});
+    const safeStatus: WorkStatus = isWorkStatusAllowed(
+      effectiveCategory,
+      manualForm.status,
+    )
+      ? manualForm.status
+      : "in_progress";
     await onManualCreate(
       {
         title: trimmedTitle,
-        category: manualForm.category,
+        category: effectiveCategory,
         aliases: parseAliasesInput(manualForm.aliasesText),
-        status: manualForm.status,
-        totalEpisodes: totalEpParsed.ok ? totalEpParsed.value : null,
+        status: safeStatus,
+        totalEpisodes: isGameManual ? null : totalEpisodesValue,
+        progressSummary: isGameManual
+          ? manualForm.progressSummary.trim() || null
+          : null,
         externalRef: null,
         coverUrl: trimmedCover || null,
         posterUrl: trimmedPoster || null,
@@ -441,12 +542,20 @@ export function WorkLookupPicker({
 
   // ==================== 视图 B：冷门手动录入兜底表单 ====================
   if (view === "manual") {
+    const manualCategory: WorkCategory = isLockedGame
+      ? "game"
+      : manualForm.category;
+    const isGameManual = isGameCategory(manualCategory);
+    const manualStatusOptions = isGameManual
+      ? GAME_STATUS_VALUES
+      : WATCH_STATUS_VALUES;
+
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-ink">
-              手动录入冷门作品
+              {isLockedGame ? "手动录入冷门游戏" : "手动录入冷门作品"}
             </h3>
             <p className="text-xs text-ink-muted mt-0.5">
               仅用于外部库未收录的小众作品；常规作品建议返回目录检索批量勾选。
@@ -479,7 +588,13 @@ export function WorkLookupPicker({
                 id="manual-work-title"
                 autoFocus
                 aria-invalid={Boolean(manualErrors.title)}
-                placeholder="例如：某冷门独立游戏或纪录片"
+                placeholder={
+                  isLockedGame
+                    ? "例如：某冷门独立游戏"
+                    : isLockedWatch
+                      ? "例如：某冷门番剧、电影或纪录片"
+                      : "例如：某冷门独立游戏或纪录片"
+                }
                 value={manualForm.title}
                 onChange={(e) => {
                   setManualForm((prev) => ({ ...prev, title: e.target.value }));
@@ -498,19 +613,30 @@ export function WorkLookupPicker({
                 作品分类 *
               </label>
               <Select
-                value={manualForm.category}
-                onValueChange={(val) =>
+                value={manualCategory}
+                disabled={isLockedGame}
+                onValueChange={(val) => {
+                  const nextCat = val as WorkCategory;
                   setManualForm((prev) => ({
                     ...prev,
-                    category: val as WorkCategory,
-                  }))
-                }
+                    category: nextCat,
+                    status: isWorkStatusAllowed(nextCat, prev.status)
+                      ? prev.status
+                      : "in_progress",
+                  }));
+                  if (isGameCategory(nextCat) && manualErrors.totalEpisodes) {
+                    setManualErrors((prev) => ({
+                      ...prev,
+                      totalEpisodes: undefined,
+                    }));
+                  }
+                }}
               >
                 <SelectTrigger aria-label="选择作品分类">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {WORK_CATEGORIES.map((cat) => (
+                  {selectableCategories.map((cat) => (
                     <SelectItem key={cat} value={cat}>
                       {getWorkCategoryLabel(cat)}
                     </SelectItem>
@@ -524,7 +650,11 @@ export function WorkLookupPicker({
                 初始状态
               </label>
               <Select
-                value={manualForm.status}
+                value={
+                  isWorkStatusAllowed(manualCategory, manualForm.status)
+                    ? manualForm.status
+                    : "in_progress"
+                }
                 onValueChange={(val) =>
                   setManualForm((prev) => ({
                     ...prev,
@@ -536,52 +666,79 @@ export function WorkLookupPicker({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {WORK_STATUSES.map((st) => (
+                  {manualStatusOptions.map((st) => (
                     <SelectItem key={st} value={st}>
-                      {siteConfig.workStatuses[st].label}
+                      {getWorkStatusLabel(st, manualCategory)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
-            <div className="sm:col-span-4 space-y-1">
-              <label
-                htmlFor="manual-work-ep"
-                className="block text-xs font-medium text-ink-secondary"
-              >
-                总集数（选填）
-              </label>
-              <Input
-                id="manual-work-ep"
-                type="number"
-                min={1}
-                step={1}
-                placeholder="例如：12"
-                aria-invalid={Boolean(manualErrors.totalEpisodes)}
-                value={manualForm.totalEpisodes}
-                onChange={(e) => {
-                  setManualForm((prev) => ({
-                    ...prev,
-                    totalEpisodes: e.target.value,
-                  }));
-                  if (manualErrors.totalEpisodes) {
-                    setManualErrors((prev) => ({
+            {isGameManual ? (
+              <div className="sm:col-span-6 space-y-1">
+                <label
+                  htmlFor="manual-work-summary"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  进度摘要（选填）
+                </label>
+                <Input
+                  id="manual-work-summary"
+                  placeholder="一句进度摘要，如：一周目通关 · DLC 进行中"
+                  value={manualForm.progressSummary}
+                  onChange={(e) =>
+                    setManualForm((prev) => ({
                       ...prev,
-                      totalEpisodes: undefined,
-                    }));
+                      progressSummary: e.target.value,
+                    }))
                   }
-                }}
-                className="font-mono tabular-nums"
-              />
-              {manualErrors.totalEpisodes ? (
-                <p className="text-xs text-status-danger">
-                  {manualErrors.totalEpisodes}
-                </p>
-              ) : null}
-            </div>
+                />
+              </div>
+            ) : (
+              <div className="sm:col-span-4 space-y-1">
+                <label
+                  htmlFor="manual-work-ep"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
+                  总集数（选填）
+                </label>
+                <Input
+                  id="manual-work-ep"
+                  type="number"
+                  min={1}
+                  step={1}
+                  placeholder="例如：12"
+                  aria-invalid={Boolean(manualErrors.totalEpisodes)}
+                  value={manualForm.totalEpisodes}
+                  onChange={(e) => {
+                    setManualForm((prev) => ({
+                      ...prev,
+                      totalEpisodes: e.target.value,
+                    }));
+                    if (manualErrors.totalEpisodes) {
+                      setManualErrors((prev) => ({
+                        ...prev,
+                        totalEpisodes: undefined,
+                      }));
+                    }
+                  }}
+                  className="font-mono tabular-nums"
+                />
+                {manualErrors.totalEpisodes ? (
+                  <p className="text-xs text-status-danger">
+                    {manualErrors.totalEpisodes}
+                  </p>
+                ) : null}
+              </div>
+            )}
 
-            <div className="sm:col-span-8 space-y-1">
+            <div
+              className={cn(
+                "space-y-1",
+                isGameManual ? "sm:col-span-6" : "sm:col-span-8",
+              )}
+            >
               <label
                 htmlFor="manual-work-aliases"
                 className="block text-xs font-medium text-ink-secondary"
@@ -699,11 +856,15 @@ export function WorkLookupPicker({
                   htmlFor="manual-stream-note"
                   className="block text-xs font-medium text-ink-secondary"
                 >
-                  本场范围（选填）
+                  {isGameManual ? "本场阶段 / 备注（选填）" : "本场范围（选填）"}
                 </label>
                 <Input
                   id="manual-stream-note"
-                  placeholder="本场范围（如 EP1-2、第一章）"
+                  placeholder={
+                    isGameManual
+                      ? "本场阶段/备注，如：序章～虎先锋"
+                      : "本场范围（如 EP1-2、第一章）"
+                  }
                   value={manualForm.streamProgressNote}
                   onChange={(e) =>
                     setManualForm((prev) => ({
@@ -739,26 +900,28 @@ export function WorkLookupPicker({
     <div className="space-y-4">
       <form onSubmit={handleSearch} className="space-y-1.5" noValidate>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="sm:w-36 shrink-0">
-            <Select
-              value={categoryFilter}
-              onValueChange={(val) =>
-                setCategoryFilter(val as WorkCategory | "all")
-              }
-            >
-              <SelectTrigger aria-label="按作品分类检索">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部分类</SelectItem>
-                {WORK_CATEGORIES.map((cat) => (
-                  <SelectItem key={cat} value={cat}>
-                    {getWorkCategoryLabel(cat)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!isLockedGame ? (
+            <div className="sm:w-36 shrink-0">
+              <Select
+                value={categoryFilter}
+                onValueChange={(val) =>
+                  setCategoryFilter(val as WorkCategory | "all")
+                }
+              >
+                <SelectTrigger aria-label="按作品分类检索">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部分类</SelectItem>
+                  {selectableCategories.map((cat) => (
+                    <SelectItem key={cat} value={cat}>
+                      {getWorkCategoryLabel(cat)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
 
           <div className="relative flex-1 min-w-0">
             <Search
@@ -776,7 +939,13 @@ export function WorkLookupPicker({
                 setQuery(e.target.value);
                 if (queryError) setQueryError(null);
               }}
-              placeholder="输入游戏、电影、剧集、番剧名称回车检索..."
+              placeholder={
+                isLockedGame
+                  ? "输入游戏名称回车检索..."
+                  : isLockedWatch
+                    ? "输入番剧、电影、剧集名称回车检索..."
+                    : "输入游戏、电影、剧集、番剧名称回车检索..."
+              }
               className="pl-9"
             />
           </div>
@@ -799,47 +968,54 @@ export function WorkLookupPicker({
         ) : null}
       </form>
 
-      {/* 三维本地瞬时筛选条（有搜索结果时展示，零网络请求，跨筛选保留已勾选） */}
-      {!searching && results.length > 0 ? (
+      {/* 本地瞬时筛选条（有搜索结果时展示，零网络请求，跨筛选保留已勾选） */}
+      {!searching && domainScopedResults.length > 0 ? (
         <div className="rounded-md border border-line bg-surface-muted/50 p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-ink-muted shrink-0">分类：</span>
-            <button
-              type="button"
-              onClick={() => setCategoryFilter("all")}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
-                categoryFilter === "all"
-                  ? "border-accent bg-accent text-accent-ink"
-                  : "border-line bg-surface text-ink-secondary hover:text-ink",
-              )}
-            >
-              <span>全部</span>
-              <span className="font-mono tabular-nums opacity-75">
-                {results.length}
-              </span>
-            </button>
-            {categoryChips.map(({ category, count }) => (
+          {!isLockedGame ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-ink-muted shrink-0">分类：</span>
               <button
-                key={category}
                 type="button"
-                onClick={() => setCategoryFilter(category)}
+                onClick={() => setCategoryFilter("all")}
                 className={cn(
                   "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
-                  categoryFilter === category
+                  categoryFilter === "all"
                     ? "border-accent bg-accent text-accent-ink"
                     : "border-line bg-surface text-ink-secondary hover:text-ink",
                 )}
               >
-                <span>{getWorkCategoryLabel(category)}</span>
+                <span>全部</span>
                 <span className="font-mono tabular-nums opacity-75">
-                  {count}
+                  {domainScopedResults.length}
                 </span>
               </button>
-            ))}
-          </div>
+              {categoryChips.map(({ category, count }) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setCategoryFilter(category)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors",
+                    categoryFilter === category
+                      ? "border-accent bg-accent text-accent-ink"
+                      : "border-line bg-surface text-ink-secondary hover:text-ink",
+                  )}
+                >
+                  <span>{getWorkCategoryLabel(category)}</span>
+                  <span className="font-mono tabular-nums opacity-75">
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2",
+              !isLockedGame && "pt-2 border-t border-line",
+            )}
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-ink-muted shrink-0">来源：</span>
               <button
@@ -878,15 +1054,17 @@ export function WorkLookupPicker({
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-ink-secondary">
-                <Checkbox
-                  checked={onlyWithEpisodes}
-                  onCheckedChange={(checked) =>
-                    setOnlyWithEpisodes(checked === true)
-                  }
-                />
-                <span>仅看含集数</span>
-              </label>
+              {!isLockedGame ? (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-ink-secondary">
+                  <Checkbox
+                    checked={onlyWithEpisodes}
+                    onCheckedChange={(checked) =>
+                      setOnlyWithEpisodes(checked === true)
+                    }
+                  />
+                  <span>仅看含集数</span>
+                </label>
+              ) : null}
 
               {hasActiveLocalFilter ? (
                 <Button
@@ -901,9 +1079,11 @@ export function WorkLookupPicker({
             </div>
           </div>
 
-          {lastFetchedCategory === "all" && categoryFilter !== "all" ? (
+          {!isLockedGame &&
+          lastFetchedCategory === "all" &&
+          categoryFilter !== "all" ? (
             <p className="text-xs text-ink-muted tabular-nums">
-              本地筛选显示 {filteredResults.length} / {results.length}{" "}
+              本地筛选显示 {filteredResults.length} / {domainScopedResults.length}{" "}
               条；点击「检索外部库」可按「{getWorkCategoryLabel(categoryFilter)}」获取更多。
             </p>
           ) : null}
@@ -911,7 +1091,7 @@ export function WorkLookupPicker({
       ) : null}
 
       {/* 轻量非阻断提示 */}
-      {!tmdbConfigured && hasSearched ? (
+      {!isLockedGame && !tmdbConfigured && hasSearched ? (
         <p className="text-xs text-status-warn">
           当前环境未配置 TMDB Token，已自动使用 Bangumi 与 Steam 检索。
         </p>
@@ -930,7 +1110,11 @@ export function WorkLookupPicker({
         {!hasSearched && !searching ? (
           <div className="rounded-control border border-line bg-surface-muted/60 p-8 text-center space-y-1.5">
             <p className="text-sm font-medium text-ink">
-              搜索 Bangumi / Steam / TMDB 作品目录
+              {isLockedGame
+                ? "搜索 Steam / Bangumi 游戏目录"
+                : isLockedWatch
+                  ? "搜索 Bangumi / TMDB 影音目录"
+                  : "搜索 Bangumi / Steam / TMDB 作品目录"}
             </p>
             <p className="text-xs text-ink-muted">
               点击条目即可批量勾选，支持多次搜索累计选择后一键入库。
@@ -955,7 +1139,7 @@ export function WorkLookupPicker({
           </div>
         ) : null}
 
-        {hasSearched && !searching && results.length === 0 ? (
+        {hasSearched && !searching && domainScopedResults.length === 0 ? (
           <div className="rounded-control border border-line bg-surface-muted/60 p-8 text-center space-y-1.5">
             <p className="text-sm font-medium text-ink">未检索到匹配作品</p>
             <p className="text-xs text-ink-muted">
@@ -964,7 +1148,9 @@ export function WorkLookupPicker({
           </div>
         ) : null}
 
-        {!searching && results.length > 0 && filteredResults.length === 0 ? (
+        {!searching &&
+        domainScopedResults.length > 0 &&
+        filteredResults.length === 0 ? (
           <div className="rounded-control border border-line bg-surface-muted/60 p-8 text-center space-y-3">
             <p className="text-sm font-medium text-ink">
               当前本地筛选下暂无匹配条目
@@ -973,7 +1159,9 @@ export function WorkLookupPicker({
               <Button variant="outline" size="sm" onClick={resetLocalFilters}>
                 清空本地筛选
               </Button>
-              {lastFetchedCategory === "all" && categoryFilter !== "all" ? (
+              {!isLockedGame &&
+              lastFetchedCategory === "all" &&
+              categoryFilter !== "all" ? (
                 <Button size="sm" onClick={() => void handleSearch()}>
                   按「{getWorkCategoryLabel(categoryFilter)}」深搜外部源
                 </Button>
@@ -989,7 +1177,8 @@ export function WorkLookupPicker({
               const isSelected = Boolean(selectedEntry);
               const effectiveCategory =
                 selectedEntry?.category ?? item.category;
-              const canEditCategory = isSelected && !item.existingWorkId;
+              const canEditCategory =
+                isSelected && !item.existingWorkId && !isLockedGame;
 
               const isAlreadyLinkedStream =
                 mode === "stream" &&
@@ -1056,7 +1245,8 @@ export function WorkLookupPicker({
                       {item.releaseDate ? (
                         <span>发行 {item.releaseDate}</span>
                       ) : null}
-                      {item.totalEpisodes !== null ? (
+                      {item.totalEpisodes !== null &&
+                      !isGameCategory(effectiveCategory) ? (
                         <span>共 {item.totalEpisodes} 集</span>
                       ) : null}
                       <span>
@@ -1089,7 +1279,7 @@ export function WorkLookupPicker({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {WORK_CATEGORIES.map((cat) => (
+                              {selectableCategories.map((cat) => (
                                 <SelectItem key={cat} value={cat}>
                                   {getWorkCategoryLabel(cat)}
                                 </SelectItem>
@@ -1137,11 +1327,17 @@ export function WorkLookupPicker({
                 htmlFor="picker-single-note"
                 className="block text-xs font-medium text-ink-secondary"
               >
-                本场范围（选填）
+                {isSingleSelectedGame
+                  ? "本场阶段 / 备注（选填）"
+                  : "本场范围（选填）"}
               </label>
               <Input
                 id="picker-single-note"
-                placeholder="本场范围（如 EP1-2、第一章）"
+                placeholder={
+                  isSingleSelectedGame
+                    ? "本场阶段/备注，如：序章～虎先锋"
+                    : "本场范围（如 EP1-2、第一章）"
+                }
                 value={singleProgressNote}
                 onChange={(e) => setSingleProgressNote(e.target.value)}
                 className="h-8 text-xs"
@@ -1170,7 +1366,7 @@ export function WorkLookupPicker({
 
             <div className="inline-flex items-center gap-1.5">
               <span className="text-xs text-ink-muted shrink-0">新作品状态：</span>
-              <div className="w-28">
+              <div className="w-32">
                 <Select
                   value={batchStatus}
                   disabled={submitting}
@@ -1180,9 +1376,9 @@ export function WorkLookupPicker({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {WORK_STATUSES.map((st) => (
+                    {batchStatusOptions.map((st) => (
                       <SelectItem key={st} value={st}>
-                        {siteConfig.workStatuses[st].label}
+                        {getWorkStatusLabel(st, batchStatusDomain)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1222,18 +1418,31 @@ export function WorkLookupPicker({
             size="sm"
             disabled={submitting}
             onClick={() => {
+              const nextCategory: WorkCategory = isLockedGame
+                ? "game"
+                : isLockedWatch
+                  ? categoryFilter === "all"
+                    ? "anime"
+                    : categoryFilter
+                  : categoryFilter === "all"
+                    ? "game"
+                    : categoryFilter;
               setManualForm({
-                ...EMPTY_MANUAL_FORM,
+                ...createEmptyManualForm(lockedDomain),
                 title: query.trim(),
-                category: categoryFilter === "all" ? "game" : categoryFilter,
-                status: batchStatus,
+                category: nextCategory,
+                status: isWorkStatusAllowed(nextCategory, batchStatus)
+                  ? batchStatus
+                  : "in_progress",
               });
               setManualErrors({});
               setView("manual");
             }}
             className="text-xs text-ink-muted hover:text-accent"
           >
-            外部库搜不到？手动录入冷门作品
+            {isLockedGame
+              ? "外部库搜不到？手动录入冷门游戏"
+              : "外部库搜不到？手动录入冷门作品"}
           </Button>
         </div>
       </div>

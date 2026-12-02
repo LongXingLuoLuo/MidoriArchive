@@ -1,6 +1,6 @@
 # MidoriArchive 极简规格总纲
 
-> **MidoriArchive** 是专为 B 站主播「明前奶绿」打造的个人开源补档与看剧追更索引站。本文档为全站唯一顶层基线，详细设计见 [`spec/`](./spec/) 分册。
+> **MidoriArchive** 是专为 B 站主播「明前奶绿」打造的个人开源补档与影音追更 / 游戏索引站。本文档为全站唯一顶层基线，详细设计见 [`spec/`](./spec/) 分册。
 
 ---
 
@@ -34,7 +34,7 @@
 
 ### 彻底砍除（不做）
 - 多主播 `streamers` 抽象与多账号切换。
-- 自由标签系统（`tags` / `stream_tags`）。
+- 自由标签系统（`tags` / `stream_tags`）及游戏平台、玩法标签等重度元数据字段。
 - 与作品分类重复的 11 类 `stream_categories` 强枚举表。
 - 独立强绑定 `segments` 时间轴表、7 类直播流程段落枚举及手工逐条打轴表单。
 - 重度 ERP 式后台多弹窗手工录入台。
@@ -61,11 +61,11 @@
 
 ```text
 浏览器 ──► Cloudflare Edge (Static Assets + Worker/Hono + D1)
-             ├── / , /works/:slug , /streams , /about ──► 前台 SPA
-             ├── /api/health                          ──► 运行与 D1 健康检查
-             ├── /api/public/*                        ──► 公开只读接口（仅返回已发布档案，自动过滤黑名单）
-             ├── /api/suggestions/*                   ──► [预留] 粉丝协助补全与纠错接口（首版暂不开启）
-             └── /admin/* , /api/admin/*              ──► Cloudflare Access 保护（审核收件箱 + 轻量管理 + 外部作品库检索）
+             ├── / , /games , /works/:slug , /streams , /about ──► 前台 SPA
+             ├── /api/health                                   ──► 运行与 D1 健康检查
+             ├── /api/public/*                                 ──► 公开只读接口（支持 watch/game 分域筛选，自动过滤黑名单）
+             ├── /api/suggestions/*                            ──► [预留] 粉丝协助补全与纠错接口（首版暂不开启）
+             └── /admin/* , /api/admin/*                       ──► Cloudflare Access 保护（审核收件箱 + 分域作品管理 + 外部作品库检索）
 
 国内服务器 Cron（同源兼容本地 / GitHub Actions）
   ──► 抓 B 站 / Danmakus + 国产 LLM 识别 ──[X-Ingest-Token]──► /api/ingest/* ──► 场次草稿 / 失效检测 / 切片上架
@@ -77,7 +77,7 @@
 
 | 分册路径 | 核心内容 |
 | --- | --- |
-| [`spec/data-model.md`](./spec/data-model.md) | 实体关系图、5 类作品分类、4 级渐进精准落点、松耦合集数进度、时间轴降级、`blocklist` 联动清理规则及 11 张核心表结构。 |
-| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台极简 3 入口（作品库首页 / 直播记录 / 关于）、后台「审核收件箱」主工作流、轻量辅助管理及粉丝协助预留契约。 |
+| [`spec/data-model.md`](./spec/data-model.md) | 实体关系图、物理单表 `works` 下的影音（`watch`）/ 游戏（`game`）分域与 5 类分类、双域差异化状态与极简进度模型、4 级渐进精准落点、时间轴降级、`blocklist` 联动清理规则及 11 张核心表结构。 |
+| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台极简 4 入口（影音 / 游戏 / 直播记录 / 关于）与双域自适应详情页、公开接口分域契约、后台「审核收件箱」主工作流与分域作品管理及粉丝协助预留契约。 |
 | [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 技术基座、反馈与容器选型对照表、交互 4 铁律、反 AI 味红线、页面骨架及三层 Token 双主题单强调色纪律。 |
 | [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | 定时采集与 AI 草稿流水线、切片双轨自动收录（先采样调研再动态配置过滤）、现有代码「留/改/砍」清单及 S1–S4 落地路线。 |

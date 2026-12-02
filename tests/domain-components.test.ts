@@ -155,6 +155,16 @@ describe("domain components", () => {
     expect(markup).toContain('rel="noopener noreferrer"');
   });
 
+  it("only falls back to an episode capsule for watch entries without a progress note", () => {
+    const props = { entry: { ...watchlistEntry, progressNote: null }, workId: work.id };
+    const watchMarkup = render(createElement(WatchlistRow, props));
+    const gameMarkup = render(createElement(WatchlistRow, { ...props, isGame: true }));
+
+    expect(watchMarkup).toContain('title="EP18"');
+    expect(gameMarkup).toContain("一起看");
+    expect(gameMarkup).not.toMatch(/EP\d+/);
+  });
+
   it("links the primary uploader space in the collapsed row when a UID exists", () => {
     const primaryWithUid = { ...primaryVideo, uploaderUid: "12345" };
     const entry = { ...watchlistEntry, primaryVideo: primaryWithUid, videos: [primaryWithUid, backupVideo, brokenVideo] };
@@ -346,6 +356,46 @@ describe("domain components", () => {
     expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:100%"/);
     expect(markup).toContain("剧集 · 6 场");
     expect(markup.match(/已看完/g)).toHaveLength(1);
+  });
+
+  it("keeps the actual livestream progress on a privately completed watch card", () => {
+    const markup = render(createElement(WorkCard, {
+      work: { ...seriesWork, status: "completed_offline" },
+    }));
+
+    expect(markup).toContain(">已私下补完</span>");
+    expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:24%"/);
+    expect(markup).not.toMatch(/class="ui-cover-progress-fill[^"]*" style="width:100%"/);
+  });
+
+  it("omits the cover progress bar for a dropped watch card", () => {
+    const markup = render(createElement(WorkCard, {
+      work: { ...seriesWork, status: "dropped" },
+    }));
+
+    expect(markup).toContain(">已放弃</span>");
+    expect(markup).not.toContain("ui-cover-progress-fill");
+  });
+
+  it.each([
+    ["in_progress", "游玩中"],
+    ["completed", "已通关"],
+    ["completed_offline", "已私下通关"],
+    ["recurring", "常驻"],
+    ["tried", "浅尝 / 试玩"],
+    ["paused", "暂搁"],
+    ["dropped", "已放弃"],
+  ] as const)("renders game status %s and a summary without episode progress", (status, label) => {
+    const summary = "一周目通关 · DLC 进行中";
+    const markup = render(createElement(WorkCard, {
+      // Legacy episode counts must not surface on a game card.
+      work: { ...seriesWork, category: "game", status, progressSummary: summary },
+    }));
+
+    expect(markup).toContain(`>${label}</span>`);
+    expect(markup).toContain(`>${summary}</p>`);
+    expect(markup).not.toMatch(/18\s*\/\s*76|(?:18|76)\s*集|EP\d+/);
+    expect(markup).not.toContain("ui-cover-progress-fill");
   });
 
   it("renders a muted paused badge on the cover", () => {
@@ -640,7 +690,7 @@ describe("extracted state and admin display components", () => {
   });
 
   const adminWork: WorkDto = {
-    ...work, aliases: [], externalRef: null, createdAt: "", updatedAt: "",
+    ...work, aliases: [], progressSummary: null, externalRef: null, createdAt: "", updatedAt: "",
   };
 
   it("renders an admin work card with statistics, draft episode and progress", () => {
@@ -650,6 +700,25 @@ describe("extracted state and admin display components", () => {
     expect(markup).toMatch(/关联 4 场 · 可用 1\s*场/);
     expect(markup).toMatch(/<input[^>]*aria-label="《测试作品》已看集数"[^>]*value="5"/);
     expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
+  });
+
+  it.each([
+    ["recurring", "常驻"],
+    ["in_progress", "游玩中"],
+  ] as const)("renders admin game status %s and the draft summary instead of episode controls", (status, label) => {
+    const markup = render(createElement(AdminWorkCard, {
+      work: { ...adminWork, category: "game", status, progressSummary: "已保存的摘要" },
+      episodeDraft: "5",
+      progressSummaryDraft: "探索新地图",
+    }));
+
+    expect(markup).toContain('aria-label="切换《测试作品》游玩状态"');
+    expect(markup).toContain(`>${label}</span>`);
+    expect(markup).toMatch(/<input[^>]*aria-label="《测试作品》进度摘要"[^>]*value="探索新地图"/);
+    expect(markup).not.toContain('value="已保存的摘要"');
+    expect(markup).not.toContain("已看集数");
+    expect(markup).not.toContain('role="progressbar"');
+    expect(markup).not.toContain("ui-cover-progress-fill");
   });
 
   it("omits the admin work progress bar when the total is unknown", () => {

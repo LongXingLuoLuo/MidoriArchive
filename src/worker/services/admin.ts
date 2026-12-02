@@ -15,7 +15,7 @@ function strings(value: string | null): string[] {
 }
 export function toWorkDto(row: typeof works.$inferSelect): WorkDto {
   const { aliasesJson, searchText: _, ...rest } = row;
-  return { ...rest, aliases: strings(aliasesJson), category: row.category as WorkDto["category"], status: row.status as WorkDto["status"], streamCount: 0, activeVideoStreamCount: 0 };
+  return { ...rest, currentEpisode: row.category === "game" ? null : row.currentEpisode, totalEpisodes: row.category === "game" ? null : row.totalEpisodes, progressSummary: row.progressSummary ?? null, aliases: strings(aliasesJson), category: row.category as WorkDto["category"], status: row.status as WorkDto["status"], streamCount: 0, activeVideoStreamCount: 0 };
 }
 export async function attachWorkStats(db: DbClient, rows: (typeof works.$inferSelect)[]): Promise<WorkDto[]> {
   const links = await db.select().from(streamWorks);
@@ -74,7 +74,7 @@ export async function getStreamDetail(db: DbClient, id: string): Promise<StreamD
   const clipRows = await db.select().from(clips).where(eq(clips.streamId, id));
   const priority = (a: string, b: string) => Number(a !== "active") - Number(b !== "active");
   return { ...toStreamSummaryDto(stream), aiDraftJson: stream.aiDraftJson,
-    works: linked.map(({ link }, i) => ({ ...link, work: workDtos[i] })),
+    works: linked.map(({ link, work }, i) => ({ ...link, episodeEnd: work.category === "game" ? null : link.episodeEnd, work: workDtos[i] })),
     videos: groupStreamVideos(videoRows.map(toStreamVideoDto)).flatMap(group => group.videos),
     clips: clipRows.map(row => ({ ...row, availability: row.availability as ClipDto["availability"] }))
       .sort((a, b) => priority(a.availability, b.availability) || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")) };

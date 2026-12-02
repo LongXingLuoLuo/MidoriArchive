@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Film, Search, X } from "lucide-react";
 import { useSearchParams } from "react-router";
+import { getWorkStatusLabel } from "@/config/site.config";
 import {
-  WORK_CATEGORY_VALUES,
+  WATCH_CATEGORY_VALUES,
+  WATCH_STATUS_VALUES,
   type PublicWorkSummaryDto,
-  type WorkCategory,
-  type WorkStatus,
+  type WatchCategory,
+  type WatchWorkStatus,
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import { WorkCard, WorkCardSkeleton } from "@/web/components/domain";
@@ -22,44 +24,43 @@ import {
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 
-type CategoryFilter = WorkCategory | "all";
-type StatusFilter = WorkStatus | "all";
+type CategoryFilter = WatchCategory | "all";
+type StatusFilter = WatchWorkStatus | "all";
 
 const CATEGORY_TABS: ReadonlyArray<{ key: CategoryFilter; label: string }> = [
   { key: "all", label: "全部" },
-  { key: "game", label: "游戏" },
+  { key: "anime", label: "番剧" },
   { key: "movie", label: "电影" },
   { key: "series", label: "剧集" },
-  { key: "anime", label: "番剧" },
   { key: "other", label: "其他" },
 ];
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "all", label: "全部状态" },
-  { value: "in_progress", label: "正在看" },
-  { value: "completed", label: "已看完" },
-  { value: "paused", label: "断章中" },
+  ...WATCH_STATUS_VALUES.map((status) => ({
+    value: status,
+    label: getWorkStatusLabel(status, "watch"),
+  })),
 ];
 
 const EMPTY_COUNTS: Record<CategoryFilter, number> = {
   all: 0,
-  game: 0,
+  anime: 0,
   movie: 0,
   series: 0,
-  anime: 0,
   other: 0,
 };
 
 function parseCategory(raw: string | null): CategoryFilter {
-  if (raw && (WORK_CATEGORY_VALUES as readonly string[]).includes(raw)) {
-    return raw as WorkCategory;
+  if (raw && (WATCH_CATEGORY_VALUES as readonly string[]).includes(raw)) {
+    return raw as WatchCategory;
   }
   return "all";
 }
 
 function parseStatus(raw: string | null): StatusFilter {
-  if (raw === "in_progress" || raw === "completed" || raw === "paused") {
-    return raw;
+  if (raw && (WATCH_STATUS_VALUES as readonly string[]).includes(raw)) {
+    return raw as WatchWorkStatus;
   }
   return "all";
 }
@@ -71,7 +72,7 @@ function parseHasActiveVideo(raw: string | null): boolean {
 function WorkGridSkeleton() {
   return (
     <div
-      aria-label="正在加载作品列表"
+      aria-label="正在加载影音列表"
       className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6"
     >
       {Array.from({ length: 6 }).map((_, idx) => (
@@ -174,6 +175,7 @@ export function WorksPage() {
 
     fetchPublicWorks(
       {
+        group: "watch",
         category,
         status,
         hasActiveVideo,
@@ -191,7 +193,7 @@ export function WorksPage() {
         setError(
           err instanceof Error && err.message
             ? err.message
-            : "作品列表加载失败，请稍后重试。",
+            : "影音列表加载失败，请稍后重试。",
         );
       })
       .finally(() => {
@@ -244,17 +246,17 @@ export function WorksPage() {
 
   return (
     <div className="min-w-0">
-      <h1 className="sr-only">作品库</h1>
+      <h1 className="sr-only">影音库</h1>
 
-      {/* 吸顶筛选栏：打开首屏直奔筛选与作品网格 */}
+      {/* 吸顶筛选栏：打开首屏直奔筛选与影音网格 */}
       <section
-        aria-label="作品筛选"
-        className="sticky top-14 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-5 bg-canvas/95 backdrop-blur-md border-b border-line space-y-2.5"
+        aria-label="影音筛选"
+        className="sticky top-12 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-5 bg-canvas/95 backdrop-blur-md border-b border-line space-y-2.5"
       >
         {/* 分类切换胶囊 */}
         <div
           role="group"
-          aria-label="作品分类"
+          aria-label="影音分类"
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
         >
           {CATEGORY_TABS.map((tab) => {
@@ -280,7 +282,7 @@ export function WorksPage() {
                       active ? "opacity-85" : "text-ink-muted",
                     )}
                   >
-                    {counts[tab.key]}
+                    {counts[tab.key] ?? 0}
                   </span>
                 )}
               </button>
@@ -298,8 +300,8 @@ export function WorksPage() {
               }
             >
               <SelectTrigger
-                aria-label="按观看进度筛选"
-                className="w-[126px] h-9"
+                aria-label="按观看状态筛选"
+                className="w-[140px] h-9"
               >
                 <SelectValue placeholder="全部状态" />
               </SelectTrigger>
@@ -338,8 +340,8 @@ export function WorksPage() {
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="搜索作品名或别称..."
-              aria-label="搜索作品"
+              placeholder="搜索影音名称、别称…"
+              aria-label="搜索影音"
               className="pl-9 pr-9"
             />
             {searchInput.length > 0 && (
@@ -378,8 +380,8 @@ export function WorksPage() {
           }
           message={
             hasFilters
-              ? "没有找到符合当前筛选条件的作品。"
-              : "作品库暂未收录公开作品。"
+              ? "没有找到符合当前筛选条件的影音作品。"
+              : "影音库暂未收录公开作品。"
           }
           action={
             hasFilters ? (
@@ -391,7 +393,7 @@ export function WorksPage() {
           className="py-16"
         />
       ) : (
-        <section aria-label="作品列表">
+        <section aria-label="影音列表">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
             {items.map((work, index) => (
               <WorkCard key={work.id} work={work} priority={index < 3} />

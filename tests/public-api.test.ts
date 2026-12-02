@@ -9,6 +9,7 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
       db.sqlite.prepare("INSERT INTO works(id,slug,title,category,search_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?)")
         .run(`w${i}`, `w${i}`, `Work ${i}`, category, `work ${i}`, "t", "t");
     }
+    db.sqlite.exec("UPDATE works SET status='tried', progress_summary='第三章' WHERE id='w0'; UPDATE works SET status='completed_offline' WHERE id='w1'");
     for (const [id, status, date, tags] of [["p", "published", "2026-01-01", '["歌回"]'], ["p2", "published", "2026-01-02", '["杂谈"]'], ["d", "draft", "2026-01-03", '["歌回"]'], ["a", "archived", "2026-01-04", "[]"]]) {
       db.sqlite.prepare("INSERT INTO streams(id,title,status,stream_date,quick_tags_json,search_text,ai_draft_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id, id, status, date, tags, id, "secret", "t", "t");
@@ -34,6 +35,16 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
     };
     const list = (await get("/works?category=game")).body;
     expect(list.counts).toEqual({ all: 5, game: 1, movie: 1, series: 1, anime: 1, other: 1 });
+    expect(list.statusCounts).toMatchObject({ all: 5, tried: 1, completed_offline: 1, in_progress: 3 });
+    expect(list.items[0]).toMatchObject({ status: "tried", progressSummary: "第三章" });
+    const game = (await get("/works?group=game&status=completed")).body;
+    expect(game.items).toHaveLength(0);
+    expect(game.counts).toMatchObject({ all: 1, game: 1, movie: 0 });
+    expect(game.statusCounts).toMatchObject({ all: 1, tried: 1 });
+    const watch = (await get("/works?group=watch")).body;
+    expect(watch.counts).toMatchObject({ all: 4, game: 0, movie: 1 });
+    expect(watch.statusCounts).toMatchObject({ all: 4, tried: 0, completed_offline: 1 });
+    expect((await get("/works/w0")).body.item.work.progressSummary).toBe("第三章");
     expect(list.items[0]).toMatchObject({ streamCount: 2, activeVideoStreamCount: 1, latestStreamDate: "2026-01-02" });
     expect((await get("/works?hasActiveVideo=1")).body.items).toHaveLength(1);
     expect((await get("/works/w1")).body.item.clips).toHaveLength(1);

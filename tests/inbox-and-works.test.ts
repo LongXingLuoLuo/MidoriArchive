@@ -4,6 +4,54 @@ import { setBilibiliFetcherForTest } from "../src/worker/services/bilibili";
 import { createTestD1 } from "./helpers/d1Mock";
 
 afterEach(() => setBilibiliFetcherForTest());
+it("clears linked episode progress permanently when changing category to game", async () => {
+  const db = createTestD1();
+  try {
+    const req = async (method: string, path: string, body?: unknown, status = 200) => {
+      const response = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const result = await response.json() as any; expect(response.status, JSON.stringify(result)).toBe(status); return result;
+    };
+    const work = (await req("POST", "/works", { title: "Round trip", category: "anime" }, 201)).item;
+    const stream = (await req("POST", "/streams", { title: "Stream", streamDate: "2026-01-01", status: "published" }, 201)).item;
+    await req("PUT", `/streams/${stream.id}/works/${work.id}`, { episodeEnd: 5 });
+    const publicWork = async () => (await (await app.request(`/api/public/works/${work.slug}`, {}, { DB: db.d1 })).json() as any).item;
+    expect((await publicWork()).streams[0].episodeEnd).toBe(5);
+    await req("PATCH", `/works/${work.id}`, { category: "game", status: "tried" });
+    expect(db.sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id=?").get(work.id)?.episode_end).toBeNull();
+    expect((await publicWork()).streams[0].episodeEnd).toBeNull();
+    await req("PATCH", `/works/${work.id}`, { category: "anime", status: "completed" });
+    expect((await publicWork()).streams[0].episodeEnd).toBeNull();
+  } finally { db.sqlite.close(); }
+});
+it("enforces domain status and progress rules", async () => {
+  const db = createTestD1();
+  try {
+    const req = async (method: string, path: string, body?: unknown, expected = 200) => {
+      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const result = await r.json() as any; expect(r.status, JSON.stringify(result)).toBe(expected); return result;
+    };
+    const game = (await req("POST", "/works", { title: "Game", category: "game", currentEpisode: 9, totalEpisodes: 10, progressSummary: "  第三章  " }, 201)).item;
+    expect(game).toMatchObject({ currentEpisode: null, totalEpisodes: null, progressSummary: "第三章" });
+    const watch = (await req("POST", "/works", { title: "Watch", category: "anime", progressSummary: "ignored" }, 201)).item;
+    expect(watch.progressSummary).toBeNull();
+    for (const status of ["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"]) await req("PATCH", `/works/${game.id}`, { status });
+    for (const status of ["in_progress", "completed", "completed_offline", "paused", "dropped"]) await req("PATCH", `/works/${watch.id}`, { status });
+    for (const status of ["recurring", "tried"]) {
+      await req("PATCH", `/works/${watch.id}`, { status }, 400);
+      await req("POST", "/works", { title: "Bad", category: "anime", status }, 400);
+      await req("POST", "/works/batch", { items: [{ title: "Bad", category: "movie", status }] }, 400);
+    }
+    await req("PATCH", `/works/${game.id}`, { status: "tried" });
+    await req("PATCH", `/works/${game.id}`, { category: "movie" }, 400);
+    const stream = (await req("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
+    await req("PUT", `/streams/${stream.id}/works/${game.id}`, { episodeEnd: 5, progressNote: "note" });
+    expect((await req("GET", `/streams/${stream.id}`)).item.works[0]).toMatchObject({ episodeEnd: null, progressNote: "note" });
+    expect((await req("GET", `/works/${game.id}`)).item).toMatchObject({ currentEpisode: null, progressSummary: "第三章" });
+    expect((await req("GET", "/works?group=watch")).items).toHaveLength(1);
+    expect((await req("GET", "/works?group=game")).items).toHaveLength(1);
+    expect((await req("PATCH", `/works/${game.id}`, { category: "movie", status: "completed" })).item.progressSummary).toBeNull();
+  } finally { db.sqlite.close(); }
+});
 it("manages five work categories, statuses, independent progress and active stream counts", async () => {
   const db = createTestD1();
   try {
@@ -14,10 +62,10 @@ it("manages five work categories, statuses, independent progress and active stre
     };
     const works = [];
     for (const category of ["game", "movie", "series", "anime", "other"]) works.push((await req("POST", "/works", { title: category, category })).item);
-    for (const status of ["completed", "paused", "in_progress"]) expect((await req("PATCH", `/works/${works[0].id}`, { status, currentEpisode: 3 })).item).toMatchObject({ status, currentEpisode: 3 });
+    for (const status of ["completed", "paused", "in_progress"]) expect((await req("PATCH", `/works/${works[1].id}`, { status, currentEpisode: 3 })).item).toMatchObject({ status, currentEpisode: 3 });
     const s = (await req("POST", "/streams", { title: "S", streamDate: "2026-01-01", works: [{ workId: works[0].id }] })).item;
     await req("POST", `/streams/${s.id}/videos`, { bvid: "BV1234567890" });
-    expect((await req("GET", `/works/${works[0].id}`)).item).toMatchObject({ currentEpisode: 3, streamCount: 1, activeVideoStreamCount: 1 });
+    expect((await req("GET", `/works/${works[0].id}`)).item).toMatchObject({ currentEpisode: null, streamCount: 1, activeVideoStreamCount: 1 });
     expect((await req("GET", "/works?hasActiveVideo=1")).items.map((x: any) => x.id)).toEqual([works[0].id]);
     await req("DELETE", `/works/${works[1].id}`);
     expect((await req("GET", "/works")).items).toHaveLength(4);

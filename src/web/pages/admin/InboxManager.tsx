@@ -30,16 +30,17 @@ import {
   X,
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
-import type {
-  ClipDto,
-  DanmakusLiveDto,
-  StreamDetailDto,
-  StreamStatus,
-  StreamVideoDto,
-  StreamWorkDto,
-  VideoAvailability,
-  WorkAnchor,
-  WorkDto,
+import {
+  isGameCategory,
+  type ClipDto,
+  type DanmakusLiveDto,
+  type StreamDetailDto,
+  type StreamStatus,
+  type StreamVideoDto,
+  type StreamWorkDto,
+  type VideoAvailability,
+  type WorkAnchor,
+  type WorkDto,
 } from "@/shared/types";
 import {
   formatMissingPartsSummary,
@@ -1133,9 +1134,13 @@ function EditStreamDialog({
         stream.works.map((w) => [
           w.workId,
           {
-            progressNote: w.progressNote?.trim()
-              ? w.progressNote
-              : w.episodeEnd !== null ? `EP${w.episodeEnd}` : "",
+            progressNote: isGameCategory(w.work.category)
+              ? (w.progressNote?.trim() ?? "")
+              : w.progressNote?.trim()
+                ? w.progressNote
+                : w.episodeEnd !== null
+                  ? `EP${w.episodeEnd}`
+                  : "",
           },
         ]),
       ),
@@ -1284,8 +1289,11 @@ function EditStreamDialog({
     const draft = workDrafts[link.workId] ?? {
       progressNote: "",
     };
+    const isGame = isGameCategory(link.work.category);
 
-    const savedNoteStr = formatStreamWorkProgress(link.episodeEnd, link.progressNote) ?? "";
+    const savedNoteStr = isGame
+      ? (link.progressNote?.trim() ?? "")
+      : (formatStreamWorkProgress(link.episodeEnd, link.progressNote) ?? "");
     const trimmed = draft.progressNote.trim();
     if (trimmed === savedNoteStr) {
       return;
@@ -1295,9 +1303,9 @@ function EditStreamDialog({
     setBusyWorkId(link.workId);
     try {
       const updated = await upsertStreamWork(stream.id, link.workId, {
-        episodeEnd: inferEpisodeEndFromRange(trimmed),
+        episodeEnd: isGame ? null : inferEpisodeEndFromRange(trimmed),
         progressNote: trimmed || null,
-        syncCurrentEpisode: true,
+        syncCurrentEpisode: !isGame,
       });
       onStreamReplaced({
         ...stream,
@@ -1305,7 +1313,11 @@ function EditStreamDialog({
           w.workId === link.workId ? updated : w,
         ),
       });
-      toast.success(`已更新《${link.work.title}》进度`);
+      toast.success(
+        isGame
+          ? `已更新《${link.work.title}》本场备注`
+          : `已更新《${link.work.title}》进度`,
+      );
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
@@ -2327,6 +2339,7 @@ function EditStreamDialog({
                           progressNote: "",
                         };
                         const isBusy = busyWorkId === link.workId;
+                        const isGame = isGameCategory(link.work.category);
 
                         return (
                           <div
@@ -2354,12 +2367,23 @@ function EditStreamDialog({
                                     {getWorkCategoryLabel(link.work.category)}
                                   </Badge>
                                 </div>
-                                <p className="text-[11px] font-mono tabular-nums text-ink-muted">
-                                  总进度 {link.work.currentEpisode ?? 0}
-                                  {link.work.totalEpisodes !== null
-                                    ? ` / ${link.work.totalEpisodes}`
-                                    : ""}
-                                </p>
+                                {isGame ? (
+                                  link.work.progressSummary ? (
+                                    <p
+                                      title={link.work.progressSummary}
+                                      className="text-[11px] text-ink-muted truncate"
+                                    >
+                                      {link.work.progressSummary}
+                                    </p>
+                                  ) : null
+                                ) : (
+                                  <p className="text-[11px] font-mono tabular-nums text-ink-muted">
+                                    总进度 {link.work.currentEpisode ?? 0}
+                                    {link.work.totalEpisodes !== null
+                                      ? ` / ${link.work.totalEpisodes}`
+                                      : ""}
+                                  </p>
+                                )}
                               </div>
                             </div>
 
@@ -2367,8 +2391,16 @@ function EditStreamDialog({
                             <div className="flex items-center gap-1 shrink-0 pl-13 sm:pl-0">
                               <input
                                 type="text"
-                                aria-label={`《${link.work.title}》本场范围`}
-                                placeholder="本场范围（如 EP1-2、第一章）"
+                                aria-label={
+                                  isGame
+                                    ? `《${link.work.title}》本场阶段/备注`
+                                    : `《${link.work.title}》本场范围`
+                                }
+                                placeholder={
+                                  isGame
+                                    ? "本场阶段/备注，如：序章～虎先锋"
+                                    : "本场范围（如 EP1-2、第一章）"
+                                }
                                 value={draft.progressNote}
                                 disabled={isBusy}
                                 onChange={(e) =>
@@ -2387,7 +2419,10 @@ function EditStreamDialog({
                                     e.currentTarget.blur();
                                   }
                                 }}
-                                className="h-6 w-24 sm:w-28 rounded border border-transparent bg-transparent px-1.5 text-xs text-ink-secondary placeholder:text-ink-muted/60 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:text-ink focus:outline-none transition-colors"
+                                className={cn(
+                                  "h-6 rounded border border-transparent bg-transparent px-1.5 text-xs text-ink-secondary placeholder:text-ink-muted/60 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:text-ink focus:outline-none transition-colors",
+                                  isGame ? "w-36 sm:w-44" : "w-24 sm:w-28",
+                                )}
                               />
 
                               <button
@@ -3663,10 +3698,11 @@ export function InboxManager() {
     setPickerSubmitting(true);
     try {
       const created = await createWork(input);
+      const isGame = isGameCategory(created.category);
       const link = await upsertStreamWork(targetStream.id, created.id, {
-        episodeEnd: streamProgress?.episodeEnd ?? null,
+        episodeEnd: isGame ? null : (streamProgress?.episodeEnd ?? null),
         progressNote: streamProgress?.progressNote ?? null,
-        syncCurrentEpisode: true,
+        syncCurrentEpisode: !isGame,
       });
       const appendWork = (s: StreamDetailDto): StreamDetailDto =>
         s.id === targetStream.id ? { ...s, works: [...s.works, link] } : s;
