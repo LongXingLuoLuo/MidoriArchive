@@ -35,7 +35,7 @@ export const streamVideos = sqliteTable("stream_videos", {
 export const clips = sqliteTable("clips", {
   id: text("id").primaryKey(), bvid: text("bvid").notNull().unique(), workId: text("work_id").references(() => works.id, { onDelete: "set null" }), streamId: text("stream_id").references(() => streams.id, { onDelete: "set null" }),
   title: text("title").notNull(), uploaderUid: text("uploader_uid"), uploaderName: text("uploader_name").notNull(), coverUrl: text("cover_url"), durationSec: integer("duration_sec"), pubDate: text("pub_date"),
-  availability: text("availability").notNull().default("active"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
+  availability: text("availability").notNull().default("active"), lastCheckedAt: text("last_checked_at"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, t => [index("idx_clips_work_availability_pubdate").on(t.workId, t.availability, t.pubDate), index("idx_clips_stream").on(t.streamId), index("idx_clips_uploader_uid").on(t.uploaderUid)]);
 export const trackedUps = sqliteTable("tracked_ups", {
   uid: text("uid").primaryKey(), name: text("name").notNull(), avatarUrl: text("avatar_url"), role: text("role").notNull(), isActive: integer("is_active").notNull().default(1), showInThanks: integer("show_in_thanks").notNull().default(1), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),

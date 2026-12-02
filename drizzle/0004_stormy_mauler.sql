@@ -1,0 +1,1 @@
+ALTER TABLE `clips` ADD `last_checked_at` text;

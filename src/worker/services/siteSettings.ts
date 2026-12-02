@@ -88,13 +88,48 @@ export const CLIP_FILTER_CONFIG_SETTING_KEY = "clip_filter_config";
 export const streamQuickTagsSchema = z.array(z.string().trim().min(1).max(100)).max(100)
   .refine(tags => new Set(tags).size === tags.length, "不能重复");
 const optionalThreshold = z.number().int().nonnegative().nullable().optional();
+export const EFFECTIVE_CLIP_FILTER_DEFAULTS = {
+  minDurationSec: 20, maxDurationSec: 2700, minViews: null as number | null, maxPerWork: 12, maxPerStream: 8,
+  excludeKeywords: ["MMD", "手书", "AI翻唱", "鬼畜", "描改", "模型展示", "生贺企划", "切片征集", "二创混剪"],
+  scoring: { minRuleScoreForAi: 25, autoPublishMinScore: 55, officialCredit: 35, trackedClipperCredit: 30, repeatUploaderCredit: 15, repeatUploaderMinClips: 2 },
+};
+const clipScoringConfigSchema = z.object({
+  minRuleScoreForAi: z.number().nonnegative().optional(),
+  autoPublishMinScore: z.number().nonnegative().optional(),
+  officialCredit: z.number().nonnegative().optional(),
+  trackedClipperCredit: z.number().nonnegative().optional(),
+  repeatUploaderCredit: z.number().nonnegative().optional(),
+  repeatUploaderMinClips: z.number().int().nonnegative().optional(),
+}).strict();
 export const clipFilterConfigSchema = z.object({
   minDurationSec: optionalThreshold, maxDurationSec: optionalThreshold, minViews: optionalThreshold,
   maxPerWork: optionalThreshold, maxPerStream: optionalThreshold,
   excludeKeywords: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
-}).strict().refine(value => value.minDurationSec == null || value.maxDurationSec == null || value.minDurationSec <= value.maxDurationSec,
+  scoring: clipScoringConfigSchema.optional(),
+}).strict().refine(value => (value.minDurationSec ?? EFFECTIVE_CLIP_FILTER_DEFAULTS.minDurationSec) <= (value.maxDurationSec ?? EFFECTIVE_CLIP_FILTER_DEFAULTS.maxDurationSec),
   { message: "最小时长不能大于最大时长", path: ["minDurationSec"] });
 export const DEFAULT_CLIP_FILTER_CONFIG: ClipFilterConfig = {};
+export function resolveEffectiveClipFilterConfig(config: ClipFilterConfig) {
+  const defaults = EFFECTIVE_CLIP_FILTER_DEFAULTS;
+  const minDurationSec = config.minDurationSec ?? defaults.minDurationSec;
+  const maxDurationSec = Math.max(minDurationSec, config.maxDurationSec ?? defaults.maxDurationSec);
+  return {
+    minDurationSec,
+    maxDurationSec,
+    minViews: config.minViews ?? defaults.minViews,
+    maxPerWork: config.maxPerWork ?? defaults.maxPerWork,
+    maxPerStream: config.maxPerStream ?? defaults.maxPerStream,
+    excludeKeywords: [...(config.excludeKeywords ?? defaults.excludeKeywords)],
+    scoring: {
+      minRuleScoreForAi: config.scoring?.minRuleScoreForAi ?? defaults.scoring.minRuleScoreForAi,
+      autoPublishMinScore: config.scoring?.autoPublishMinScore ?? defaults.scoring.autoPublishMinScore,
+      officialCredit: config.scoring?.officialCredit ?? defaults.scoring.officialCredit,
+      trackedClipperCredit: config.scoring?.trackedClipperCredit ?? defaults.scoring.trackedClipperCredit,
+      repeatUploaderCredit: config.scoring?.repeatUploaderCredit ?? defaults.scoring.repeatUploaderCredit,
+      repeatUploaderMinClips: config.scoring?.repeatUploaderMinClips ?? defaults.scoring.repeatUploaderMinClips,
+    },
+  };
+}
 
 async function getSetting<T>(db: DbClient, key: string, schema: z.ZodType<T>, fallback: T): Promise<{ config: T; customized: boolean; updatedAt: string | null }> {
   const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, key));

@@ -33,6 +33,7 @@ it("loads the S1 schema without legacy tables", () => {
     for (const name of ["works", "streams", "stream_works", "stream_videos", "clips", "tracked_ups", "contributors", "blocklist", "site_settings", "suggestions", "ingest_jobs"]) expect(names).toContain(name);
     for (const name of ["tags", "stream_tags", "stream_categories", "segments", "uploaders", "video_sources", "submissions"]) expect(names).not.toContain(name);
     expect(db.sqlite.prepare("PRAGMA table_info(works)").all()).toContainEqual(expect.objectContaining({ name: "progress_summary", notnull: 0 }));
+    expect(db.sqlite.prepare("PRAGMA table_info(clips)").all()).toContainEqual(expect.objectContaining({ name: "last_checked_at", notnull: 0 }));
     expect(db.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally { db.sqlite.close(); }
 });

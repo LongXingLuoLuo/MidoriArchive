@@ -28,12 +28,13 @@ export type TrackedUpRole = "archiver" | "clipper";
 export type BlocklistTargetType = "uid" | "bvid";
 export type SuggestionType = "progress_update" | "add_source" | "report_broken" | "correction";
 export type SuggestionStatus = "pending" | "approved" | "rejected";
-export type IngestJobStatus = "running" | "succeeded" | "failed";
+export type IngestJobStatus = "running" | "succeeded" | "partial" | "failed" | "aborted_risk_control";
 export type WorkAnchor = { level: 0 | 1 | 2 | 3 | 4; page?: number; startSec?: number };
 export type ChapterNoteItem = { page: number; startSec: number; title: string };
 export type TimelineParseResult = { items: ChapterNoteItem[]; warnings: Array<{ line: number; raw: string; reason: string }> };
 export type ChapterNotes = { authorName: string; authorUid?: string | null; items: ChapterNoteItem[] };
-export interface ClipFilterConfig { minDurationSec?: number | null; maxDurationSec?: number | null; minViews?: number | null; maxPerWork?: number | null; maxPerStream?: number | null; excludeKeywords?: string[] }
+export interface ClipScoringConfig { minRuleScoreForAi?: number; autoPublishMinScore?: number; officialCredit?: number; trackedClipperCredit?: number; repeatUploaderCredit?: number; repeatUploaderMinClips?: number }
+export interface ClipFilterConfig { minDurationSec?: number | null; maxDurationSec?: number | null; minViews?: number | null; maxPerWork?: number | null; maxPerStream?: number | null; excludeKeywords?: string[]; scoring?: ClipScoringConfig }
 export type WorkLookupProvider = "bangumi" | "steam" | "tmdb";
 export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi";
 export interface WorkLookupCandidate { provider: WorkLookupProvider; externalRef: string; title: string; originalTitle: string | null; aliases: string[]; category: WorkCategory; releaseDate: string | null; totalEpisodes: number | null; coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean }
@@ -48,7 +49,7 @@ export interface BilibiliVideoLookupResult { bvid: string; title: string; upload
 export interface WorkDto { id: string; slug: string; category: WorkCategory; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; progressSummary: string | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; createdAt: string; updatedAt: string }
 export interface StreamWorkDto { streamId: string; workId: string; episodeEnd: number | null; progressNote: string | null; sortOrder: number; createdAt: string; updatedAt: string; work: WorkDto }
 export interface StreamVideoDto { id: string; streamId: string; bvid: string; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; partIndex: number | null; partLabel: string | null; availability: VideoAvailability; pages: VideoSourcePage[]; workAnchors: Record<string, WorkAnchor>; chapterNotes: ChapterNotes | null; lastCheckedAt: string | null; createdAt: string; updatedAt: string }
-export interface ClipDto { id: string; bvid: string; workId: string | null; streamId: string | null; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; durationSec: number | null; pubDate: string | null; availability: VideoAvailability; createdAt: string; updatedAt: string }
+export interface ClipDto { id: string; bvid: string; workId: string | null; streamId: string | null; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; durationSec: number | null; pubDate: string | null; availability: VideoAvailability; lastCheckedAt?: string | null; createdAt: string; updatedAt: string }
 export interface StreamSummaryDto { id: string; streamDate: string; startTime: string | null; durationSec: number | null; title: string; quickTags: string[]; externalLiveId: string | null; status: StreamStatus; createdAt: string; updatedAt: string }
 export interface DanmakusLiveDto { liveId: string; title: string; streamDate: string; startTime: string; durationSec: number; startMs: number; stopMs: number; existingStreamId: string | null; source?: string; area?: string | null; coverUrl?: string | null; titleHistory?: Array<{ title: string; area?: string | null; at: number }> }
 export type LiveSessionDto = DanmakusLiveDto;
