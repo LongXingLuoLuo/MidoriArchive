@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { normalizeBvid } from "../../shared/bilibili";
+import { groupStreamVideos } from "../../shared/videoSources";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
 import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
 import type { DbClient } from "../db";
@@ -59,7 +60,7 @@ export const toStreamSummaryDto = (row: typeof streams.$inferSelect): StreamSumm
 export function toStreamVideoDto(row: typeof streamVideos.$inferSelect): StreamVideoDto {
   const { pagesJson, workAnchorsJson, chapterNotesJson, ...rest } = row;
   const pages = parse<unknown>(pagesJson, []);
-  return { ...rest, availability: row.availability as StreamVideoDto["availability"],
+  return { ...rest, partIndex: row.partIndex ?? null, partLabel: row.partLabel ?? null, availability: row.availability as StreamVideoDto["availability"],
     pages: Array.isArray(pages) ? pages : [], workAnchors: parse<Record<string, WorkAnchor>>(workAnchorsJson, {}),
     chapterNotes: parse<ChapterNotes | null>(chapterNotesJson, null) };
 }
@@ -74,7 +75,7 @@ export async function getStreamDetail(db: DbClient, id: string): Promise<StreamD
   const priority = (a: string, b: string) => Number(a !== "active") - Number(b !== "active");
   return { ...toStreamSummaryDto(stream), aiDraftJson: stream.aiDraftJson,
     works: linked.map(({ link }, i) => ({ ...link, work: workDtos[i] })),
-    videos: videoRows.map(toStreamVideoDto).sort((a, b) => priority(a.availability, b.availability) || a.createdAt.localeCompare(b.createdAt)),
+    videos: groupStreamVideos(videoRows.map(toStreamVideoDto)).flatMap(group => group.videos),
     clips: clipRows.map(row => ({ ...row, availability: row.availability as ClipDto["availability"] }))
       .sort((a, b) => priority(a.availability, b.availability) || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")) };
 }

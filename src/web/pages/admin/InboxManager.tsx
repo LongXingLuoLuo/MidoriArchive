@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import {
+  AlertTriangle,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -14,6 +15,8 @@ import {
   ChevronDown,
   ChevronRight,
   EyeOff,
+  Layers,
+  ListOrdered,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -27,7 +30,6 @@ import {
   X,
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
-import { normalizeBvid } from "@/shared/bilibili";
 import type {
   ClipDto,
   DanmakusLiveDto,
@@ -39,6 +41,12 @@ import type {
   WorkAnchor,
   WorkDto,
 } from "@/shared/types";
+import {
+  formatMissingPartsSummary,
+  formatVideoPartLabel,
+  getVideoUploaderGroupKey,
+  groupStreamVideos,
+} from "@/shared/videoSources";
 import {
   addStreamVideo,
   batchCreateWorks,
@@ -104,6 +112,7 @@ import {
   SelectValue,
   Skeleton,
   Switch,
+  Textarea,
   toast,
 } from "@/web/components/ui";
 import { CoverMedia } from "@/web/components/CoverMedia";
@@ -117,6 +126,7 @@ import {
 import {
   STREAM_STATUS_META,
   VIDEO_AVAILABILITY_META,
+  extractBvidsFromText,
   extractErrorMessage,
   formatDurationPadded,
   formatStreamWorkProgress,
@@ -1024,9 +1034,10 @@ function EditStreamDialog({
   const [workSearchFocused, setWorkSearchFocused] = useState(false);
   const [linkingWorkId, setLinkingWorkId] = useState<string | null>(null);
 
-  // 右栏 · 补挂 BV Popover & 录播行忙碌状态
-  const [bvidPopoverOpen, setBvidPopoverOpen] = useState(false);
+  // 右栏 · 局部 Tab 切换（录播源 / 相关切片）、补挂录播表单 & 录播行忙碌状态
+  const [rightTab, setRightTab] = useState<"videos" | "clips">("videos");
   const [bvidInput, setBvidInput] = useState("");
+  const [partIndexInput, setPartIndexInput] = useState("");
   const [bvidError, setBvidError] = useState<string | null>(null);
   const [addingVideo, setAddingVideo] = useState(false);
   const [syncingVideoIds, setSyncingVideoIds] = useState<
@@ -1035,9 +1046,15 @@ function EditStreamDialog({
   const [togglingVideoIds, setTogglingVideoIds] = useState<
     Record<string, boolean>
   >({});
+  const [savingPartVideoIds, setSavingPartVideoIds] = useState<
+    Record<string, boolean>
+  >({});
   const [savingAnchorByVideo, setSavingAnchorByVideo] = useState<
     Record<string, string | null>
   >({});
+  const [autoAssigningUploaderKey, setAutoAssigningUploaderKey] = useState<
+    string | null
+  >(null);
 
   // 右栏 · 相关切片添加与管理
   const [clipBvidInput, setClipBvidInput] = useState("");
@@ -1051,6 +1068,7 @@ function EditStreamDialog({
   const prevStreamIdRef = useRef<string | null>(null);
   const prevWorkCountRef = useRef<number>(0);
   const savingWorkIdsRef = useRef<Set<string>>(new Set());
+  const bvidTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!stream) {
@@ -1074,12 +1092,15 @@ function EditStreamDialog({
       setTimePopoverOpen(false);
       setWorkSearchInput("");
       setWorkSearchFocused(false);
-      setBvidPopoverOpen(false);
+      setRightTab("videos");
       setBvidInput("");
+      setPartIndexInput("");
       setBvidError(null);
       setSyncingVideoIds({});
       setTogglingVideoIds({});
+      setSavingPartVideoIds({});
       setSavingAnchorByVideo({});
+      setAutoAssigningUploaderKey(null);
       setClipBvidInput("");
       setBusyClipIds({});
       setClipWorkId(
@@ -1397,31 +1418,261 @@ function EditStreamDialog({
     }
   };
 
-  const handleAddVideo = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!stream) return;
-    const bvid = normalizeBvid(bvidInput);
-    if (!bvid) {
+  const handleSaveVideoPart = async (
+    video: StreamVideoDto,
+    input: { partIndex: number | null; partLabel: string | null },
+  ): Promise<boolean> => {
+    if (!stream) return false;
+    setSavingPartVideoIds((prev) => ({ ...prev, [video.id]: true }));
+    try {
+      const updated = await updateStreamVideo(stream.id, video.id, {
+        partIndex: input.partIndex,
+        partLabel: input.partLabel,
+      });
+      replaceVideoInStream(updated);
+      const partText = formatVideoPartLabel(updated);
+      toast.success(
+        partText
+          ? `已将 ${updated.bvid} 设为「${partText}」`
+          : `已将 ${updated.bvid} 恢复为完整录播`,
+      );
+      return true;
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+      return false;
+    } finally {
+      setSavingPartVideoIds((prev) => {
+        const next = { ...prev };
+        delete next[video.id];
+        return next;
+      });
+    }
+  };
+
+  const handleAutoAssignParts = async (uploaderGroup: {
+    key: string;
+    uploaderName: string;
+    videos: StreamVideoDto[];
+    hasExistingParts: boolean;
+  }) => {
+    if (!stream || autoAssigningUploaderKey) return;
+    const ordered = [...uploaderGroup.videos].sort(
+      (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    );
+    const maxExisting = ordered.reduce(
+      (max, v) => (v.partIndex != null && v.partIndex > max ? v.partIndex : max),
+      0,
+    );
+    const targets = ordered.filter((v) => v.partIndex == null);
+    if (targets.length === 0) return;
+
+    if (maxExisting + targets.length > 99) {
+      toast.error("分段编号超过上限（最多 99 段），请手动调整");
+      return;
+    }
+
+    setAutoAssigningUploaderKey(uploaderGroup.key);
+    let currentVideos = [...stream.videos];
+    let updatedCount = 0;
+    let firstError: string | null = null;
+    try {
+      for (let idx = 0; idx < targets.length; idx += 1) {
+        const target = targets[idx];
+        const nextPartIndex = maxExisting + idx + 1;
+        try {
+          const updated = await updateStreamVideo(stream.id, target.id, {
+            partIndex: nextPartIndex,
+          });
+          currentVideos = currentVideos.map((v) =>
+            v.id === updated.id ? updated : v,
+          );
+          onStreamReplaced({ ...stream, videos: currentVideos });
+          updatedCount += 1;
+        } catch (err) {
+          if (!firstError) firstError = extractErrorMessage(err);
+        }
+      }
+
+      if (updatedCount > 0 && !firstError) {
+        toast.success(
+          `已为「${uploaderGroup.uploaderName}」的 ${updatedCount} 条录播按顺序编段`,
+        );
+      } else if (updatedCount > 0 && firstError) {
+        toast.error(
+          `已编段 ${updatedCount} 条，其余失败：${firstError}`,
+        );
+      } else if (firstError) {
+        toast.error(`编段失败：${firstError}`);
+      }
+    } finally {
+      setAutoAssigningUploaderKey(null);
+    }
+  };
+
+  const handlePrefillMissingPart = (partIndex: number) => {
+    setPartIndexInput(String(partIndex));
+    setBvidError(null);
+    window.requestAnimationFrame(() => {
+      bvidTextareaRef.current?.focus();
+    });
+  };
+
+  const handleAddVideo = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!stream || addingVideo) return;
+
+    const bvids = extractBvidsFromText(bvidInput);
+    if (bvids.length === 0) {
       setBvidError("请输入有效的 BV 号（如 BV1xx411c7mD）或 B 站视频链接");
       return;
     }
+
+    const rawPart = partIndexInput.trim();
+    let startPart: number | null = null;
+    if (rawPart) {
+      if (!/^\d+$/.test(rawPart)) {
+        setBvidError("起始段号需为 1–99 的整数，或留空");
+        return;
+      }
+      const parsed = Number(rawPart);
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 99) {
+        setBvidError("起始段号需为 1–99 的整数，或留空");
+        return;
+      }
+      startPart = parsed;
+    }
+
+    if (bvids.length >= 2) {
+      const basePart = startPart ?? 1;
+      if (basePart + bvids.length - 1 > 99) {
+        setBvidError(
+          `从第 ${basePart} 段起批量添加 ${bvids.length} 条将超过 99 段上限`,
+        );
+        return;
+      }
+    }
+
     setBvidError(null);
     setAddingVideo(true);
     try {
-      const created = await addStreamVideo(stream.id, { bvid });
-      onStreamReplaced({
-        ...stream,
-        videos: [created, ...stream.videos],
-      });
-      setBvidInput("");
-      setBvidPopoverOpen(false);
-      toast.success(`已补挂录播 ${created.bvid}（${created.uploaderName}）`);
+      if (bvids.length === 1) {
+        const created = await addStreamVideo(
+          stream.id,
+          startPart !== null
+            ? { bvid: bvids[0], partIndex: startPart }
+            : { bvid: bvids[0] },
+        );
+        const uploaderKey = getVideoUploaderGroupKey(created);
+        const hasSameUploader = stream.videos.some(
+          (v) => getVideoUploaderGroupKey(v) === uploaderKey,
+        );
+        onStreamReplaced({
+          ...stream,
+          videos: [created, ...stream.videos],
+        });
+        setBvidInput("");
+        setPartIndexInput("");
+        if (startPart !== null) {
+          toast.success(
+            `已补挂第 ${created.partIndex} 段录播 ${created.bvid}（${created.uploaderName}）`,
+          );
+        } else if (hasSameUploader) {
+          toast.success(
+            `已补挂录播 ${created.bvid}（${created.uploaderName}），同 UP 主已有其他录播，可在下方设为分段`,
+          );
+        } else {
+          toast.success(`已补挂录播 ${created.bvid}（${created.uploaderName}）`);
+        }
+        return;
+      }
+
+      const basePart = startPart ?? 1;
+      let currentVideos = [...stream.videos];
+      const succeeded: StreamVideoDto[] = [];
+      const failed: Array<{ bvid: string; error: string }> = [];
+
+      for (let idx = 0; idx < bvids.length; idx += 1) {
+        const bvid = bvids[idx];
+        const partIndex = basePart + idx;
+        try {
+          const created = await addStreamVideo(stream.id, { bvid, partIndex });
+          succeeded.push(created);
+          currentVideos = [created, ...currentVideos];
+          onStreamReplaced({
+            ...stream,
+            videos: currentVideos,
+          });
+        } catch (err) {
+          failed.push({ bvid, error: extractErrorMessage(err) });
+        }
+      }
+
+      if (failed.length === 0) {
+        setBvidInput("");
+        setPartIndexInput("");
+        toast.success(
+          `已批量补挂 ${succeeded.length} 段录播（第 ${basePart}–${basePart + succeeded.length - 1} 段）`,
+        );
+      } else if (succeeded.length > 0) {
+        setBvidInput(failed.map((item) => item.bvid).join("\n"));
+        setPartIndexInput("");
+        toast.error(
+          `成功 ${succeeded.length} 条，失败 ${failed.length} 条（${failed[0].bvid}：${failed[0].error}），失败 BV 已保留在输入框`,
+        );
+      } else {
+        toast.error(
+          `批量添加失败（${failed.length} 条）：${failed[0].error}`,
+        );
+      }
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
       setAddingVideo(false);
     }
   };
+
+  const parsedBvids = useMemo(
+    () => extractBvidsFromText(bvidInput),
+    [bvidInput],
+  );
+
+  const videoGroups = useMemo(
+    () => groupStreamVideos(stream?.videos ?? []),
+    [stream?.videos],
+  );
+
+  const missingGroups = useMemo(
+    () => videoGroups.filter((group) => group.missingPartIndexes.length > 0),
+    [videoGroups],
+  );
+
+  const unnumberedMultiUploaders = useMemo(() => {
+    if (!stream) return [];
+    const byUploader = new Map<string, StreamVideoDto[]>();
+    for (const video of stream.videos) {
+      const key = getVideoUploaderGroupKey(video);
+      const list = byUploader.get(key) ?? [];
+      list.push(video);
+      byUploader.set(key, list);
+    }
+    const result: Array<{
+      key: string;
+      uploaderName: string;
+      videos: StreamVideoDto[];
+      hasExistingParts: boolean;
+    }> = [];
+    for (const [key, videos] of byUploader) {
+      if (videos.length >= 2 && videos.some((v) => v.partIndex == null)) {
+        result.push({
+          key,
+          uploaderName: videos[0].uploaderName,
+          videos,
+          hasExistingParts: videos.some((v) => v.partIndex != null),
+        });
+      }
+    }
+    return result;
+  }, [stream]);
 
   const workTitleById = useMemo(() => {
     const map = new Map<string, string>();
@@ -1576,6 +1827,20 @@ function EditStreamDialog({
     ? formatDurationPadded(stream.durationSec)
     : null;
   const showWorkResults = Boolean(trimmedWorkQuery || workSearchFocused);
+  const parsedStartPart = /^\d+$/.test(partIndexInput.trim())
+    ? Number(partIndexInput.trim())
+    : null;
+  const validStartPart =
+    parsedStartPart !== null && parsedStartPart >= 1 && parsedStartPart <= 99
+      ? parsedStartPart
+      : null;
+  const batchStartPart = validStartPart ?? 1;
+  const isMultilineBvidInput =
+    bvidInput.includes("\n") || parsedBvids.length >= 2;
+  const showPartControlBar =
+    Boolean(stream && stream.videos.length > 0) ||
+    parsedBvids.length >= 2 ||
+    Boolean(partIndexInput);
 
   return (
     <Dialog
@@ -1586,6 +1851,7 @@ function EditStreamDialog({
           !savingTitle &&
           !savingTime &&
           !addingVideo &&
+          !autoAssigningUploaderKey &&
           !addingClip &&
           !statusBusy
         ) {
@@ -1743,7 +2009,7 @@ function EditStreamDialog({
                             strokeWidth={1.75}
                             aria-hidden="true"
                           />
-                          Danmakus
+                          直播记录
                         </span>
                       ) : null}
                       <Pencil
@@ -1930,7 +2196,7 @@ function EditStreamDialog({
             </div>
 
             {/* 主体左右双栏（1px 细竖线分割，各自独立滚动） */}
-            <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+            <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:min-h-[360px]">
               {/* 左栏 · 关联作品与快捷标签 */}
               <div className="min-w-0 p-5 sm:p-6 space-y-5 lg:overflow-y-auto">
                 <section className="space-y-3">
@@ -1941,6 +2207,117 @@ function EditStreamDialog({
                     <span className="text-xs font-mono tabular-nums text-ink-muted">
                       {stream.works.length}
                     </span>
+                  </div>
+
+                  {/* 统一作品搜索栏（置顶 + 浮层下拉，避免挤压下方已关联作品与快捷标签） */}
+                  <div className="relative">
+                    <div className="relative">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        aria-label="搜索库内或外部作品"
+                        value={workSearchInput}
+                        onFocus={() => setWorkSearchFocused(true)}
+                        onBlur={() => {
+                          window.setTimeout(
+                            () => setWorkSearchFocused(false),
+                            150,
+                          );
+                        }}
+                        onChange={(e) => setWorkSearchInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setWorkSearchInput("");
+                            setWorkSearchFocused(false);
+                          }
+                        }}
+                        placeholder="搜索作品关联（支持库内匹配或去外部库新建）..."
+                        className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+                      />
+                      {workSearchInput ? (
+                        <button
+                          type="button"
+                          aria-label="清空作品搜索"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setWorkSearchInput("")}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                        >
+                          <X
+                            className="size-3"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {showWorkResults ? (
+                      <div className="absolute inset-x-0 top-full mt-1.5 z-20 max-h-64 overflow-y-auto rounded-md border border-line bg-surface shadow-popover">
+                        {trimmedWorkQuery && localWorkSuggestions.length > 0 ? (
+                          <div className="p-1 divide-y divide-line/50">
+                            {localWorkSuggestions.map((work) => (
+                              <button
+                                key={work.id}
+                                type="button"
+                                disabled={linkingWorkId === work.id}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => void handleQuickLinkWork(work)}
+                                className="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-surface-muted flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                              >
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-medium text-ink truncate">
+                                    {work.title}
+                                  </span>
+                                  <Badge>
+                                    {getWorkCategoryLabel(work.category)}
+                                  </Badge>
+                                </span>
+                                <span className="text-ink-secondary shrink-0 inline-flex items-center gap-1">
+                                  {linkingWorkId === work.id ? (
+                                    <Loader2 className="size-3 animate-spin" />
+                                  ) : (
+                                    <Plus className="size-3" strokeWidth={2} />
+                                  )}
+                                  关联
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : trimmedWorkQuery ? (
+                          <p className="px-3 py-2 text-xs text-ink-muted">
+                            库内未找到「{trimmedWorkQuery}」
+                          </p>
+                        ) : null}
+
+                        {/* 常驻底行：自动携带当前输入词跳转外部库检索 */}
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            onOpenExternalWorkPicker(
+                              stream,
+                              trimmedWorkQuery || undefined,
+                            )
+                          }
+                          className="w-full flex items-center justify-between gap-2 border-t border-line bg-surface-muted/45 px-3 py-2 text-xs text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
+                        >
+                          <span className="truncate">
+                            {trimmedWorkQuery
+                              ? `没找到？用「${trimmedWorkQuery}」去外部库检索新建`
+                              : "没找到？去外部库检索新建"}
+                          </span>
+                          <ArrowRight
+                            className="size-3.5 shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
 
                   {stream.works.length > 0 ? (
@@ -2039,120 +2416,9 @@ function EditStreamDialog({
                     </div>
                   ) : (
                     <p className="text-xs text-ink-muted py-1">
-                      暂未关联作品，可在下方搜索库内作品或直接去外部库检索新建。
+                      暂未关联作品，可在上方搜索库内作品或直接去外部库检索新建。
                     </p>
                   )}
-
-                  {/* 统一作品搜索栏（库内即时匹配 + 底部常驻外部库检索新建入口） */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="relative">
-                      <Search
-                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      <input
-                        type="search"
-                        aria-label="搜索库内或外部作品"
-                        value={workSearchInput}
-                        onFocus={() => setWorkSearchFocused(true)}
-                        onBlur={() => {
-                          window.setTimeout(
-                            () => setWorkSearchFocused(false),
-                            150,
-                          );
-                        }}
-                        onChange={(e) => setWorkSearchInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") {
-                            setWorkSearchInput("");
-                            setWorkSearchFocused(false);
-                          }
-                        }}
-                        placeholder="搜索作品关联（支持库内匹配或去外部库新建）..."
-                        className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
-                      />
-                      {workSearchInput ? (
-                        <button
-                          type="button"
-                          aria-label="清空作品搜索"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => setWorkSearchInput("")}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-                        >
-                          <X
-                            className="size-3"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      ) : null}
-                    </div>
-
-                    {showWorkResults ? (
-                      <div className="rounded-md border border-line bg-surface shadow-popover overflow-hidden">
-                        {trimmedWorkQuery && localWorkSuggestions.length > 0 ? (
-                          <div className="p-1 divide-y divide-line/50">
-                            {localWorkSuggestions.map((work) => (
-                              <button
-                                key={work.id}
-                                type="button"
-                                disabled={linkingWorkId === work.id}
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => void handleQuickLinkWork(work)}
-                                className="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-surface-muted flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                              >
-                                <span className="flex items-center gap-1.5 min-w-0">
-                                  <span className="font-medium text-ink truncate">
-                                    {work.title}
-                                  </span>
-                                  <Badge>
-                                    {getWorkCategoryLabel(work.category)}
-                                  </Badge>
-                                </span>
-                                <span className="text-ink-secondary shrink-0 inline-flex items-center gap-1">
-                                  {linkingWorkId === work.id ? (
-                                    <Loader2 className="size-3 animate-spin" />
-                                  ) : (
-                                    <Plus className="size-3" strokeWidth={2} />
-                                  )}
-                                  关联
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        ) : trimmedWorkQuery ? (
-                          <p className="px-3 py-2 text-xs text-ink-muted">
-                            库内未找到「{trimmedWorkQuery}」
-                          </p>
-                        ) : null}
-
-                        {/* 常驻底行：自动携带当前输入词跳转外部库检索 */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() =>
-                            onOpenExternalWorkPicker(
-                              stream,
-                              trimmedWorkQuery || undefined,
-                            )
-                          }
-                          className="w-full flex items-center justify-between gap-2 border-t border-line bg-surface-muted/45 px-3 py-2 text-xs text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
-                        >
-                          <span className="truncate">
-                            {trimmedWorkQuery
-                              ? `没找到？用「${trimmedWorkQuery}」去外部库检索新建`
-                              : "没找到？去外部库检索新建"}
-                          </span>
-                          <ArrowRight
-                            className="size-3.5 shrink-0"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
                 </section>
 
                 {/* 快捷标签行 */}
@@ -2193,337 +2459,686 @@ function EditStreamDialog({
                 </section>
               </div>
 
-              {/* 右栏 · 录播源与相关切片（独立紧凑列） */}
-              <div className="min-w-0 p-5 sm:p-6 space-y-5 border-t border-line lg:border-t-0 lg:border-l lg:overflow-y-auto">
-                <section className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                        录播源
-                      </h3>
-                      <span className="text-xs font-mono tabular-nums text-ink-muted">
-                        ({stream.videos.length})
+              {/* 右栏 · 顶部固定 Tab 栏 + 录播源 / 相关切片独立面板 */}
+              <div className="min-w-0 border-t border-line lg:border-t-0 lg:border-l lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden">
+                {/* 顶部固定下划线 Tab 栏 */}
+                <div
+                  role="tablist"
+                  aria-label="切换录播源与相关切片"
+                  className="shrink-0 flex items-center gap-4 border-b border-line px-5 pt-3.5 sm:px-6"
+                >
+                  <button
+                    id="edit-stream-tab-videos"
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "videos"}
+                    aria-controls="edit-stream-panel-videos"
+                    onClick={() => setRightTab("videos")}
+                    className={cn(
+                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                      rightTab === "videos"
+                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                        : "text-ink-muted hover:text-ink font-normal",
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>录播源</span>
+                      <span className="text-[11px] font-mono tabular-nums text-ink-muted font-normal">
+                        {stream.videos.length}
                       </span>
-                    </div>
+                      {missingGroups.length > 0 ? (
+                        <span
+                          title="存在缺段录播"
+                          aria-label="存在缺段录播"
+                          className="size-1.5 rounded-full bg-status-warn shrink-0"
+                        />
+                      ) : null}
+                    </span>
+                  </button>
 
-                    <Popover
-                      open={bvidPopoverOpen}
-                      onOpenChange={(nextOpen) => {
-                        setBvidPopoverOpen(nextOpen);
-                        if (!nextOpen) setBvidError(null);
-                      }}
+                  <button
+                    id="edit-stream-tab-clips"
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "clips"}
+                    aria-controls="edit-stream-panel-clips"
+                    onClick={() => {
+                      setRightTab("clips");
+                      setBvidError(null);
+                    }}
+                    className={cn(
+                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                      rightTab === "clips"
+                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                        : "text-ink-muted hover:text-ink font-normal",
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>相关切片</span>
+                      <span className="text-[11px] font-mono tabular-nums text-ink-muted font-normal">
+                        {stream.clips.length}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                {/* 面板 ①：录播源（顶部表单固定 + 下方列表独立滚动） */}
+                {rightTab === "videos" ? (
+                  <div
+                    id="edit-stream-panel-videos"
+                    role="tabpanel"
+                    aria-labelledby="edit-stream-tab-videos"
+                    className="min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden"
+                  >
+                    <form
+                      onSubmit={(e) => void handleAddVideo(e)}
+                      noValidate
+                      className="shrink-0 space-y-1.5 border-b border-line px-5 py-3.5 sm:px-6"
                     >
-                      <PopoverTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 px-2 text-xs text-ink-secondary hover:text-ink"
-                        >
-                          <Plus
-                            className="size-3"
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          />
-                          补挂 BV
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        align="end"
-                        sideOffset={6}
-                        className="w-72 p-3"
+                      <div
+                        className={cn(
+                          "flex gap-1.5 min-w-0",
+                          showPartControlBar ? "flex-col" : "items-center",
+                        )}
                       >
-                        <form
-                          onSubmit={handleAddVideo}
-                          noValidate
-                          className="space-y-2.5"
-                        >
-                          <p className="text-xs font-semibold text-ink">
-                            补挂 B 站录播源
-                          </p>
-                          <Input
-                            autoFocus
-                            aria-label="贴入 BV 号或 B 站视频链接补挂录播"
-                            aria-invalid={Boolean(bvidError)}
-                            value={bvidInput}
-                            onChange={(e) => {
-                              setBvidInput(e.target.value);
-                              if (bvidError) setBvidError(null);
-                            }}
-                            placeholder="贴入 BV 号或视频链接..."
-                            className="h-8 font-mono text-xs"
-                          />
-                          {bvidError ? (
-                            <p className="text-[11px] text-status-danger">
-                              {bvidError}
-                            </p>
-                          ) : null}
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={addingVideo}
-                              onClick={() => setBvidPopoverOpen(false)}
-                            >
-                              取消
-                            </Button>
+                        <Textarea
+                          ref={bvidTextareaRef}
+                          rows={isMultilineBvidInput ? 2 : 1}
+                          aria-label="粘贴 1 个或多个 BV 号或 B 站链接"
+                          aria-invalid={Boolean(bvidError)}
+                          value={bvidInput}
+                          disabled={addingVideo}
+                          onChange={(e) => {
+                            setBvidInput(e.target.value);
+                            if (bvidError) setBvidError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
+                            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                              e.preventDefault();
+                              void handleAddVideo();
+                              return;
+                            }
+                            if (
+                              !e.shiftKey &&
+                              !e.metaKey &&
+                              !e.ctrlKey &&
+                              e.key === "Enter" &&
+                              !bvidInput.includes("\n") &&
+                              parsedBvids.length <= 1
+                            ) {
+                              e.preventDefault();
+                              void handleAddVideo();
+                            }
+                          }}
+                          placeholder="贴 B 站录播链接或 BV 号（支持粘贴多个）"
+                          className={cn(
+                            "flex-1 min-w-0 font-mono placeholder:font-sans resize-none",
+                            isMultilineBvidInput
+                              ? "min-h-[54px] max-h-28 px-2.5 py-1.5 text-xs leading-relaxed overflow-y-auto"
+                              : "h-8 min-h-8 px-2.5 py-1.5 text-base sm:text-[13px] leading-[18px] overflow-hidden",
+                          )}
+                        />
+
+                        {showPartControlBar ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <label
+                                htmlFor="edit-stream-part-index"
+                                className="shrink-0 text-[11px] text-ink-muted select-none"
+                              >
+                                {parsedBvids.length >= 2 ? "起始段号" : "段号"}
+                              </label>
+                              <div className="relative inline-flex items-center shrink-0">
+                                <Input
+                                  id="edit-stream-part-index"
+                                  type="number"
+                                  min={1}
+                                  max={99}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={partIndexInput}
+                                  disabled={addingVideo}
+                                  onChange={(e) => {
+                                    setPartIndexInput(e.target.value);
+                                    if (bvidError) setBvidError(null);
+                                  }}
+                                  placeholder={
+                                    parsedBvids.length >= 2 ? "1" : "选填"
+                                  }
+                                  className="h-7 w-14 px-1.5 text-center font-mono tabular-nums text-xs placeholder:font-sans"
+                                />
+                                {partIndexInput ? (
+                                  <button
+                                    type="button"
+                                    aria-label="清除段号"
+                                    disabled={addingVideo}
+                                    onClick={() => setPartIndexInput("")}
+                                    className="ml-0.5 inline-flex size-5 items-center justify-center rounded text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
+                                  >
+                                    <X
+                                      className="size-3"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                ) : null}
+                              </div>
+                              <span className="text-[11px] text-ink-muted truncate tabular-nums">
+                                {parsedBvids.length >= 2
+                                  ? `识别 ${parsedBvids.length} 个 BV · 第 ${batchStartPart}–${batchStartPart + parsedBvids.length - 1} 段`
+                                  : validStartPart !== null
+                                    ? `按第 ${validStartPart} 段添加`
+                                    : "留空=完整版"}
+                              </span>
+                            </div>
+
                             <Button
                               type="submit"
                               size="sm"
                               disabled={addingVideo || !bvidInput.trim()}
+                              className="shrink-0 h-7 px-2.5 text-xs"
                             >
                               {addingVideo ? (
                                 <Loader2
                                   className="size-3 animate-spin"
+                                  strokeWidth={1.75}
                                   aria-hidden="true"
                                 />
                               ) : null}
-                              确认挂载
+                              {parsedBvids.length >= 2
+                                ? `批量添加（${parsedBvids.length}）`
+                                : "添加"}
                             </Button>
                           </div>
-                        </form>
-                      </PopoverContent>
-                    </Popover>
-                  </div>
-
-                  {stream.videos.length === 0 ? (
-                    <p className="text-xs text-ink-muted py-2">
-                      本场暂无录播源，可点击右上角「+ 补挂 BV」添加。
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-line">
-                      {stream.videos.map((video) => (
-                        <InboxVideoRow
-                          key={video.id}
-                          video={video}
-                          linkedWorks={stream.works}
-                          syncing={Boolean(syncingVideoIds[video.id])}
-                          togglingAvailability={Boolean(
-                            togglingVideoIds[video.id],
-                          )}
-                          savingAnchorWorkId={
-                            savingAnchorByVideo[video.id] ?? null
-                          }
-                          onSync={(target) => void handleSyncVideo(target)}
-                          onToggleAvailability={(target, nextAvailability) =>
-                            void handleToggleVideoAvailability(
-                              target,
-                              nextAvailability,
-                            )
-                          }
-                          onSaveAnchor={(target, workId, workTitle, nextAnchor) =>
-                            void handleSaveVideoAnchor(
-                              target,
-                              workId,
-                              workTitle,
-                              nextAnchor,
-                            )
-                          }
-                          onRequestDelete={(target) =>
-                            onRequestDeleteVideo(stream.id, target)
-                          }
-                        />
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                {/* 相关切片添加与管理 */}
-                <section className="border-t border-line pt-4 space-y-3">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                      相关切片
-                    </h3>
-                    <span className="text-xs font-mono tabular-nums text-ink-muted">
-                      {stream.clips.length} 条
-                    </span>
-                  </div>
-
-                  <form
-                    onSubmit={handleAddClip}
-                    noValidate
-                    className="space-y-2"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Input
-                        aria-label="贴 B 站切片链接或 BV 号"
-                        value={clipBvidInput}
-                        disabled={addingClip}
-                        onChange={(e) => setClipBvidInput(e.target.value)}
-                        placeholder="贴 B 站切片链接或 BV 号..."
-                        className="flex-1 min-w-0 font-mono placeholder:font-sans"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={addingClip || !clipBvidInput.trim()}
-                        className="shrink-0"
-                      >
-                        {addingClip ? (
-                          <Loader2
-                            className="size-3.5 animate-spin"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                        添加
-                      </Button>
-                    </div>
-
-                    {stream.works.length > 0 ? (
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-[11px] text-ink-muted shrink-0">
-                          归属作品
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <Select
-                            value={effectiveClipWorkId}
-                            disabled={addingClip}
-                            onValueChange={setClipWorkId}
+                        ) : (
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={addingVideo || !bvidInput.trim()}
+                            className="shrink-0"
                           >
-                            <SelectTrigger
-                              aria-label="选择切片归属作品"
-                              className="h-8 sm:h-7 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value={CLIP_WORK_NONE}>
-                                仅关联本场（不绑作品）
-                              </SelectItem>
-                              {stream.works.map((link) => (
-                                <SelectItem
-                                  key={link.workId}
-                                  value={link.workId}
-                                >
-                                  {link.work.title}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
+                            {addingVideo ? (
+                              <Loader2
+                                className="size-3.5 animate-spin"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            添加
+                          </Button>
+                        )}
                       </div>
-                    ) : null}
-                  </form>
 
-                  {stream.clips.length === 0 ? (
-                    <p className="text-xs text-ink-muted py-1">
-                      暂无相关切片，可粘贴 B 站链接手动补充。
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-line border-t border-b border-line">
-                      {stream.clips.map((clip) => {
-                        const isBroken = clip.availability !== "active";
-                        const isClipBusy = Boolean(busyClipIds[clip.id]);
-                        const linkedWorkTitle = clip.workId
-                          ? (workTitleById.get(clip.workId) ?? null)
-                          : null;
-                        const hasBadges = isBroken || Boolean(linkedWorkTitle);
+                      {bvidError ? (
+                        <p className="text-[11px] text-status-danger">
+                          {bvidError}
+                        </p>
+                      ) : null}
+                    </form>
 
-                        return (
-                          <ClipRow
-                            key={clip.id}
-                            clip={clip}
-                            density="compact"
-                            showPubDate={false}
-                            className="px-1"
-                            trailing={
-                              <div className="flex items-center gap-1 shrink-0">
-                                {hasBadges ? (
-                                  <div className="flex flex-col items-end gap-0.5 min-w-0">
-                                    {isBroken ? (
-                                      <Badge variant="default">已失效</Badge>
-                                    ) : null}
-                                    {linkedWorkTitle ? (
-                                      <Badge
-                                        variant="default"
-                                        title={linkedWorkTitle}
-                                        className="max-w-[84px]"
+                    <div className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+                      {stream.videos.length === 0 ? (
+                        <p className="px-5 py-4 sm:px-6 text-xs text-ink-muted">
+                          本场暂无录播源，可粘贴 1 个或多个 B 站链接 / BV 号添加。
+                        </p>
+                      ) : (
+                        <div>
+                          {/* 缺段即时提醒横幅 */}
+                          {missingGroups.length > 0 ? (
+                            <div
+                              role="status"
+                              className="border-b border-status-warn-border bg-status-warn-soft/75 px-5 py-2 sm:px-6 space-y-1"
+                            >
+                              {missingGroups.map((group) => (
+                                <p
+                                  key={group.id}
+                                  className="flex items-start gap-1.5 text-[11px] leading-snug text-status-warn"
+                                >
+                                  <AlertTriangle
+                                    className="size-3.5 shrink-0 mt-0.5"
+                                    strokeWidth={1.9}
+                                    aria-hidden="true"
+                                  />
+                                  <span>
+                                    <span className="font-medium">
+                                      {group.uploaderName}
+                                    </span>
+                                    ：检测到
+                                    {formatMissingPartsSummary(
+                                      group.missingPartIndexes,
+                                    )}
+                                    （中间留空，前台将提示缺失）
+                                  </span>
+                                </p>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {/* 同 UP 主多条录播含未编段号：一键顺延/按顺序编段 */}
+                          {unnumberedMultiUploaders.length > 0 ? (
+                            <div className="divide-y divide-line border-b border-line bg-surface-muted/40">
+                              {unnumberedMultiUploaders.map((item) => {
+                                const isAssigning =
+                                  autoAssigningUploaderKey === item.key;
+                                return (
+                                  <div
+                                    key={item.key}
+                                    className="flex items-center justify-between gap-2 px-5 py-2 sm:px-6"
+                                  >
+                                    <span className="flex items-center gap-1.5 text-[11px] text-ink-secondary min-w-0">
+                                      <ListOrdered
+                                        className="size-3.5 shrink-0 text-ink-muted"
+                                        strokeWidth={1.75}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="truncate">
+                                        「{item.uploaderName}」有{" "}
+                                        {item.videos.length} 条录播含未编段号
+                                      </span>
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={
+                                        Boolean(autoAssigningUploaderKey) ||
+                                        addingVideo
+                                      }
+                                      onClick={() =>
+                                        void handleAutoAssignParts(item)
+                                      }
+                                      className="h-6 px-2 text-[11px] shrink-0"
+                                    >
+                                      {isAssigning ? (
+                                        <Loader2
+                                          className="size-3 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      ) : null}
+                                      {item.hasExistingParts
+                                        ? "按顺序补全段号"
+                                        : "按当前顺序编为分段"}
+                                    </Button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+
+                          {/* 按源组分段预览 */}
+                          <div className="divide-y divide-line">
+                            {videoGroups.map((group) => {
+                              if (group.kind === "single") {
+                                const video = group.videos[0];
+                                return (
+                                  <InboxVideoRow
+                                    key={video.id}
+                                    video={video}
+                                    linkedWorks={stream.works}
+                                    className="px-5 sm:px-6 py-2.5 first:pt-2.5 last:pb-2.5 transition-colors duration-150 hover:bg-surface-elevated/65"
+                                    syncing={Boolean(syncingVideoIds[video.id])}
+                                    togglingAvailability={Boolean(
+                                      togglingVideoIds[video.id],
+                                    )}
+                                    savingPart={Boolean(
+                                      savingPartVideoIds[video.id],
+                                    )}
+                                    savingAnchorWorkId={
+                                      savingAnchorByVideo[video.id] ?? null
+                                    }
+                                    onSync={(target) =>
+                                      void handleSyncVideo(target)
+                                    }
+                                    onToggleAvailability={(
+                                      target,
+                                      nextAvailability,
+                                    ) =>
+                                      void handleToggleVideoAvailability(
+                                        target,
+                                        nextAvailability,
+                                      )
+                                    }
+                                    onSavePart={(target, input) =>
+                                      handleSaveVideoPart(target, input)
+                                    }
+                                    onSaveAnchor={(
+                                      target,
+                                      workId,
+                                      workTitle,
+                                      nextAnchor,
+                                    ) =>
+                                      void handleSaveVideoAnchor(
+                                        target,
+                                        workId,
+                                        workTitle,
+                                        nextAnchor,
+                                      )
+                                    }
+                                    onRequestDelete={(target) =>
+                                      onRequestDeleteVideo(stream.id, target)
+                                    }
+                                  />
+                                );
+                              }
+
+                              const groupMissingText =
+                                formatMissingPartsSummary(
+                                  group.missingPartIndexes,
+                                );
+
+                              return (
+                                <div key={group.id} className="min-w-0">
+                                  <div className="flex items-center justify-between gap-2 bg-surface-muted/45 px-5 py-1.5 sm:px-6 border-b border-line/70">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <Layers
+                                        className="size-3 shrink-0 text-ink-muted"
+                                        strokeWidth={1.75}
+                                        aria-hidden="true"
+                                      />
+                                      <span
+                                        title={group.uploaderName}
+                                        className="text-xs font-medium text-ink truncate"
                                       >
-                                        <span className="min-w-0 truncate">
-                                          {linkedWorkTitle}
-                                        </span>
+                                        {group.uploaderName}
+                                      </span>
+                                      <span className="shrink-0 text-[11px] font-mono tabular-nums text-ink-muted">
+                                        分段 · {group.videos.length}/
+                                        {group.declaredPartCount} 段
+                                      </span>
+                                    </div>
+                                    {groupMissingText ? (
+                                      <Badge
+                                        variant="warn"
+                                        className="shrink-0"
+                                      >
+                                        {groupMissingText}
                                       </Badge>
                                     ) : null}
                                   </div>
-                                ) : null}
 
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      disabled={isClipBusy}
-                                      aria-label="切片操作"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="size-8 shrink-0 text-ink-muted hover:text-ink"
-                                    >
-                                      {isClipBusy ? (
-                                        <Loader2
-                                          className="size-4 animate-spin"
-                                          strokeWidth={1.75}
-                                          aria-hidden="true"
-                                        />
-                                      ) : (
-                                        <MoreHorizontal
-                                          className="size-4"
-                                          strokeWidth={1.75}
-                                          aria-hidden="true"
-                                        />
-                                      )}
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent
-                                    align="end"
-                                    className="w-48"
-                                  >
-                                    {stream.works.length > 0 ? (
-                                      <>
-                                        <DropdownMenuLabel className="text-[11px] py-1">
-                                          归属作品
-                                        </DropdownMenuLabel>
-                                        <DropdownMenuItem
-                                          disabled={isClipBusy}
-                                          onSelect={() =>
-                                            void handleUpdateClipWork(
-                                              clip,
-                                              null,
-                                            )
+                                  <div className="divide-y divide-line/70">
+                                    {group.slots.map((slot) => {
+                                      if (slot.kind === "video") {
+                                        const video = slot.video;
+                                        return (
+                                          <InboxVideoRow
+                                            key={video.id}
+                                            video={video}
+                                            linkedWorks={stream.works}
+                                            className="px-5 sm:px-6 py-2.5 first:pt-2.5 last:pb-2.5 transition-colors duration-150 hover:bg-surface-elevated/65"
+                                            syncing={Boolean(
+                                              syncingVideoIds[video.id],
+                                            )}
+                                            togglingAvailability={Boolean(
+                                              togglingVideoIds[video.id],
+                                            )}
+                                            savingPart={Boolean(
+                                              savingPartVideoIds[video.id],
+                                            )}
+                                            savingAnchorWorkId={
+                                              savingAnchorByVideo[video.id] ??
+                                              null
+                                            }
+                                            onSync={(target) =>
+                                              void handleSyncVideo(target)
+                                            }
+                                            onToggleAvailability={(
+                                              target,
+                                              nextAvailability,
+                                            ) =>
+                                              void handleToggleVideoAvailability(
+                                                target,
+                                                nextAvailability,
+                                              )
+                                            }
+                                            onSavePart={(target, input) =>
+                                              handleSaveVideoPart(target, input)
+                                            }
+                                            onSaveAnchor={(
+                                              target,
+                                              workId,
+                                              workTitle,
+                                              nextAnchor,
+                                            ) =>
+                                              void handleSaveVideoAnchor(
+                                                target,
+                                                workId,
+                                                workTitle,
+                                                nextAnchor,
+                                              )
+                                            }
+                                            onRequestDelete={(target) =>
+                                              onRequestDeleteVideo(
+                                                stream.id,
+                                                target,
+                                              )
+                                            }
+                                          />
+                                        );
+                                      }
+
+                                      const targetPart =
+                                        slot.kind === "missing"
+                                          ? slot.partIndex
+                                          : slot.fromPart;
+                                      const slotLabel =
+                                        slot.kind === "missing"
+                                          ? `第 ${slot.partIndex} 段 · 暂缺录播`
+                                          : `第 ${slot.fromPart}–${slot.toPart} 段 · 暂缺录播`;
+
+                                      return (
+                                        <button
+                                          key={
+                                            slot.kind === "missing"
+                                              ? `missing-${slot.partIndex}`
+                                              : `missing-range-${slot.fromPart}-${slot.toPart}`
                                           }
+                                          type="button"
+                                          onClick={() =>
+                                            handlePrefillMissingPart(targetPart)
+                                          }
+                                          className="w-full flex items-center justify-between gap-2 px-5 py-2 sm:px-6 bg-status-warn-soft/35 hover:bg-status-warn-soft/75 transition-colors text-left cursor-pointer group"
                                         >
-                                          <span className="flex-1 truncate">
-                                            仅关联本场（不绑作品）
+                                          <span className="inline-flex items-center gap-1.5 text-xs text-status-warn min-w-0">
+                                            <span
+                                              aria-hidden="true"
+                                              className="size-1.5 rounded-full bg-status-warn/80 shrink-0"
+                                            />
+                                            <span className="truncate tabular-nums">
+                                              {slotLabel}
+                                            </span>
                                           </span>
-                                          {clip.workId === null ? (
-                                            <Check
-                                              className="size-3.5 shrink-0 text-ink"
+                                          <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-medium text-status-warn group-hover:underline underline-offset-2">
+                                            <Plus
+                                              className="size-3"
+                                              strokeWidth={2}
+                                              aria-hidden="true"
+                                            />
+                                            补录第 {targetPart} 段
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  /* 面板 ②：相关切片（顶部表单固定 + 下方列表独立滚动） */
+                  <div
+                    id="edit-stream-panel-clips"
+                    role="tabpanel"
+                    aria-labelledby="edit-stream-tab-clips"
+                    className="min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden"
+                  >
+                    <form
+                      onSubmit={handleAddClip}
+                      noValidate
+                      className="shrink-0 space-y-2 border-b border-line px-5 py-3.5 sm:px-6"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Input
+                          aria-label="贴 B 站切片链接或 BV 号"
+                          value={clipBvidInput}
+                          disabled={addingClip}
+                          onChange={(e) => setClipBvidInput(e.target.value)}
+                          placeholder="贴 B 站切片链接或 BV 号..."
+                          className="flex-1 min-w-0 font-mono placeholder:font-sans"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={addingClip || !clipBvidInput.trim()}
+                          className="shrink-0"
+                        >
+                          {addingClip ? (
+                            <Loader2
+                              className="size-3.5 animate-spin"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          添加
+                        </Button>
+                      </div>
+
+                      {stream.works.length > 0 ? (
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[11px] text-ink-muted shrink-0">
+                            归属作品
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <Select
+                              value={effectiveClipWorkId}
+                              disabled={addingClip}
+                              onValueChange={setClipWorkId}
+                            >
+                              <SelectTrigger
+                                aria-label="选择切片归属作品"
+                                className="h-8 sm:h-7 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={CLIP_WORK_NONE}>
+                                  仅关联本场（不绑作品）
+                                </SelectItem>
+                                {stream.works.map((link) => (
+                                  <SelectItem
+                                    key={link.workId}
+                                    value={link.workId}
+                                  >
+                                    {link.work.title}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      ) : null}
+                    </form>
+
+                    <div className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+                      {stream.clips.length === 0 ? (
+                        <p className="px-5 py-4 sm:px-6 text-xs text-ink-muted">
+                          暂无相关切片，可粘贴 B 站链接手动补充。
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-line">
+                          {stream.clips.map((clip) => {
+                            const isBroken = clip.availability !== "active";
+                            const isClipBusy = Boolean(busyClipIds[clip.id]);
+                            const linkedWorkTitle = clip.workId
+                              ? (workTitleById.get(clip.workId) ?? null)
+                              : null;
+                            const hasBadges =
+                              isBroken || Boolean(linkedWorkTitle);
+
+                            return (
+                              <ClipRow
+                                key={clip.id}
+                                clip={clip}
+                                density="compact"
+                                showThumb={false}
+                                showPubDate={false}
+                                className="px-5 sm:px-6 py-2.5"
+                                trailing={
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {hasBadges ? (
+                                      <div className="flex flex-col items-end gap-0.5 min-w-0">
+                                        {isBroken ? (
+                                          <Badge variant="default">已失效</Badge>
+                                        ) : null}
+                                        {linkedWorkTitle ? (
+                                          <Badge
+                                            variant="default"
+                                            title={linkedWorkTitle}
+                                            className="max-w-[104px]"
+                                          >
+                                            <span className="min-w-0 truncate">
+                                              {linkedWorkTitle}
+                                            </span>
+                                          </Badge>
+                                        ) : null}
+                                      </div>
+                                    ) : null}
+
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          disabled={isClipBusy}
+                                          aria-label="切片操作"
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="size-7 shrink-0 text-ink-muted hover:text-ink"
+                                        >
+                                          {isClipBusy ? (
+                                            <Loader2
+                                              className="size-3.5 animate-spin"
                                               strokeWidth={1.75}
                                               aria-hidden="true"
                                             />
-                                          ) : null}
-                                        </DropdownMenuItem>
-                                        {stream.works.map((link) => {
-                                          const selected =
-                                            clip.workId === link.workId;
-                                          return (
+                                          ) : (
+                                            <MoreHorizontal
+                                              className="size-3.5"
+                                              strokeWidth={1.75}
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent
+                                        align="end"
+                                        className="w-48"
+                                      >
+                                        {stream.works.length > 0 ? (
+                                          <>
+                                            <DropdownMenuLabel className="text-[11px] py-1">
+                                              归属作品
+                                            </DropdownMenuLabel>
                                             <DropdownMenuItem
-                                              key={link.workId}
                                               disabled={isClipBusy}
                                               onSelect={() =>
                                                 void handleUpdateClipWork(
                                                   clip,
-                                                  link.workId,
+                                                  null,
                                                 )
                                               }
                                             >
-                                              <span
-                                                className="flex-1 truncate"
-                                                title={link.work.title}
-                                              >
-                                                {link.work.title}
+                                              <span className="flex-1 truncate">
+                                                仅关联本场（不绑作品）
                                               </span>
-                                              {selected ? (
+                                              {clip.workId === null ? (
                                                 <Check
                                                   className="size-3.5 shrink-0 text-ink"
                                                   strokeWidth={1.75}
@@ -2531,61 +3146,93 @@ function EditStreamDialog({
                                                 />
                                               ) : null}
                                             </DropdownMenuItem>
-                                          );
-                                        })}
-                                        <DropdownMenuSeparator />
-                                      </>
-                                    ) : null}
+                                            {stream.works.map((link) => {
+                                              const selected =
+                                                clip.workId === link.workId;
+                                              return (
+                                                <DropdownMenuItem
+                                                  key={link.workId}
+                                                  disabled={isClipBusy}
+                                                  onSelect={() =>
+                                                    void handleUpdateClipWork(
+                                                      clip,
+                                                      link.workId,
+                                                    )
+                                                  }
+                                                >
+                                                  <span
+                                                    className="flex-1 truncate"
+                                                    title={link.work.title}
+                                                  >
+                                                    {link.work.title}
+                                                  </span>
+                                                  {selected ? (
+                                                    <Check
+                                                      className="size-3.5 shrink-0 text-ink"
+                                                      strokeWidth={1.75}
+                                                      aria-hidden="true"
+                                                    />
+                                                  ) : null}
+                                                </DropdownMenuItem>
+                                              );
+                                            })}
+                                            <DropdownMenuSeparator />
+                                          </>
+                                        ) : null}
 
-                                    <DropdownMenuItem
-                                      disabled={isClipBusy}
-                                      onSelect={() =>
-                                        void handleToggleClipAvailability(
-                                          clip,
-                                          isBroken ? "active" : "broken",
-                                        )
-                                      }
-                                    >
-                                      {isBroken ? (
-                                        <RotateCcw
-                                          className="size-3.5"
-                                          strokeWidth={1.75}
-                                          aria-hidden="true"
-                                        />
-                                      ) : (
-                                        <EyeOff
-                                          className="size-3.5"
-                                          strokeWidth={1.75}
-                                          aria-hidden="true"
-                                        />
-                                      )}
-                                      {isBroken ? "恢复为可用" : "标记为已失效"}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                      variant="destructive"
-                                      disabled={isClipBusy}
-                                      onSelect={() =>
-                                        onRequestDeleteClip(stream.id, clip)
-                                      }
-                                    >
-                                      <Trash2
-                                        className="size-3.5"
-                                        strokeWidth={1.75}
-                                        aria-hidden="true"
-                                      />
-                                      删除切片
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              </div>
-                            }
-                          />
-                        );
-                      })}
+                                        <DropdownMenuItem
+                                          disabled={isClipBusy}
+                                          onSelect={() =>
+                                            void handleToggleClipAvailability(
+                                              clip,
+                                              isBroken ? "active" : "broken",
+                                            )
+                                          }
+                                        >
+                                          {isBroken ? (
+                                            <RotateCcw
+                                              className="size-3.5"
+                                              strokeWidth={1.75}
+                                              aria-hidden="true"
+                                            />
+                                          ) : (
+                                            <EyeOff
+                                              className="size-3.5"
+                                              strokeWidth={1.75}
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                          {isBroken
+                                            ? "恢复为可用"
+                                            : "标记为已失效"}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                          variant="destructive"
+                                          disabled={isClipBusy}
+                                          onSelect={() =>
+                                            onRequestDeleteClip(stream.id, clip)
+                                          }
+                                        >
+                                          <Trash2
+                                            className="size-3.5"
+                                            strokeWidth={1.75}
+                                            aria-hidden="true"
+                                          />
+                                          删除切片
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  </div>
+                                }
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </section>
+                  </div>
+                )}
               </div>
             </div>
 

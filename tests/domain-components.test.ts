@@ -1,8 +1,8 @@
-import { createElement, type ReactElement } from "react";
+import { createElement, Fragment, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
-import type { PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkDto } from "../src/shared/types";
+import { describe, expect, it, vi } from "vitest";
+import type { PublicStreamDetailDto, PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkAnchor, WorkDto } from "../src/shared/types";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
 import { ClipRow, ClipRowSkeleton } from "../src/web/components/domain/ClipCard";
 import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
@@ -29,6 +29,20 @@ import {
   type RecordingSourceData,
   type WorkCardData,
 } from "../src/web/components/domain";
+
+const { dialogSsr } = vi.hoisted(() => ({ dialogSsr: { inlinePortal: false } }));
+vi.mock("@radix-ui/react-dialog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@radix-ui/react-dialog")>();
+  return {
+    ...actual,
+    // Inline the portal only for content assertions; leave ordinary SSR behavior intact.
+    Portal: (props: ComponentProps<typeof actual.Portal>) => dialogSsr.inlinePortal
+      ? createElement(Fragment, null, props.children)
+      : createElement(actual.Portal, props),
+  };
+});
+
+import { UploaderAvatar } from "../src/web/components/UploaderAvatar";
 
 const render = (element: ReactElement) =>
   renderToStaticMarkup(createElement(MemoryRouter, null, element));
@@ -69,6 +83,7 @@ const clip: ClipCardData = {
 const primaryVideo: StreamVideoDto = {
   id: "primary", streamId: "stream-1", bvid: "BV1xx411c7mD",
   title: "主录播", uploaderName: "主录播员", uploaderUid: null, coverUrl: null,
+  partIndex: null, partLabel: null,
   availability: "active", pages: [], workAnchors: {}, chapterNotes: null,
   lastCheckedAt: null, createdAt: "", updatedAt: "",
 };
@@ -82,7 +97,40 @@ const watchlistEntry: PublicWorkStreamEntryDto = {
   hasActiveVideo: true,
 };
 
+const recordingPart = (
+  partIndex: number,
+  anchor: WorkAnchor = { level: 4 },
+  availability: StreamVideoDto["availability"] = "active",
+): StreamVideoDto => ({
+  ...primaryVideo, id: `part-${partIndex}`, bvid: `BV000000000${partIndex}`,
+  title: `分段稿 ${partIndex}`, uploaderName: "分段录播员",
+  partIndex, availability, workAnchors: { [work.id]: anchor },
+});
+
 describe("domain components", () => {
+  it("renders responsive Bilibili covers and preserves ordinary images", () => {
+    const url = "https://i0.hdslb.com/bfs/archive/a.jpg";
+    for (const markup of [
+      render(createElement(ClipRow, { clip: { ...clip, coverUrl: url } })),
+      render(createElement(WorkCard, { work: { ...work, coverUrl: url } })),
+    ]) {
+      expect(markup).toContain("<picture");
+      expect(markup).toContain('type="image/avif"');
+      expect(markup).toContain('type="image/webp"');
+      expect(markup).toContain("sizes=");
+      expect(markup).toContain('referrerPolicy="no-referrer"');
+    }
+    const ordinary = render(createElement(ClipRow, { clip }));
+    expect(ordinary).not.toContain("<picture");
+    expect(ordinary).toContain('src="https://example.com/clip.jpg"');
+  });
+  it("renders square Bilibili avatar sources", () => {
+    const markup = render(createElement(UploaderAvatar, { name: "UP", url: "https://i1.hdslb.com/bfs/face/a.jpg" }));
+    expect(markup).toContain("<picture");
+    expect(markup).toContain('type="image/avif"');
+    expect(markup).toContain('type="image/webp"');
+    expect(markup).toContain("1c_1s");
+  });
   it("renders the watchlist row and its collapsed source switcher", () => {
     const markup = render(createElement(WatchlistRow, { entry: watchlistEntry, workId: "work-1", orderNumber: 1, className: "test-row" }));
     for (const text of ["2026-04-12", "20:00", "2 小时", "EP17-18 滴血验亲", "空降 P1 14:20", "切换源 (2)", "test-row", "主录播员"]) {
@@ -154,6 +202,67 @@ describe("domain components", () => {
     expect(markup).toContain("展开已失效历史源（1）");
     expect(markup).not.toContain("失效录播");
     expect(markup).toContain('aria-expanded="true"');
+  });
+
+  it("renders a cross-part jump strip with anchored links, a missing slot and a broken slot in order", () => {
+    const firstAnchor = { level: 3, page: 1, startSec: 30 } as const;
+    const first = recordingPart(1, firstAnchor);
+    const third = recordingPart(3, { level: 4 }, "broken");
+    const fourth = recordingPart(4, { level: 2, page: 2 });
+    const entry = { ...watchlistEntry, videos: [fourth, third, first], primaryVideo: first, primaryAnchor: firstAnchor };
+    const markup = render(createElement(WatchlistRow, { entry, workId: work.id }));
+
+    expect(markup).toContain("缺第 2 段");
+    expect(markup).not.toContain("历史源");
+    const strip = markup.split('aria-label="分段录播直跳"')[1];
+    expect(strip).toBeDefined();
+    expect(strip.match(/aria-label="(?:前往 B 站观看 第 \d 段[^"]*|第 \d 段[^"]*)"/g)).toEqual([
+      'aria-label="前往 B 站观看 第 1 段（空降 P1 00:30）"',
+      'aria-label="第 2 段 缺失"',
+      'aria-label="第 3 段 已失效，查看原稿链接"',
+      'aria-label="前往 B 站观看 第 4 段（P2 直达）"',
+    ]);
+    expect(strip).toContain(`<a href="https://www.bilibili.com/video/${first.bvid}?p=1&amp;t=30"`);
+    expect(strip).toContain(`<a href="https://www.bilibili.com/video/${third.bvid}"`);
+    expect(strip).toContain(`<a href="https://www.bilibili.com/video/${fourth.bvid}?p=2"`);
+    expect(strip).not.toMatch(/<a[^>]*aria-label="第 2 段 缺失"/);
+  });
+
+  it("shows a single relevant part without a redundant strip or excluded parts", () => {
+    const anchor = { level: 2, page: 2 } as const;
+    const second = { ...recordingPart(2, anchor), partLabel: "正片" };
+    const videos = [recordingPart(1, { level: 0 }), second, recordingPart(3, { level: 0 })];
+    const entry = { ...watchlistEntry, videos, primaryVideo: second, primaryAnchor: anchor };
+    const markup = render(createElement(WatchlistRow, { entry, workId: work.id, defaultExpanded: true }));
+    expect(markup).toContain("第 2 段 · 正片");
+    expect(markup).toContain(`href="https://www.bilibili.com/video/${second.bvid}?p=2"`);
+    for (const absent of ["分段录播直跳", "缺第", "切换源", videos[0].bvid, videos[2].bvid]) {
+      expect(markup).not.toContain(absent);
+    }
+  });
+
+  it.each(["full", "multipart"] as const)("renders the expanded source picker with %s selected", (selected) => {
+    const full = { ...primaryVideo, title: "完整版稿件" };
+    const first = recordingPart(1);
+    const third = recordingPart(3);
+    const main = selected === "full" ? full : first;
+    const entry = {
+      ...watchlistEntry, videos: [third, full, first], primaryVideo: main, primaryAnchor: { level: 4 } as const,
+    };
+    const markup = render(createElement(WatchlistRow, { entry, workId: work.id, defaultExpanded: true }));
+    expect(markup).toContain('aria-expanded="true"');
+    expect(markup).toContain("选择本场录播源（共 2 个可用）");
+    const [mainArea] = markup.split("选择本场录播源");
+    expect(mainArea).toMatch(new RegExp(`<a href="https://www\\.bilibili\\.com/video/${main.bvid}"[^>]*aria-label="前往 B 站观看：`));
+    const rows = markup.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
+    expect(rows).toHaveLength(2);
+    const fullRow = rows.find(row => row.includes(full.title));
+    const partRow = rows.find(row => row.includes("缺第 2 段"));
+    expect(fullRow).toContain(`aria-pressed="${selected === "full"}"`);
+    expect(fullRow).toContain(`href="https://www.bilibili.com/video/${full.bvid}"`);
+    expect(partRow).toContain(`aria-pressed="${selected === "multipart"}"`);
+    expect(partRow).toContain(`href="https://www.bilibili.com/video/${first.bvid}"`);
+    expect(markup.includes('aria-label="分段录播直跳"')).toBe(selected === "multipart");
   });
 
   it("distinguishes broken historical recordings from missing recordings", () => {
@@ -490,6 +599,44 @@ describe("extracted state and admin display components", () => {
     expect(() => render(createElement(StreamDetailDialog, {
       open, onOpenChange: () => {}, detail: null,
     }))).not.toThrow();
+  });
+
+  it("renders a full recording alongside an ordered multipart list with missing and broken slots", () => {
+    const full = { ...primaryVideo, title: "完整版稿件" };
+    const first = recordingPart(1);
+    const third = recordingPart(3, { level: 4 }, "broken");
+    const fourth = recordingPart(4);
+    const detail: PublicStreamDetailDto = {
+      id: watchlistEntry.streamId, title: watchlistEntry.title, streamDate: watchlistEntry.streamDate,
+      startTime: watchlistEntry.startTime, durationSec: watchlistEntry.durationSec, quickTags: [],
+      externalLiveId: null, status: "published", createdAt: "", updatedAt: "",
+      works: [], videos: [fourth, third, first, full], clips: [],
+    };
+    dialogSsr.inlinePortal = true;
+    let markup: string;
+    try {
+      markup = render(createElement(StreamDetailDialog, { open: true, onOpenChange: () => {}, detail }));
+    } finally {
+      dialogSsr.inlinePortal = false;
+    }
+    expect(markup).toContain("完整录播池");
+    expect(markup).toContain(full.title);
+    expect(markup).toContain(`href="https://www.bilibili.com/video/${full.bvid}"`);
+    expect(markup).toContain("分段录播 · 2/4 段可用");
+    expect(markup).toContain("缺第 2 段");
+    expect(markup).toContain("1 段已失效");
+    expect(markup).not.toContain("展开已失效录播");
+    const multipart = markup.match(/<ol\b[^>]*>(.*?)<\/ol>/)?.[1] ?? "";
+    const rows = multipart.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
+    expect(rows).toHaveLength(4);
+    expect(rows.map(row => row.match(/第 (\d) 段/)?.[1])).toEqual(["1", "2", "3", "4"]);
+    expect(rows[0]).toContain(`href="https://www.bilibili.com/video/${first.bvid}"`);
+    expect(rows[1]).toContain("暂缺录播");
+    expect(rows[1]).not.toContain("<a ");
+    expect(rows[2]).toContain(third.title);
+    expect(rows[2]).toContain(`href="https://www.bilibili.com/video/${third.bvid}"`);
+    expect(rows[2]).toContain("查看原稿链接");
+    expect(rows[3]).toContain(`href="https://www.bilibili.com/video/${fourth.bvid}"`);
   });
 
   const adminWork: WorkDto = {

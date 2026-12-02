@@ -125,11 +125,15 @@ export interface UpdateStreamInput {
 
 export interface CreateStreamVideoInput {
   bvid: string;
+  partIndex?: number | null;
+  partLabel?: string | null;
   workAnchors?: Record<string, WorkAnchor>;
   chapterNotes?: ChapterNotes | null;
 }
 
 export interface UpdateStreamVideoInput {
+  partIndex?: number | null;
+  partLabel?: string | null;
   availability?: VideoAvailability;
   workAnchors?: Record<string, WorkAnchor>;
   chapterNotes?: ChapterNotes | null;

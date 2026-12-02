@@ -55,3 +55,51 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
     expect(calendar.calendarDays).toMatchObject([{ date: "2026-01-01", streamCount: 1, hasActiveVideo: true, streamIds: ["p"] }]);
   } finally { db.sqlite.close(); }
 });
+
+it("selects the relevant multipart anchor and excludes fully unrelated streams from work recording counts", async () => {
+  const db = createTestD1();
+  try {
+    db.sqlite.exec(`
+      INSERT INTO works(id,slug,title,category,search_text,created_at,updated_at) VALUES
+        ('relevant','relevant','Relevant','series','relevant','t','t'),
+        ('excluded','excluded','Excluded','series','excluded','t','t');
+      INSERT INTO streams(id,title,status,stream_date,search_text,created_at,updated_at) VALUES
+        ('multipart','Multipart','published','2026-01-01','multipart','t','t');
+      INSERT INTO stream_works(stream_id,work_id,created_at,updated_at) VALUES
+        ('multipart','relevant','t','t'),('multipart','excluded','t','t');
+      INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_name,uploader_uid,part_index,work_anchors_json,created_at,updated_at) VALUES
+        ('full','multipart','BV0000000004','Full','Up','42',NULL,'{"relevant":{"level":4},"excluded":{"level":0}}','a','t'),
+        ('p3','multipart','BV0000000003','Part 3','Up','42',3,'{"relevant":{"level":0},"excluded":{"level":0}}','b','t'),
+        ('p2','multipart','BV0000000002','Part 2','Up','42',2,'{"relevant":{"level":3,"page":2,"startSec":84},"excluded":{"level":0}}','c','t'),
+        ('p1','multipart','BV0000000001','Part 1','Up','42',1,'{"relevant":{"level":0},"excluded":{"level":0}}','d','t');
+    `);
+    const get = async (path: string) => {
+      const r = await app.request(`/api/public${path}`, {}, { DB: db.d1 });
+      expect(r.status).toBe(200);
+      return await r.json() as any;
+    };
+
+    const relevant = (await get("/works/relevant")).item;
+    expect(relevant.streams).toMatchObject([{
+      streamId: "multipart",
+      hasActiveVideo: true,
+      primaryVideo: { id: "p2", partIndex: 2 },
+      primaryAnchor: { level: 3, page: 2, startSec: 84 },
+    }]);
+    expect(relevant.work.activeVideoStreamCount).toBe(1);
+
+    const excluded = (await get("/works/excluded")).item;
+    expect(excluded.streams).toMatchObject([{
+      streamId: "multipart", hasActiveVideo: false, primaryVideo: null, primaryAnchor: null,
+    }]);
+    expect(excluded.work).toMatchObject({ streamCount: 1, activeVideoStreamCount: 0 });
+
+    const { items } = await get("/works");
+    expect(items).toHaveLength(2);
+    expect(items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ slug: "relevant", streamCount: 1, activeVideoStreamCount: 1 }),
+      expect.objectContaining({ slug: "excluded", streamCount: 1, activeVideoStreamCount: 0 }),
+    ]));
+    expect((await get("/works?hasActiveVideo=1")).items.map((item: { slug: string }) => item.slug)).toEqual(["relevant"]);
+  } finally { db.sqlite.close(); }
+});

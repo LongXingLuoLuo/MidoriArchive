@@ -1,5 +1,5 @@
 import { siteConfig } from "@/config/site.config";
-import { buildBilibiliUrl, formatSeconds } from "@/shared/bilibili";
+import { buildBilibiliUrl, formatSeconds, normalizeBvid } from "@/shared/bilibili";
 import { WORK_CATEGORY_VALUES } from "@/shared/types";
 import type {
   BilibiliVideoLookupResult,
@@ -16,6 +16,16 @@ import { AdminApiError } from "@/web/api/admin";
 import type { BadgeProps } from "@/web/components/ui";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
+
+export function extractBvidsFromText(raw: string): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const token of raw.split(/[\s,，]+/)) {
+    const bvid = normalizeBvid(token);
+    if (bvid && !seen.has(bvid)) { seen.add(bvid); result.push(bvid); }
+  }
+  return result;
+}
 
 export const STREAM_STATUS_META: Record<
   StreamStatus,
@@ -73,6 +83,7 @@ export const WORK_ANCHOR_LEVEL_META: Record<
   WorkAnchor["level"],
   { short: string; label: string; variant: BadgeVariant }
 > = {
+  0: { short: "不含", label: "本段不含此作品", variant: "default" },
   1: { short: "L1", label: "独立稿件直达", variant: "success" },
   2: { short: "L2", label: "分 P 精准定位", variant: "accent" },
   3: { short: "L3", label: "精确时间戳空降", variant: "success" },
@@ -725,6 +736,7 @@ export const formatStreamWorkBadge = formatStreamWorkProgress;
 
 export function formatWorkAnchorSummary(anchor?: WorkAnchor | null): string {
   if (!anchor) return "L4 · 原稿开头（未设定落点）";
+  if (anchor.level === 0) return "不含 · 本段未播此作品";
   if (anchor.level === 1) return "L1 · 独立稿件直达";
   if (anchor.level === 2) {
     return anchor.page ? `L2 · P${anchor.page} 直达` : "L2 · 分 P 定位";

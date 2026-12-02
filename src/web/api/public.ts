@@ -174,6 +174,8 @@ export interface AnchorActionMeta {
   level: 1 | 2 | 3 | 4;
 }
 
+export const isWorkAnchorExcluded = (anchor?: WorkAnchor | null): boolean => anchor?.level === 0;
+
 export function resolveWorkAnchorAction(
   bvid: string,
   anchor: WorkAnchor | null | undefined,

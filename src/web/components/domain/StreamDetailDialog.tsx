@@ -1,13 +1,22 @@
 import { useId, useMemo } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ExternalLink,
+  Layers,
   ListVideo,
   RotateCcw,
   Scissors,
 } from "lucide-react";
 import { formatSeconds } from "@/shared/bilibili";
 import type { PublicStreamDetailDto } from "@/shared/types";
+import {
+  formatMissingPartsSummary,
+  formatVideoPartLabel,
+  groupStreamVideos,
+  type VideoSourceGroup,
+  type VideoSourceSlot,
+} from "@/shared/videoSources";
 import {
   formatStreamDuration,
   safeBuildBilibiliVideoUrl,
@@ -31,6 +40,181 @@ import {
   RecordingSourceRow,
 } from "./RecordingItem";
 import { WorkCompactRow } from "./WorkCard";
+
+function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
+  if (slot.kind === "missing" || slot.kind === "missing-range") {
+    const rangeText =
+      slot.kind === "missing"
+        ? `第 ${slot.partIndex} 段`
+        : `第 ${slot.fromPart}–${slot.toPart} 段`;
+
+    return (
+      <li className="px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0 rounded-control border border-dashed border-status-warn-border bg-status-warn-soft/55 px-2.5 py-2">
+          <span className="inline-flex items-center justify-center shrink-0 rounded-control border border-status-warn-border bg-surface/85 px-2 py-0.5 text-xs font-semibold leading-snug text-status-warn tabular-nums">
+            {rangeText}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-warn">
+            <AlertTriangle
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>暂缺录播</span>
+          </span>
+        </div>
+      </li>
+    );
+  }
+
+  const { video } = slot;
+  const partBadgeText =
+    slot.partIndex != null ? `第 ${slot.partIndex} 段` : "分段";
+  const partNote = video.partLabel?.trim() || null;
+  const isActive = video.availability === "active";
+
+  if (!isActive) {
+    return (
+      <li className="px-3.5 py-2.5 bg-surface-muted/35">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 min-w-0 text-xs text-ink-muted">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
+            <span className="inline-flex items-center justify-center w-fit sm:min-w-[4.25rem] shrink-0 rounded-control border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium leading-snug text-ink-muted tabular-nums">
+              {partBadgeText}
+            </span>
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="truncate line-through">{video.title}</p>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                <span className="inline-flex items-center rounded-control border border-line bg-surface px-1.5 py-0.5 leading-none font-medium text-ink-muted">
+                  已失效
+                </span>
+                {partNote && <span className="truncate">{partNote}</span>}
+                {video.pages.length > 1 && <span>共 {video.pages.length}P</span>}
+              </div>
+            </div>
+          </div>
+
+          <a
+            href={safeBuildBilibiliVideoUrl(video.bvid)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-ink-muted hover:text-ink shrink-0 self-start sm:self-center transition-colors duration-150 ui-focus-ring rounded-control"
+          >
+            <span>查看原稿链接</span>
+            <ExternalLink
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </a>
+        </div>
+      </li>
+    );
+  }
+
+  const metaItems: string[] = [];
+  if (partNote) {
+    metaItems.push(partNote);
+  }
+  if (video.pages.length > 1) {
+    metaItems.push(`共 ${video.pages.length}P`);
+  }
+
+  return (
+    <li className="px-3.5 py-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
+          <span className="inline-flex items-center justify-center w-fit sm:min-w-[4.25rem] shrink-0 rounded-control border border-line-accent bg-accent-soft px-2 py-0.5 text-xs font-semibold leading-snug text-ink tabular-nums">
+            {partBadgeText}
+          </span>
+
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="text-sm font-medium text-ink line-clamp-2 leading-snug">
+              {video.title}
+            </p>
+            {metaItems.length > 0 && (
+              <p className="text-xs text-ink-muted truncate tabular-nums">
+                {metaItems.join(" · ")}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className="shrink-0 self-start sm:self-center tabular-nums"
+        >
+          <a
+            href={safeBuildBilibiliVideoUrl(video.bvid)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>直跳 B 站</span>
+            <ExternalLink
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </a>
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function MultipartSourceGroupCard({ group }: { group: VideoSourceGroup }) {
+  const missingSummary = formatMissingPartsSummary(group.missingPartIndexes);
+  const summaryLabel = group.hasGaps
+    ? `分段录播 · ${group.activeVideos.length}/${group.declaredPartCount} 段可用`
+    : `分段录播 · 共 ${group.declaredPartCount} 段`;
+
+  return (
+    <div className="rounded-card border border-line bg-surface overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-surface-muted/50 border-b border-line">
+        <div className="flex items-center gap-2 min-w-0">
+          <Layers
+            className="size-3.5 shrink-0 text-ink-muted"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <BiliUserChip
+            name={group.uploaderName}
+            uid={group.uploaderUid}
+            variant="inline"
+            className="text-sm font-medium text-ink"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+          <Badge variant="outline" className="bg-surface">
+            {summaryLabel}
+          </Badge>
+          {missingSummary && <Badge variant="warn">{missingSummary}</Badge>}
+          {group.brokenVideos.length > 0 && (
+            <Badge variant="warn">{group.brokenVideos.length} 段已失效</Badge>
+          )}
+        </div>
+      </div>
+
+      <ol className="divide-y divide-line">
+        {group.slots.map((slot) => (
+          <MultipartSlotRow
+            key={
+              slot.kind === "video"
+                ? `video-${slot.video.id}`
+                : slot.kind === "missing"
+                  ? `missing-${slot.partIndex}`
+                  : `missing-range-${slot.fromPart}-${slot.toPart}`
+            }
+            slot={slot}
+          />
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 export interface StreamDetailDialogProps {
   open: boolean;
@@ -59,6 +243,30 @@ export function StreamDetailDialog({
 
   const activeDetail = !loading && !error ? detail : null;
 
+  const videoGroups = useMemo(
+    () => (activeDetail ? groupStreamVideos(activeDetail.videos) : []),
+    [activeDetail],
+  );
+  const activeGroups = useMemo(
+    () => videoGroups.filter((g) => g.hasActive),
+    [videoGroups],
+  );
+  const singleActiveGroups = useMemo(
+    () => activeGroups.filter((g) => g.kind === "single"),
+    [activeGroups],
+  );
+  const multipartActiveGroups = useMemo(
+    () => activeGroups.filter((g) => g.kind === "multipart"),
+    [activeGroups],
+  );
+  const brokenOnlyGroups = useMemo(
+    () => videoGroups.filter((g) => !g.hasActive),
+    [videoGroups],
+  );
+  const brokenOnlyVideos = useMemo(
+    () => brokenOnlyGroups.flatMap((g) => g.videos),
+    [brokenOnlyGroups],
+  );
   const activeVideos = useMemo(
     () =>
       activeDetail?.videos.filter((v) => v.availability === "active") ?? [],
@@ -211,26 +419,37 @@ export function StreamDetailDialog({
                   </span>
                 </div>
 
-                {activeVideos.length === 0 ? (
+                {activeGroups.length === 0 ? (
                   <RecordingMissingNotice
                     reason={brokenVideos.length > 0 ? "broken" : "missing"}
                     variant="banner"
                   />
                 ) : (
-                  <ul className="divide-y divide-line border-t border-b border-line">
-                    {activeVideos.map((video) => (
-                      <li key={video.id}>
-                        <RecordingSourceRow video={video} />
-                      </li>
+                  <div className="space-y-3">
+                    {singleActiveGroups.length > 0 && (
+                      <ul className="divide-y divide-line border-t border-b border-line">
+                        {singleActiveGroups.map((group) => {
+                          const video = group.activeVideos[0] ?? group.videos[0];
+                          return (
+                            <li key={group.id}>
+                              <RecordingSourceRow video={video} />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {multipartActiveGroups.map((group) => (
+                      <MultipartSourceGroupCard key={group.id} group={group} />
                     ))}
-                  </ul>
+                  </div>
                 )}
 
-                {brokenVideos.length > 0 && (
+                {brokenOnlyVideos.length > 0 && (
                   <BrokenRecordingsDisclosure
                     key={activeDetail.id}
-                    videos={brokenVideos}
-                    collapsedLabel={`展开已失效录播（${brokenVideos.length}）`}
+                    videos={brokenOnlyVideos}
+                    collapsedLabel={`展开已失效录播（${brokenOnlyVideos.length}）`}
                     expandedLabel="收起已失效录播"
                     density="default"
                     className="pt-1"
@@ -264,6 +483,7 @@ export function StreamDetailDialog({
                       const hasMultiplePages =
                         video.pages.length > 1 ||
                         notes.items.some((item) => item.page > 1);
+                      const partLabel = formatVideoPartLabel(video);
                       return (
                         <div key={video.id} className="space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
@@ -275,6 +495,7 @@ export function StreamDetailDialog({
                             />
                             <span className="truncate">
                               对应稿件：{video.uploaderName}
+                              {partLabel ? ` · ${partLabel}` : ""}
                             </span>
                           </div>
 

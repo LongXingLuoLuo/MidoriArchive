@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  AlertTriangle,
   Archive,
   Calendar as CalendarIcon,
   Check,
@@ -11,6 +12,10 @@ import {
 } from "lucide-react";
 import { buildBilibiliUrl } from "@/shared/bilibili";
 import type { StreamDetailDto, StreamStatus } from "@/shared/types";
+import {
+  formatMissingPartsSummary,
+  groupStreamVideos,
+} from "@/shared/videoSources";
 import {
   Button,
   Checkbox,
@@ -58,10 +63,34 @@ export function InboxStreamRow({
       [...stream.videos].sort(
         (a, b) =>
           VIDEO_AVAILABILITY_META[a.availability].order -
-          VIDEO_AVAILABILITY_META[b.availability].order,
+            VIDEO_AVAILABILITY_META[b.availability].order ||
+          (a.partIndex != null && b.partIndex != null
+            ? a.partIndex - b.partIndex
+            : 0),
       ),
     [stream.videos],
   );
+  const missingSummary = useMemo(() => {
+    const groupsWithMissing = groupStreamVideos(stream.videos).filter(
+      (group) => group.missingPartIndexes.length > 0,
+    );
+    if (groupsWithMissing.length === 0) return null;
+
+    const details = groupsWithMissing
+      .map(
+        (group) =>
+          `${group.uploaderName}：${formatMissingPartsSummary(group.missingPartIndexes)}`,
+      )
+      .join("；");
+
+    const shortLabel =
+      groupsWithMissing.length === 1
+        ? (formatMissingPartsSummary(groupsWithMissing[0].missingPartIndexes) ??
+          "缺段")
+        : "缺段";
+
+    return { label: shortLabel, title: details };
+  }, [stream.videos]);
   const visibleVideos = sortedVideos.slice(0, 3);
   const extraVideoCount = Math.max(0, sortedVideos.length - visibleVideos.length);
 
@@ -202,6 +231,18 @@ export function InboxStreamRow({
                     >
                       {video.uploaderName}
                     </span>
+                    {video.partIndex != null ? (
+                      <span
+                        title={
+                          video.partLabel
+                            ? `第 ${video.partIndex} 段 · ${video.partLabel}`
+                            : `第 ${video.partIndex} 段`
+                        }
+                        className="shrink-0 rounded bg-accent-soft px-1 py-0 text-[10px] font-medium leading-4 text-accent-soft-text tabular-nums"
+                      >
+                        第{video.partIndex}段
+                      </span>
+                    ) : null}
                     <span className="shrink-0 font-mono tabular-nums text-[11px] text-ink-muted">
                       {video.pages.length || 1}P
                     </span>
@@ -223,10 +264,27 @@ export function InboxStreamRow({
                 );
               })}
             </ul>
-            {extraVideoCount > 0 ? (
-              <p className="text-[11px] font-mono tabular-nums text-ink-muted">
-                +{extraVideoCount} 条录播
-              </p>
+            {extraVideoCount > 0 || missingSummary ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {extraVideoCount > 0 ? (
+                  <p className="text-[11px] font-mono tabular-nums text-ink-muted">
+                    +{extraVideoCount} 条录播
+                  </p>
+                ) : null}
+                {missingSummary ? (
+                  <span
+                    title={missingSummary.title}
+                    className="inline-flex items-center gap-1 rounded border border-status-warn-border bg-status-warn-soft px-1.5 py-0 text-[10px] font-medium leading-4 text-status-warn tabular-nums"
+                  >
+                    <AlertTriangle
+                      className="size-2.5 shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    <span>{missingSummary.label}</span>
+                  </span>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ) : (

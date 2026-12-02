@@ -7,6 +7,7 @@ import {
   VideoOff,
 } from "lucide-react";
 import type { VideoAvailability } from "@/shared/types";
+import { formatVideoPartLabel } from "@/shared/videoSources";
 import { safeBuildBilibiliVideoUrl } from "@/web/api/public";
 import { Button, buttonVariants } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
@@ -24,6 +25,8 @@ export interface RecordingSourceData {
   uploaderName: string;
   availability: VideoAvailability;
   pages: ReadonlyArray<unknown>;
+  partIndex?: number | null;
+  partLabel?: string | null;
 }
 
 export interface RecordingJumpButtonProps {
@@ -172,6 +175,8 @@ export interface RecordingSourceRowAction {
 export interface RecordingSourceRowProps {
   video: RecordingSourceData;
   density?: "default" | "compact";
+  partLabel?: string | null;
+  hideUploader?: boolean;
   action?: RecordingSourceRowAction;
   trailing?: ReactNode;
   className?: string;
@@ -180,14 +185,34 @@ export interface RecordingSourceRowProps {
 export function RecordingSourceRow({
   video,
   density = "default",
+  partLabel,
+  hideUploader = false,
   action,
   trailing,
   className,
 }: RecordingSourceRowProps) {
   const isActive = video.availability === "active";
   const isCompact = density === "compact";
+  const resolvedPartLabel =
+    partLabel !== undefined
+      ? partLabel?.trim() || null
+      : video.partIndex != null || video.partLabel
+        ? formatVideoPartLabel({
+            partIndex: video.partIndex ?? null,
+            partLabel: video.partLabel ?? null,
+          })
+        : null;
 
   if (!isActive) {
+    const brokenMetaParts: string[] = [];
+    if (!hideUploader) {
+      brokenMetaParts.push(`UP 主：${video.uploaderName}`);
+    }
+    if (video.pages.length > 1) {
+      brokenMetaParts.push(`共 ${video.pages.length}P`);
+    }
+    brokenMetaParts.push("已失效");
+
     return (
       <div
         className={cn(
@@ -196,11 +221,18 @@ export function RecordingSourceRow({
           className,
         )}
       >
-        <div className="min-w-0 flex-1">
-          <p className="truncate line-through">{video.title}</p>
-          <p className="truncate tabular-nums">
-            UP 主：{video.uploaderName} · 已失效
-          </p>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          {resolvedPartLabel ? (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="inline-flex items-center shrink-0 rounded-control border border-line bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-muted tabular-nums">
+                {resolvedPartLabel}
+              </span>
+              <p className="min-w-0 flex-1 truncate line-through">{video.title}</p>
+            </div>
+          ) : (
+            <p className="truncate line-through">{video.title}</p>
+          )}
+          <p className="truncate tabular-nums">{brokenMetaParts.join(" · ")}</p>
         </div>
 
         {trailing !== undefined ? (
@@ -229,6 +261,13 @@ export function RecordingSourceRow({
   const resolvedHref = action?.href ?? safeBuildBilibiliVideoUrl(video.bvid);
   const resolvedLabel = action?.label ?? "直跳 B 站";
   const resolvedStyle = action?.style ?? (isCompact ? "link" : "button");
+  const activeMetaParts: string[] = [];
+  if (!hideUploader) {
+    activeMetaParts.push(`UP 主：${video.uploaderName}`);
+  }
+  if (video.pages.length > 1) {
+    activeMetaParts.push(`共 ${video.pages.length}P`);
+  }
 
   return (
     <div
@@ -239,20 +278,39 @@ export function RecordingSourceRow({
       )}
     >
       <div className={cn("min-w-0 flex-1", isCompact ? "space-y-0.5" : "space-y-1")}>
-        <p
-          className={cn(
-            "font-medium text-ink",
-            isCompact
-              ? "text-xs truncate"
-              : "text-sm line-clamp-2 leading-snug",
-          )}
-        >
-          {video.title}
-        </p>
-        <p className="text-xs text-ink-muted truncate tabular-nums">
-          UP 主：{video.uploaderName}
-          {video.pages.length > 1 ? ` · 共 ${video.pages.length}P` : ""}
-        </p>
+        {resolvedPartLabel ? (
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="inline-flex items-center shrink-0 rounded-control border border-line-accent bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold leading-none text-ink tabular-nums">
+              {resolvedPartLabel}
+            </span>
+            <p
+              className={cn(
+                "min-w-0 flex-1 font-medium text-ink",
+                isCompact
+                  ? "text-xs truncate"
+                  : "text-sm line-clamp-2 leading-snug",
+              )}
+            >
+              {video.title}
+            </p>
+          </div>
+        ) : (
+          <p
+            className={cn(
+              "font-medium text-ink",
+              isCompact
+                ? "text-xs truncate"
+                : "text-sm line-clamp-2 leading-snug",
+            )}
+          >
+            {video.title}
+          </p>
+        )}
+        {activeMetaParts.length > 0 && (
+          <p className="text-xs text-ink-muted truncate tabular-nums">
+            {activeMetaParts.join(" · ")}
+          </p>
+        )}
       </div>
 
       {trailing !== undefined ? (

@@ -28,6 +28,7 @@ export const streamWorks = sqliteTable("stream_works", {
 export const streamVideos = sqliteTable("stream_videos", {
   id: text("id").primaryKey(), streamId: text("stream_id").notNull().references(() => streams.id, { onDelete: "cascade" }), bvid: text("bvid").notNull(), title: text("title").notNull(),
   uploaderUid: text("uploader_uid"), uploaderName: text("uploader_name").notNull(), coverUrl: text("cover_url"), availability: text("availability").notNull().default("active"),
+  partIndex: integer("part_index"), partLabel: text("part_label"),
   pagesJson: text("pages_json"), workAnchorsJson: text("work_anchors_json").notNull().default("{}"), chapterNotesJson: text("chapter_notes_json"), lastCheckedAt: text("last_checked_at"),
   createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, t => [uniqueIndex("uq_stream_videos_stream_bvid").on(t.streamId, t.bvid), index("idx_stream_videos_stream_availability_created").on(t.streamId, t.availability, t.createdAt), index("idx_stream_videos_bvid").on(t.bvid), index("idx_stream_videos_uploader_uid").on(t.uploaderUid)]);

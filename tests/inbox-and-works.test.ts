@@ -52,3 +52,52 @@ it("creates draft inbox details, links progress, edits four anchor levels and pu
     expect((await req("GET", "/streams?status=published")).items).toHaveLength(2);
   } finally { db.sqlite.close(); }
 });
+
+it("creates and updates recording parts and persists explicit work exclusions", async () => {
+  const db = createTestD1();
+  try {
+    setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "Video", pubdate: 1, owner: { name: "Up", mid: 1 }, pages: [] } })) as typeof fetch);
+    const req = async (method: string, path: string, status: number, body?: unknown) => {
+      const r = await app.request(`/api/admin${path}`, {
+        method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const data = await r.json() as any;
+      expect(r.status, JSON.stringify(data)).toBe(status);
+      return data;
+    };
+    const work = (await req("POST", "/works", 201, { title: "Work", category: "series" })).item;
+    const stream = (await req("POST", "/streams", 201, {
+      title: "Multipart stream", streamDate: "2026-01-01", works: [{ workId: work.id }],
+    })).item;
+    const collection = `/streams/${stream.id}/videos`;
+    const workAnchors = { [work.id]: { level: 0 } };
+    const bvid = "BV1234567890";
+    const firstPart = { partIndex: 1, partLabel: "开场", workAnchors };
+    const video = (await req("POST", collection, 201, { bvid, ...firstPart })).item;
+    expect(video).toMatchObject({ bvid, ...firstPart });
+
+    const path = `${collection}/${video.id}`;
+    const getVideo = async () => (await req("GET", `/streams/${stream.id}`, 200)).item.videos;
+    expect(await getVideo()).toMatchObject([{ id: video.id, ...firstPart }]);
+    await req("PATCH", path, 200, { workAnchors: { [work.id]: { level: 3, page: 1, startSec: 20 } } });
+    const thirdPart = { partIndex: 3, partLabel: "结尾", workAnchors };
+    expect((await req("PATCH", path, 200, thirdPart)).item).toMatchObject(thirdPart);
+    expect(await getVideo()).toMatchObject([{ id: video.id, ...thirdPart }]);
+
+    for (const partIndex of [0, -1, 100]) {
+      for (const [method, target, body] of [
+        ["POST", collection, { bvid: "BV1234567891", partIndex }],
+        ["PATCH", path, { partIndex }],
+      ] as const) {
+        const result = await req(method, target, 400, body);
+        expect(result).toMatchObject({ ok: false });
+        expect(result.details).toContainEqual(expect.objectContaining({ path: ["partIndex"] }));
+      }
+    }
+    expect(await getVideo()).toMatchObject([{ id: video.id, ...thirdPart }]);
+
+    const full = { partIndex: null, partLabel: null };
+    expect((await req("PATCH", path, 200, full)).item).toMatchObject({ ...full, workAnchors });
+    expect(await getVideo()).toMatchObject([{ id: video.id, ...full, workAnchors }]);
+  } finally { db.sqlite.close(); }
+});

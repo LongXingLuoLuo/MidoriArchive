@@ -32,12 +32,14 @@ const streamSchema = z.object({ title: nonempty, streamDate: z.iso.date(),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(), durationSec: z.number().int().nonnegative().nullable().optional(),
   quickTags: z.array(nonempty).optional(), status: streamStatus.optional(), externalLiveId: nullable,
   works: z.array(linkSchema.extend({ workId: nonempty })).optional(), bvid: nonempty.optional() }).strict();
-const anchor = z.object({ level: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+const anchor = z.object({ level: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   page: z.number().int().positive().optional(), startSec: z.number().int().nonnegative().optional() }).strict();
 const notes = z.object({ authorName: nonempty, authorUid: uid.nullable().optional(),
   items: z.array(z.object({ page: z.number().int().positive(), startSec: z.number().int().nonnegative(), title: nonempty }).strict()) }).strict();
-const videoSchema = z.object({ bvid: nonempty, workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
-const videoPatch = z.object({ availability: z.enum(["active", "broken"]).optional(), workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
+const partIndexSchema = z.number().int().min(1).max(99).nullable().optional();
+const partLabelSchema = z.string().trim().max(40).nullable().optional();
+const videoSchema = z.object({ bvid: nonempty, partIndex: partIndexSchema, partLabel: partLabelSchema, workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
+const videoPatch = z.object({ availability: z.enum(["active", "broken"]).optional(), partIndex: partIndexSchema, partLabel: partLabelSchema, workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
 const clipLinks = { workId: nonempty.nullable().optional(), streamId: nonempty.nullable().optional() };
 const clipSchema = z.object({ bvid: nonempty, ...clipLinks, title: nonempty.optional(), uploaderName: nonempty.optional(),
   uploaderUid: uid.nullable().optional(), coverUrl: nullable, durationSec: z.number().int().nonnegative().nullable().optional(), pubDate: nullable }).strict();
@@ -190,7 +192,7 @@ async function insertVideo(database: ReturnType<typeof createDb>, streamId: stri
   await checkBlocked(database, { uid: data.chapterNotes?.authorUid });
   const id = crypto.randomUUID(), timestamp = now();
   await database.insert(streamVideos).values({ id, streamId, bvid: metadata.bvid, title: metadata.title, uploaderName: metadata.uploaderName,
-    uploaderUid: metadata.uploaderUid || null, coverUrl: metadata.coverUrl, pagesJson: JSON.stringify(metadata.pages),
+    uploaderUid: metadata.uploaderUid || null, coverUrl: metadata.coverUrl, partIndex: data.partIndex ?? null, partLabel: data.partLabel || null, pagesJson: JSON.stringify(metadata.pages),
     workAnchorsJson: JSON.stringify(data.workAnchors ?? {}), chapterNotesJson: data.chapterNotes ? JSON.stringify(data.chapterNotes) : null,
     lastCheckedAt: timestamp, createdAt: timestamp, updatedAt: timestamp });
   const [row] = await database.select().from(streamVideos).where(eq(streamVideos.id, id)); return toStreamVideoDto(row);
@@ -312,6 +314,8 @@ adminRoutes.patch("/streams/:streamId/videos/:videoId", async c => {
   const data = await body(c, videoPatch); const database = db(c), id = c.req.param("videoId");
   await getVideo(database, c.req.param("streamId"), id); await checkBlocked(database, { uid: data.chapterNotes?.authorUid });
   await database.update(streamVideos).set({ ...(data.availability ? { availability: data.availability } : {}),
+    ...(data.partIndex !== undefined ? { partIndex: data.partIndex } : {}),
+    ...(data.partLabel !== undefined ? { partLabel: data.partLabel || null } : {}),
     ...(data.workAnchors !== undefined ? { workAnchorsJson: JSON.stringify(data.workAnchors) } : {}),
     ...(data.chapterNotes !== undefined ? { chapterNotesJson: data.chapterNotes ? JSON.stringify(data.chapterNotes) : null } : {}), updatedAt: now() }).where(eq(streamVideos.id, id));
   return c.json({ ok: true, item: toStreamVideoDto(await getVideo(database, c.req.param("streamId"), id)) });

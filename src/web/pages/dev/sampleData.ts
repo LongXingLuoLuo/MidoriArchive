@@ -181,6 +181,8 @@ function createWatchlistVideo(
   return {
     id,
     streamId: "dev-stream-1",
+    partIndex: null,
+    partLabel: null,
     bvid: options?.bvid ?? "BV1xx411c7mD",
     title,
     uploaderName,

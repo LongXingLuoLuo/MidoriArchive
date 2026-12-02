@@ -161,6 +161,8 @@ function createDemoVideo(
     id,
     streamId,
     bvid,
+    partIndex: null,
+    partLabel: null,
     title,
     uploaderUid: null,
     uploaderName,

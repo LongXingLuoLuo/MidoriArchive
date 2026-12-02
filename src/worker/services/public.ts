@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { groupStreamVideos, isVideoIncludedForWork, selectPrimaryWorkVideo } from "../../shared/videoSources";
 import { normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES } from "../../shared/types";
 import type { ClipDto, PublicCalendarDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
@@ -30,7 +31,7 @@ async function snapshot(db: DbClient) {
     const linked = publicLinks.filter(x => x.workId === row.id);
     const dates = linked.map(x => streamRows.find(s => s.id === x.streamId)!.streamDate).sort().reverse();
     return { ...toWorkDto(row), streamCount: linked.length,
-      activeVideoStreamCount: linked.filter(x => videos.some(v => v.streamId === x.streamId && v.availability === "active")).length,
+      activeVideoStreamCount: linked.filter(x => videos.some(v => v.streamId === x.streamId && v.availability === "active" && isVideoIncludedForWork(v, row.id))).length,
       latestStreamDate: dates[0] ?? null, clipCount: publicClips.filter(x => x.workId === row.id && x.availability === "active").length };
   };
   const summary = (row: typeof streams.$inferSelect): PublicStreamSummaryDto => {
@@ -63,11 +64,11 @@ export async function getPublicWork(db: DbClient, slug: string): Promise<PublicW
   if (!work) return null;
   const entries = data.publicLinks.filter(x => x.workId === work.id).map(link => {
     const row = data.streamRows.find(x => x.id === link.streamId)!;
-    const videos = data.videos.filter(x => x.streamId === row.id);
-    const primaryVideo = videos.find(x => x.availability === "active") ?? null;
+    const videos = groupStreamVideos(data.videos.filter(x => x.streamId === row.id)).flatMap(group => group.videos);
+    const { primaryVideo, primaryAnchor } = selectPrimaryWorkVideo(videos, work.id);
     return { row, entry: { streamId: row.id, streamDate: row.streamDate, startTime: row.startTime, durationSec: row.durationSec,
       title: row.title, quickTags: toStreamSummaryDto(row).quickTags, episodeEnd: link.episodeEnd, progressNote: link.progressNote,
-      videos, primaryVideo, primaryAnchor: primaryVideo ? (primaryVideo.workAnchors[work.id] ?? { level: 4 as const }) : null, hasActiveVideo: !!primaryVideo } };
+      videos, primaryVideo, primaryAnchor, hasActiveVideo: !!primaryVideo } };
   }).sort((a,b) => a.row.streamDate.localeCompare(b.row.streamDate) || (a.row.startTime ?? "").localeCompare(b.row.startTime ?? "") || a.row.createdAt.localeCompare(b.row.createdAt));
   return { work: data.workSummary(work), streams: entries.map(x => x.entry), clips: data.publicClips.filter(x => x.workId === work.id && x.availability === "active") };
 }
