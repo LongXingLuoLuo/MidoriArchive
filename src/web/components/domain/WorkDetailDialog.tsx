@@ -1,0 +1,219 @@
+import { AlertCircle, ArrowUpRight, Film, RotateCcw } from "lucide-react";
+import { Link } from "react-router";
+import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
+import { isGameCategory, type PublicWorkDetailDto } from "@/shared/types";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Skeleton,
+} from "@/web/components/ui";
+import { WatchlistRowSkeleton } from "./Skeletons";
+import type { WorkCardData } from "./WorkCard";
+import {
+  getWorkDetailStatusBadgeVariant,
+  WorkDetailHeaderSummary,
+  WorkDetailStreamsAndClips,
+  type WorkDetailTab,
+} from "./WorkDetailSections";
+
+export interface WorkDetailDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  detail: PublicWorkDetailDto | null;
+  previewWork?: Pick<
+    WorkCardData,
+    "slug" | "title" | "category" | "status"
+  > | null;
+  loading?: boolean;
+  notFound?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  returnTo?: string;
+  defaultTab?: WorkDetailTab;
+}
+
+function WorkDetailDialogSkeleton() {
+  return (
+    <div aria-label="正在加载作品详情" className="space-y-6">
+      <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-4 sm:gap-5 items-start pb-5 border-b border-line">
+        <Skeleton className="w-full aspect-video rounded-control" />
+        <div className="min-w-0 space-y-2.5 pt-0.5">
+          <Skeleton className="h-3.5 w-44 max-w-full" />
+          <div className="space-y-2 max-w-md">
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3.5 w-9" />
+            </div>
+            <Skeleton className="h-2 w-full rounded-pill" />
+            <Skeleton className="h-3.5 w-52 max-w-full" />
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-baseline gap-2">
+            <Skeleton className="h-5 w-20" />
+            <Skeleton className="h-3.5 w-10" />
+          </div>
+          <Skeleton className="h-7 w-28 rounded-md" />
+        </div>
+        <div className="rounded-card border border-line bg-surface divide-y divide-line overflow-hidden">
+          <WatchlistRowSkeleton count={3} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function WorkDetailDialog({
+  open,
+  onOpenChange,
+  detail,
+  previewWork = null,
+  loading = false,
+  notFound = false,
+  error = null,
+  onRetry,
+  returnTo,
+  defaultTab,
+}: WorkDetailDialogProps) {
+  const activeDetail = !loading && !error && !notFound ? detail : null;
+  const headerWork =
+    activeDetail?.work ?? (!notFound ? (previewWork ?? null) : null);
+
+  const headerCategoryLabel = headerWork
+    ? siteConfig.workCategories[headerWork.category].label
+    : null;
+  const headerStatusLabel = headerWork
+    ? getWorkStatusLabel(headerWork.status, headerWork.category)
+    : null;
+  const headerStatusVariant = headerWork
+    ? getWorkDetailStatusBadgeVariant(headerWork.status)
+    : null;
+
+  const descriptionText = loading
+    ? "正在读取作品详情与追更清单"
+    : error
+      ? "作品详情加载失败"
+      : notFound || !activeDetail
+        ? "未找到该作品档案"
+        : `${activeDetail.work.title}的作品详情与${
+            isGameCategory(activeDetail.work.category) ? "游玩记录" : "追更清单"
+          }`;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="3xl" className="max-h-[86vh] sm:max-h-[86vh]">
+        <DialogHeader className="pr-12 sm:pr-14">
+          {headerWork ? (
+            <div className="flex items-start justify-between gap-3 min-w-0">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {headerCategoryLabel && (
+                    <Badge variant="default">{headerCategoryLabel}</Badge>
+                  )}
+                  {headerStatusLabel && headerStatusVariant && (
+                    <Badge variant={headerStatusVariant}>
+                      {headerStatusLabel}
+                    </Badge>
+                  )}
+                </div>
+                <DialogTitle className="text-base sm:text-[17px] leading-snug break-words">
+                  {headerWork.title}
+                </DialogTitle>
+              </div>
+
+              {headerWork.slug && (
+                <Button
+                  asChild
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 h-8 min-w-8 sm:h-7 sm:min-w-0 px-2 sm:px-2.5 text-ink-secondary hover:text-ink"
+                >
+                  <Link
+                    to={`/works/${encodeURIComponent(headerWork.slug)}`}
+                    state={returnTo ? { returnTo } : undefined}
+                    aria-label={`在独立页面打开：${headerWork.title}`}
+                    title="在独立页面打开"
+                  >
+                    <span className="hidden sm:inline">独立页</span>
+                    <ArrowUpRight
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </Button>
+              )}
+            </div>
+          ) : (
+            <DialogTitle>作品详情</DialogTitle>
+          )}
+          <DialogDescription className="sr-only">
+            {descriptionText}
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogBody className="space-y-6">
+          {loading ? (
+            <WorkDetailDialogSkeleton />
+          ) : error ? (
+            <div
+              role="alert"
+              className="py-10 text-center flex flex-col items-center gap-3"
+            >
+              <AlertCircle
+                className="size-5 text-status-danger"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <p className="text-sm text-ink-secondary">{error}</p>
+              {onRetry && (
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                  <RotateCcw
+                    className="size-4"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>重试</span>
+                </Button>
+              )}
+            </div>
+          ) : notFound || !activeDetail ? (
+            <div className="py-10 text-center flex flex-col items-center gap-2.5">
+              <Film
+                className="size-5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <p className="text-sm text-ink-secondary">未找到该作品档案。</p>
+            </div>
+          ) : (
+            <>
+              <WorkDetailHeaderSummary
+                work={activeDetail.work}
+                clipCount={activeDetail.clips.length}
+                variant="dialog"
+              />
+              <WorkDetailStreamsAndClips
+                detail={activeDetail}
+                headingLevel="h3"
+                variant="dialog"
+                defaultTab={defaultTab}
+                standaloneHref={`/works/${encodeURIComponent(activeDetail.work.slug)}`}
+                returnTo={returnTo}
+              />
+            </>
+          )}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+}

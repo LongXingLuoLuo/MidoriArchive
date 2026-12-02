@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Film, Search, X } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
@@ -10,7 +10,7 @@ import {
   type WatchWorkStatus,
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
-import { WorkCard, WorkCardSkeleton } from "@/web/components/domain";
+import { WorkCard, WorkCardSkeleton, WorkDetailDialog } from "@/web/components/domain";
 import { StateView } from "@/web/components/domain/StateView";
 import {
   Button,
@@ -23,6 +23,7 @@ import {
   Switch,
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
+import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 
 type CategoryFilter = WatchCategory | "all";
 type StatusFilter = WatchWorkStatus | "all";
@@ -89,6 +90,7 @@ export function WorksPage() {
   const status = parseStatus(searchParams.get("status"));
   const hasActiveVideo = parseHasActiveVideo(searchParams.get("hasActiveVideo"));
   const qParam = searchParams.get("q") ?? "";
+  const activeWorkSlug = searchParams.get("work")?.trim() || null;
 
   const [searchInput, setSearchInput] = useState(qParam);
   const [items, setItems] = useState<PublicWorkSummaryDto[]>([]);
@@ -98,6 +100,19 @@ export function WorksPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const {
+    detail: workDetail, loading: workDetailLoading, notFound: workDetailNotFound,
+    error: workDetailError, retry: retryWorkDetail,
+  } = usePublicWorkDetail(activeWorkSlug);
+  const previewWork = activeWorkSlug
+    ? items.find((item) => item.slug === activeWorkSlug) ?? null
+    : null;
+  const returnTo = useMemo(() => {
+    const params = new URLSearchParams(searchParams);
+    params.delete("work");
+    const query = params.toString();
+    return query ? `/?${query}` : "/";
+  }, [searchParams]);
 
   const debounceRef = useRef<number | null>(null);
 
@@ -111,6 +126,7 @@ export function WorksPage() {
       status?: StatusFilter;
       hasActiveVideo?: boolean;
       q?: string;
+      work?: string | null;
     }) => {
       setSearchParams(
         (prev) => {
@@ -135,6 +151,11 @@ export function WorksPage() {
             const trimmed = patch.q.trim();
             if (trimmed) next.set("q", trimmed);
             else next.delete("q");
+          }
+
+          if (patch.work !== undefined) {
+            if (patch.work) next.set("work", patch.work);
+            else next.delete("work");
           }
 
           return next;
@@ -219,7 +240,7 @@ export function WorksPage() {
       debounceRef.current = null;
     }
     setSearchInput("");
-    setSearchParams(new URLSearchParams(), { replace: true });
+    updateParams({ category: "all", status: "all", hasActiveVideo: false, q: "" });
   };
 
   const handleSearchKeyDown = (
@@ -396,11 +417,22 @@ export function WorksPage() {
         <section aria-label="影音列表">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
             {items.map((work, index) => (
-              <WorkCard key={work.id} work={work} priority={index < 3} />
+              <WorkCard key={work.id} work={work} priority={index < 3} onSelect={(selected) => updateParams({ work: selected.slug })} />
             ))}
           </div>
         </section>
       )}
+      <WorkDetailDialog
+        open={Boolean(activeWorkSlug)}
+        onOpenChange={(open) => { if (!open) updateParams({ work: null }); }}
+        detail={workDetail}
+        previewWork={previewWork}
+        loading={workDetailLoading}
+        notFound={workDetailNotFound}
+        error={workDetailError}
+        onRetry={retryWorkDetail}
+        returnTo={returnTo}
+      />
     </div>
   );
 }

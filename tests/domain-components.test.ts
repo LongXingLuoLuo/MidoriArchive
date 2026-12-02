@@ -2,7 +2,7 @@ import { createElement, Fragment, type ComponentProps, type ReactElement } from 
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import type { PublicStreamDetailDto, PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkAnchor, WorkDto } from "../src/shared/types";
+import type { PublicStreamDetailDto, PublicWorkDetailDto, PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkAnchor, WorkDto } from "../src/shared/types";
 import { CoverBadge } from "../src/web/components/domain/CoverBadge";
 import { ClipRow, ClipRowSkeleton } from "../src/web/components/domain/ClipCard";
 import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
@@ -19,11 +19,13 @@ import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
 import {
   BrokenRecordingsDisclosure,
   ClipCard,
+  ClipCollectionPanel,
   RecordingJumpButton,
   RecordingMissingNotice,
   RecordingSourceRow,
   WatchlistRow,
   WorkCard,
+  WorkDetailDialog,
   WorkCompactRow,
   type ClipCardData,
   type RecordingSourceData,
@@ -96,6 +98,181 @@ const watchlistEntry: PublicWorkStreamEntryDto = {
   primaryVideo, primaryAnchor: { level: 3, page: 1, startSec: 860 },
   hasActiveVideo: true,
 };
+
+const workDetail: PublicWorkDetailDto = {
+  work: {
+    ...work, aliases: [], progressSummary: null, externalRef: null,
+    createdAt: "", updatedAt: "", latestStreamDate: null, clipCount: 1,
+  },
+  streams: [watchlistEntry],
+  clips: [{
+    ...clip, workId: work.id, streamId: null, uploaderUid: null,
+    availability: "active", createdAt: "", updatedAt: "",
+  }],
+};
+
+function renderWorkDialog(props: Partial<ComponentProps<typeof WorkDetailDialog>> = {}) {
+  dialogSsr.inlinePortal = true;
+  try {
+    return render(createElement(WorkDetailDialog, {
+      open: true, onOpenChange: () => {}, detail: workDetail, ...props,
+    }));
+  } finally {
+    dialogSsr.inlinePortal = false;
+  }
+}
+
+describe("WorkDetailDialog", () => {
+  it("renders a complete watch work with progress, recordings, clips and a standalone link", () => {
+    const markup = renderWorkDialog();
+    expect(markup).toContain(work.title);
+    expect(markup).toContain("番剧");
+    expect(markup).toContain("正在看");
+    expect(markup).toContain("已看 3/12 集");
+    expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
+    expect(markup).toContain('role="tablist"');
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?追更清单.*?>1<\/span>/);
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
+    expect(markup).toContain(watchlistEntry.progressNote);
+    expect(markup).not.toContain(clip.title);
+    expect(markup).toContain('href="/works/my-work"');
+  });
+
+  it("renders related clips in the clips tab", () => {
+    const markup = renderWorkDialog({ defaultTab: "clips" });
+    expect(markup).toContain("相关切片（自动收录）");
+    expect(markup).toContain(clip.title);
+    expect(markup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
+  });
+
+  it("omits the tablist when there are no clips", () => {
+    const markup = renderWorkDialog({ detail: { ...workDetail, clips: [] } });
+    expect(markup).not.toContain('role="tablist"');
+    expect(markup).toContain("追更清单");
+  });
+
+  it("limits long recording lists and links to the standalone page", () => {
+    const streams = Array.from({ length: 18 }, (_, index) => ({
+      ...watchlistEntry, streamId: `stream-${index}`, title: `录播条目-${index}-结束`,
+    }));
+    const markup = renderWorkDialog({ detail: { ...workDetail, streams } });
+    for (let index = 0; index < 18; index++) {
+      expect(markup.includes(`录播条目-${index}-结束`)).toBe(index < 15);
+    }
+    expect(markup).toContain("展开更多（剩余 3 场）");
+    expect(markup).toMatch(/<a[^>]*href="\/works\/my-work"[^>]*>.*?在独立页查看全部/);
+  });
+
+  it("renders game play records and summary without episode progress", () => {
+    const markup = renderWorkDialog({
+      detail: { ...workDetail, work: { ...workDetail.work, category: "game", progressSummary: "探索新地图" } },
+    });
+    expect(markup).toContain("游玩记录");
+    expect(markup).toContain("探索新地图");
+    expect(markup).not.toContain('role="progressbar"');
+  });
+
+  it("keeps the preview title while loading", () => {
+    const markup = renderWorkDialog({ detail: null, previewWork: work, loading: true });
+    expect(markup).toContain(work.title);
+    expect(markup).toContain("正在加载作品详情");
+  });
+
+  it("renders an error and retry button", () => {
+    const markup = renderWorkDialog({ detail: null, error: "网络请求失败", onRetry: () => {} });
+    expect(markup).toContain("网络请求失败");
+    expect(markup).toMatch(/<button[^>]*>.*重试.*<\/button>/);
+  });
+
+  it("does not render a stale preview when the work is missing", () => {
+    const markup = renderWorkDialog({ detail: null, previewWork: work, notFound: true });
+    expect(markup).toContain("未找到该作品档案。");
+    expect(markup).not.toContain(work.title);
+  });
+});
+
+describe("ClipCollectionPanel", () => {
+  const makeClips = (count: number) => Array.from({ length: count }, (_, index) => ({
+    ...workDetail.clips[0], id: `clip-${index}`, title: `切片条目-${index}-结束`,
+    uploaderName: index % 2 ? "UP甲" : "UP乙",
+  }));
+
+  it("renders all small collections without search or sorting", () => {
+    const markup = render(createElement(ClipCollectionPanel, { clips: makeClips(10), scopeKey: "small" }));
+    expect(markup).not.toContain('aria-label="搜索切片"');
+    expect(markup).not.toContain("最新优先");
+    for (let index = 0; index < 10; index++) {
+      expect(markup).toContain(`切片条目-${index}-结束`);
+    }
+  });
+
+  it("shows filtering, sorting and the first twelve clips for larger collections", () => {
+    const markup = render(createElement(ClipCollectionPanel, { clips: makeClips(15), scopeKey: "large" }));
+    expect(markup).toContain('aria-label="搜索切片"');
+    expect(markup).toContain('aria-label="按切片 UP 主筛选"');
+    expect(markup).toContain("最新优先");
+    for (let index = 0; index < 15; index++) {
+      expect(markup.includes(`切片条目-${index}-结束`)).toBe(index < 12);
+    }
+    expect(markup).toContain("加载更多（剩余 3 条）");
+  });
+});
+
+describe("StreamDetailDialog tabs and chapter preview", () => {
+  const streamDetail: PublicStreamDetailDto = {
+    id: watchlistEntry.streamId, title: watchlistEntry.title,
+    streamDate: watchlistEntry.streamDate, startTime: watchlistEntry.startTime,
+    durationSec: watchlistEntry.durationSec, quickTags: [], externalLiveId: null,
+    status: "published", createdAt: "", updatedAt: "",
+    works: [], videos: [primaryVideo], clips: [],
+  };
+  function renderStreamDialog(props: Partial<ComponentProps<typeof StreamDetailDialog>> = {}) {
+    dialogSsr.inlinePortal = true;
+    try {
+      return render(createElement(StreamDetailDialog, {
+        open: true, onOpenChange: () => {}, detail: streamDetail, ...props,
+      }));
+    } finally {
+      dialogSsr.inlinePortal = false;
+    }
+  }
+
+  it("omits tabs when the stream has no clips", () => {
+    const markup = renderStreamDialog();
+    expect(markup).not.toContain('role="tablist"');
+    expect(markup).toContain("完整录播池");
+  });
+
+  it("shows recording and clip tabs and defaults to recordings", () => {
+    const detail = { ...streamDetail, clips: workDetail.clips };
+    const markup = renderStreamDialog({ detail });
+    expect(markup).toContain('role="tablist"');
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?录播与目录/);
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片/);
+    expect(markup).toContain("完整录播池");
+    expect(markup).not.toContain(clip.title);
+    const clipsMarkup = renderStreamDialog({ detail, defaultTab: "clips" });
+    expect(clipsMarkup).toContain(clip.title);
+    expect(clipsMarkup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
+    expect(clipsMarkup).not.toContain("完整录播池");
+  });
+
+  it("limits a long chapter directory to eight entries", () => {
+    const chapters = Array.from({ length: 10 }, (_, index) => ({
+      page: 1, startSec: index * 60, title: `目录条目-${index}-结束`,
+    }));
+    const detail = {
+      ...streamDetail,
+      videos: [{ ...primaryVideo, chapterNotes: { authorName: "课代表", items: chapters } }],
+    };
+    const markup = renderStreamDialog({ detail });
+    expect(markup).toContain("课代表目录");
+    for (let index = 0; index < 10; index++) {
+      expect(markup.includes(`目录条目-${index}-结束`)).toBe(index < 8);
+    }
+    expect(markup).toContain("展开完整目录（共 10 条）");
+  });
+});
 
 const recordingPart = (
   partIndex: number,

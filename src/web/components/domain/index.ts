@@ -44,6 +44,11 @@ export {
 } from "./ClipCard";
 
 export {
+  ClipCollectionPanel,
+  type ClipCollectionPanelProps,
+} from "./ClipCollectionPanel";
+
+export {
   resolveUserProfileUrl,
   BiliUserChip,
   BiliUserRow,
@@ -66,4 +71,18 @@ export {
 export {
   StreamDetailDialog,
   type StreamDetailDialogProps,
+  type StreamDetailTab,
 } from "./StreamDetailDialog";
+
+export { WorkDetailDialog, type WorkDetailDialogProps } from "./WorkDetailDialog";
+export {
+  WorkDetailHeaderSummary,
+  type WorkDetailHeaderSummaryProps,
+  WorkDetailStreamsAndClips,
+  type WorkDetailStreamsAndClipsProps,
+  getWorkDetailMeta,
+  getWorkDetailStatusBadgeVariant,
+  type WorkDetailMeta,
+  type WorkDetailStatusBadgeVariant,
+  type WorkDetailTab,
+} from "./WorkDetailSections";

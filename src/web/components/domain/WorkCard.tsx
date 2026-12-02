@@ -56,6 +56,7 @@ export interface WorkCardProps {
   work: WorkCardData;
   priority?: boolean;
   className?: string;
+  onSelect?: (work: WorkCardData) => void;
 }
 
 function renderGameCoverBadge(work: WorkCardData): ReactNode {
@@ -324,6 +325,7 @@ export function WorkCard({
   work,
   priority = false,
   className,
+  onSelect,
 }: WorkCardProps) {
   const isGame = isGameCategory(work.category);
   const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
@@ -342,6 +344,19 @@ export function WorkCard({
   return (
     <Link
       to={`/works/${encodeURIComponent(work.slug)}`}
+      onClick={(event) => {
+        if (
+          !onSelect ||
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) return;
+        event.preventDefault();
+        onSelect(work);
+      }}
       className={cn(
         "group block min-w-0 rounded-control ui-focus-ring",
         className,
