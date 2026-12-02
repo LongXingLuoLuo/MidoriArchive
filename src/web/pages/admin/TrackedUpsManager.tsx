@@ -7,10 +7,17 @@ import {
   type FormEvent,
 } from "react";
 import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Loader2,
   MoreHorizontal,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldBan,
   Trash2,
@@ -28,12 +35,9 @@ import {
   syncTrackedUp,
   updateTrackedUp,
 } from "@/web/api/admin";
-import {
-  AdminConfirmDialog,
-  AdminPageHeader,
-  AdminStateView,
-} from "@/web/components/admin";
-import { BiliUserRow } from "@/web/components/domain";
+import { UploaderAvatar } from "@/web/components/UploaderAvatar";
+import { AdminConfirmDialog, AdminStateView } from "@/web/components/admin";
+import { resolveUserProfileUrl } from "@/web/components/domain";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -63,19 +67,40 @@ import {
   SelectTrigger,
   SelectValue,
   Skeleton,
-  Switch,
   toast,
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import {
   TRACKED_UP_ROLES,
-  TRACKED_UP_ROLE_META,
   extractErrorMessage,
   isAbortError,
 } from "@/web/pages/admin/adminUtils";
 
-const TRACKED_GRID_COLS =
-  "lg:grid lg:grid-cols-[minmax(0,1.6fr)_120px_132px_132px_40px] lg:items-center lg:gap-4";
+const ROLE_FILTER_TABS: readonly { value: TrackedUpRole | ""; label: string }[] =
+  [
+    { value: "", label: "全部" },
+    ...TRACKED_UP_ROLES.map((r) => ({
+      value: r,
+      label: siteConfig.trackedUpRoles[r].label,
+    })),
+  ];
+
+const ROLE_CARD_OPTIONS: readonly {
+  value: TrackedUpRole;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "archiver",
+    label: siteConfig.trackedUpRoles.archiver.label,
+    description: "追踪全场直播回放",
+  },
+  {
+    value: "clipper",
+    label: siteConfig.trackedUpRoles.clipper.label,
+    description: "追踪看剧与高光切片",
+  },
+];
 
 export function TrackedUpsManager() {
   const [roleFilter, setRoleFilter] = useState<TrackedUpRole | "">("");
@@ -83,7 +108,9 @@ export function TrackedUpsManager() {
   const [searchInput, setSearchInput] = useState("");
 
   const [items, setItems] = useState<TrackedUpDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [fetching, setFetching] = useState(true);
+  const [showRefreshing, setShowRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -96,9 +123,11 @@ export function TrackedUpsManager() {
   const [uidError, setUidError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
-  // 行内操作态
+  // 行内操作态与 UID 复制反馈
   const [syncingUid, setSyncingUid] = useState<string | null>(null);
-  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const pendingMutationsRef = useRef<Set<string>>(new Set());
+  const [copiedUid, setCopiedUid] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   // 删除 & 快捷拉黑 AlertDialog
   const [deleteTarget, setDeleteTarget] = useState<TrackedUpDto | null>(null);
@@ -108,12 +137,29 @@ export function TrackedUpsManager() {
   const [blockReason, setBlockReason] = useState("");
   const [blocking, setBlocking] = useState(false);
 
+  useEffect(() => {
+    if (!hasLoaded || !fetching) {
+      setShowRefreshing(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowRefreshing(true), 150);
+    return () => window.clearTimeout(timer);
+  }, [hasLoaded, fetching]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
   const loadTrackedUps = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
+    setFetching(true);
     setLoadError(null);
     try {
       const data = await listTrackedUps(
@@ -123,12 +169,14 @@ export function TrackedUpsManager() {
         },
         controller.signal,
       );
+      if (controller.signal.aborted) return;
       setItems(data);
+      setHasLoaded(true);
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (controller.signal.aborted || isAbortError(err)) return;
       setLoadError(extractErrorMessage(err));
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) setFetching(false);
     }
   }, [roleFilter, activeFilter]);
 
@@ -152,6 +200,12 @@ export function TrackedUpsManager() {
     ? normalizeBilibiliUid(uidInput)
     : null;
 
+  const handleResetFilters = () => {
+    setRoleFilter("");
+    setActiveFilter("");
+    setSearchInput("");
+  };
+
   const openCreateDialog = () => {
     setUidInput("");
     setRoleInput(roleFilter || "archiver");
@@ -159,6 +213,50 @@ export function TrackedUpsManager() {
     setShowFallbackName(false);
     setUidError(null);
     setCreateOpen(true);
+  };
+
+  const handleCopyUid = async (uid: string) => {
+    let copied = false;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(uid);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.value = uid;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      textarea.style.pointerEvents = "none";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    if (!copied) {
+      toast.error("复制失败，请手动复制 UID");
+      return;
+    }
+
+    setCopiedUid(uid);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedUid((prev) => (prev === uid ? null : prev));
+      copiedTimerRef.current = null;
+    }, 1600);
+    toast.success(`已复制 UID ${uid}`);
   };
 
   const handleCreate = async (e: FormEvent) => {
@@ -203,8 +301,11 @@ export function TrackedUpsManager() {
     up: TrackedUpDto,
     field: "isActive" | "showInThanks",
   ) => {
-    const nextValue = !up[field];
-    setBusyUid(up.uid);
+    const lockKey = `${up.uid}:${field}`;
+    if (pendingMutationsRef.current.has(lockKey)) return;
+    pendingMutationsRef.current.add(lockKey);
+    const prevValue = up[field];
+    const nextValue = !prevValue;
     setItems((prev) =>
       prev.map((row) =>
         row.uid === up.uid ? { ...row, [field]: nextValue } : row,
@@ -213,7 +314,11 @@ export function TrackedUpsManager() {
     try {
       const updated = await updateTrackedUp(up.uid, { [field]: nextValue });
       setItems((prev) =>
-        prev.map((row) => (row.uid === up.uid ? updated : row)),
+        prev.map((row) =>
+          row.uid === up.uid
+            ? { ...row, [field]: updated[field], updatedAt: updated.updatedAt }
+            : row,
+        ),
       );
       toast.success(
         field === "isActive"
@@ -224,20 +329,36 @@ export function TrackedUpsManager() {
         await loadTrackedUps();
       }
     } catch (err) {
-      setItems((prev) => prev.map((row) => (row.uid === up.uid ? up : row)));
+      setItems((prev) =>
+        prev.map((row) =>
+          row.uid === up.uid ? { ...row, [field]: prevValue } : row,
+        ),
+      );
       toast.error(extractErrorMessage(err));
     } finally {
-      setBusyUid(null);
+      pendingMutationsRef.current.delete(lockKey);
     }
   };
 
   const handleRoleChange = async (up: TrackedUpDto, nextRole: TrackedUpRole) => {
     if (up.role === nextRole) return;
-    setBusyUid(up.uid);
+    const lockKey = `${up.uid}:role`;
+    if (pendingMutationsRef.current.has(lockKey)) return;
+    pendingMutationsRef.current.add(lockKey);
+    const prevRole = up.role;
+    setItems((prev) =>
+      prev.map((row) =>
+        row.uid === up.uid ? { ...row, role: nextRole } : row,
+      ),
+    );
     try {
       const updated = await updateTrackedUp(up.uid, { role: nextRole });
       setItems((prev) =>
-        prev.map((row) => (row.uid === up.uid ? updated : row)),
+        prev.map((row) =>
+          row.uid === up.uid
+            ? { ...row, role: updated.role, updatedAt: updated.updatedAt }
+            : row,
+        ),
       );
       toast.success(
         `已将「${updated.name}」切换为${siteConfig.trackedUpRoles[nextRole].label}`,
@@ -246,9 +367,14 @@ export function TrackedUpsManager() {
         await loadTrackedUps();
       }
     } catch (err) {
+      setItems((prev) =>
+        prev.map((row) =>
+          row.uid === up.uid ? { ...row, role: prevRole } : row,
+        ),
+      );
       toast.error(extractErrorMessage(err));
     } finally {
-      setBusyUid(null);
+      pendingMutationsRef.current.delete(lockKey);
     }
   };
 
@@ -263,7 +389,7 @@ export function TrackedUpsManager() {
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
-      setSyncingUid(null);
+      setSyncingUid((prev) => (prev === up.uid ? null : prev));
     }
   };
 
@@ -306,390 +432,467 @@ export function TrackedUpsManager() {
     }
   };
 
+  const showInitialSkeleton = !hasLoaded && fetching;
   const hasFilters = Boolean(roleFilter || activeFilter || searchInput.trim());
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头、筛选与统计 */}
-      <AdminPageHeader
-        title="跟踪 UP"
-        count={loading ? "..." : `${filteredItems.length} 位`}
-        actions={
-          <Button onClick={openCreateDialog}>
-            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-            添加跟踪 UP
-          </Button>
-        }
-        filters={
-          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between min-w-0">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center min-w-0 flex-1">
-              <div
-                role="tablist"
-                aria-label="按角色筛选跟踪 UP"
-                className="inline-flex items-center gap-0.5 self-start rounded-md bg-surface-muted/70 p-0.5 shrink-0"
+      {/* 单行合并页头 + 左锚定一体化筛选条（确保任意筛选交互 0px 位移） */}
+      <div className="space-y-3 min-w-0">
+        <header className="flex items-center justify-between gap-3 min-w-0">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-ink">
+              跟踪 UP
+            </h1>
+            <span className="shrink-0 font-mono text-xs tabular-nums text-ink-muted">
+              {showInitialSkeleton ? "..." : `${filteredItems.length} 位`}
+            </span>
+            {showRefreshing && fetching ? (
+              <Loader2
+                className="size-3 animate-spin text-ink-muted"
+                aria-hidden="true"
+              />
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {hasFilters ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="text-ink-secondary hover:text-ink"
               >
-                {(
-                  [
-                    { value: "", label: "全部" },
-                    ...TRACKED_UP_ROLES.map((r) => ({
-                      value: r,
-                      label: siteConfig.trackedUpRoles[r].label,
-                    })),
-                  ] as const
-                ).map((tab) => {
-                  const active = roleFilter === tab.value;
-                  return (
-                    <button
-                      key={tab.value || "all"}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setRoleFilter(tab.value)}
-                      className={cn(
-                        "rounded-[5px] px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer transition-colors duration-150",
-                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                        active
-                          ? "bg-surface text-ink font-medium shadow-card"
-                          : "text-ink-muted hover:text-ink font-normal",
-                      )}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="relative flex-1 max-w-sm min-w-0">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                <RotateCcw
+                  className="size-3.5"
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
-                <input
-                  type="search"
-                  aria-label="搜索 UP 主名称或 UID"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="搜索 UP 主昵称或 UID..."
-                  className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
-                />
-                {searchInput ? (
-                  <button
-                    type="button"
-                    aria-label="清空搜索词"
-                    onClick={() => setSearchInput("")}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-                  >
-                    <X
-                      className="size-3.5"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="w-32">
-                <Select
-                  value={activeFilter || "all"}
-                  onValueChange={(val) =>
-                    setActiveFilter(val === "all" ? "" : (val as "1" | "0"))
-                  }
-                >
-                  <SelectTrigger
-                    aria-label="按巡检状态筛选"
-                    className="border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">全部巡检</SelectItem>
-                    <SelectItem value="1">巡检开启</SelectItem>
-                    <SelectItem value="0">已暂停</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {hasFilters ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setRoleFilter("");
-                    setActiveFilter("");
-                    setSearchInput("");
-                  }}
-                >
-                  清空筛选
-                </Button>
-              ) : null}
-            </div>
+                清空筛选
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={openCreateDialog}>
+              <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              添加跟踪 UP
+            </Button>
           </div>
-        }
-      />
+        </header>
 
-      {/* 去套盒 1px 横线对齐表 */}
-      <section className="min-w-0 border-t border-line">
-        {loading ? (
-          <>
-            <div
-              className={cn(
-                "hidden px-2 py-2 border-b border-line text-xs font-medium text-ink-muted",
-                TRACKED_GRID_COLS,
-              )}
-            >
-              <span>UP 主</span>
-              <span>角色</span>
-              <span>定时巡检</span>
-              <span>关于页致谢</span>
-              <span className="text-right">操作</span>
-            </div>
-            <div className="divide-y divide-line">
-              {Array.from({ length: 5 }).map((_, idx) => (
-                <div
-                  key={idx}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {/* 左侧锚定：角色分段胶囊 */}
+          <div
+            role="tablist"
+            aria-label="按角色筛选跟踪 UP"
+            className="inline-flex items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
+          >
+            {ROLE_FILTER_TABS.map((tab) => {
+              const active = roleFilter === tab.value;
+              return (
+                <button
+                  key={tab.value || "all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setRoleFilter(tab.value)}
                   className={cn(
-                    "px-2 py-3 flex items-center justify-between gap-3",
-                    TRACKED_GRID_COLS,
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                    active
+                      ? "bg-surface text-ink font-semibold shadow-card"
+                      : "text-ink-secondary hover:text-ink font-medium",
                   )}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Skeleton className="size-8 rounded-full shrink-0" />
-                    <div className="space-y-1.5 flex-1">
-                      <Skeleton className="h-3.5 w-32" />
-                      <Skeleton className="h-3 w-20" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 紧邻角色胶囊右侧：位置与宽度相对固定的搜索框 */}
+          <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="搜索 UP 昵称或 UID"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="搜索 UP 昵称或 UID..."
+              className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+            />
+            {searchInput ? (
+              <button
+                type="button"
+                aria-label="清空搜索词"
+                onClick={() => setSearchInput("")}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <X
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </button>
+            ) : null}
+          </div>
+
+          {/* 紧凑巡检状态筛选 */}
+          <div className="w-28 sm:w-32 shrink-0">
+            <Select
+              value={activeFilter || "all"}
+              onValueChange={(val) =>
+                setActiveFilter(val === "all" ? "" : (val as "1" | "0"))
+              }
+            >
+              <SelectTrigger
+                aria-label="按巡检状态筛选"
+                className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部巡检</SelectItem>
+                <SelectItem value="1">巡检开启</SelectItem>
+                <SelectItem value="0">已暂停</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </div>
+
+      {/* 高密度紧凑行列表 */}
+      <section
+        className={cn(
+          "@container min-w-0 transition-opacity duration-150",
+          showRefreshing && fetching && "opacity-65",
+        )}
+      >
+        {showInitialSkeleton ? (
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div
+                key={idx}
+                aria-hidden="true"
+                className="flex flex-col gap-2.5 @[620px]:flex-row @[620px]:items-center @[620px]:justify-between @[620px]:gap-4 px-3.5 py-2.5 min-w-0"
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <Skeleton className="size-9 rounded-full shrink-0" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton className="h-3.5 w-32 max-w-[60%]" />
+                    <Skeleton className="h-3 w-24 max-w-[45%]" />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between @[620px]:flex-nowrap @[620px]:justify-end gap-1.5 @[620px]:gap-2 pt-2 border-t border-line/60 @[620px]:pt-0 @[620px]:border-t-0 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 @[620px]:flex-nowrap @[620px]:gap-2">
+                    <div className="@[620px]:w-[88px] flex items-center shrink-0">
+                      <Skeleton className="h-7 w-16 rounded-md" />
+                    </div>
+                    <div className="@[620px]:w-[92px] flex items-center shrink-0">
+                      <Skeleton className="h-7 w-16 rounded-md" />
+                    </div>
+                    <div className="@[620px]:w-[96px] flex items-center shrink-0">
+                      <Skeleton className="h-7 w-20 rounded-md" />
                     </div>
                   </div>
-                  <Skeleton className="h-7 w-24 hidden lg:block" />
-                  <Skeleton className="h-5 w-16 hidden lg:block" />
-                  <Skeleton className="h-5 w-16 hidden lg:block" />
-                  <Skeleton className="size-7 ml-auto" />
+                  <div className="flex items-center gap-0.5 shrink-0 ml-auto @[620px]:ml-0">
+                    <Skeleton className="size-7 rounded-md" />
+                    <Skeleton className="size-7 rounded-md" />
+                  </div>
                 </div>
-              ))}
-            </div>
-          </>
+              </div>
+            ))}
+          </div>
         ) : loadError ? (
-          <AdminStateView
-            variant="error"
-            message={loadError}
-            onRetry={() => void loadTrackedUps()}
-          />
+          <div className="rounded-card border border-line bg-surface overflow-hidden">
+            <AdminStateView
+              variant="error"
+              message={loadError}
+              onRetry={() => void loadTrackedUps()}
+            />
+          </div>
         ) : filteredItems.length === 0 ? (
-          <AdminStateView
-            variant="empty"
-            message={
-              hasFilters
-                ? "没有匹配当前筛选条件的跟踪 UP。"
-                : "暂无跟踪 UP，点击右上角添加即可自动拉取头像与昵称。"
-            }
-            action={
-              hasFilters ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setRoleFilter("");
-                    setActiveFilter("");
-                    setSearchInput("");
-                  }}
-                >
-                  清空筛选
-                </Button>
-              ) : (
-                <Button size="sm" onClick={openCreateDialog}>
-                  <Plus
-                    className="size-3.5"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  添加跟踪 UP
-                </Button>
-              )
-            }
-          />
-        ) : (
-          <>
-            <div
-              className={cn(
-                "hidden px-2 py-2 border-b border-line text-xs font-medium text-ink-muted",
-                TRACKED_GRID_COLS,
-              )}
-            >
-              <span>UP 主</span>
-              <span>角色</span>
-              <span>定时巡检</span>
-              <span>关于页致谢</span>
-              <span className="text-right">操作</span>
-            </div>
-
-            <div className="divide-y divide-line border-b border-line">
-              {filteredItems.map((up) => {
-                const isBusy = busyUid === up.uid;
-                const isSyncing = syncingUid === up.uid;
-
-                return (
-                  <div
-                    key={up.uid}
-                    className={cn(
-                      "px-2 py-2.5 flex flex-col gap-2.5 transition-colors duration-150 hover:bg-surface-muted/50 min-w-0",
-                      TRACKED_GRID_COLS,
-                    )}
+          <div className="rounded-card border border-line bg-surface overflow-hidden">
+            <AdminStateView
+              variant="empty"
+              message={
+                hasFilters
+                  ? "没有匹配当前筛选条件的跟踪 UP。"
+                  : "暂无跟踪 UP，点击右上角添加即可自动拉取头像与昵称。"
+              }
+              action={
+                hasFilters ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetFilters}
                   >
-                    {/* 第 1 列：头像 + 名称 + UID */}
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <BiliUserRow
-                        user={{
-                          name: up.name,
-                          uid: up.uid,
-                          avatarUrl: up.avatarUrl,
-                        }}
-                        avatarSize="sm"
-                        className="min-w-0 flex-1"
-                      />
+                    清空筛选
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={openCreateDialog}>
+                    <Plus
+                      className="size-3.5"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    添加跟踪 UP
+                  </Button>
+                )
+              }
+            />
+          </div>
+        ) : (
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+            {filteredItems.map((up) => {
+              const isSyncing = syncingUid === up.uid;
+              const isCopied = copiedUid === up.uid;
+              const profileUrl = resolveUserProfileUrl({ uid: up.uid });
 
-                      {/* 移动端右侧操作按钮 */}
-                      <div className="lg:hidden shrink-0">
+              return (
+                <article
+                  key={up.uid}
+                  className="group/up-row flex flex-col gap-2.5 @[620px]:flex-row @[620px]:items-center @[620px]:justify-between @[620px]:gap-4 px-3.5 py-2.5 min-w-0 transition-colors duration-150 hover:bg-surface-muted/35"
+                >
+                  {/* 左侧主信息：36px 头像 + 昵称外链 + 一键复制 UID */}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <UploaderAvatar
+                      url={up.avatarUrl}
+                      name={up.name}
+                      size="md"
+                      className={cn(
+                        "size-9! transition-opacity duration-150",
+                        !up.isActive && "opacity-65",
+                      )}
+                    />
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {profileUrl ? (
+                          <a
+                            href={profileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={up.name}
+                            className={cn(
+                              "group/up-link inline-flex items-center gap-1 min-w-0 max-w-full rounded-sm text-[13px] font-semibold leading-snug text-ink hover:text-accent hover:underline underline-offset-4 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                              !up.isActive && "opacity-65",
+                            )}
+                          >
+                            <span className="min-w-0 truncate">{up.name}</span>
+                            <ExternalLink
+                              className="size-3 shrink-0 text-ink-muted opacity-0 transition-[opacity,color] duration-150 group-hover/up-link:opacity-80 group-hover/up-link:text-accent group-focus-visible/up-link:opacity-80"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </a>
+                        ) : (
+                          <span
+                            title={up.name}
+                            className={cn(
+                              "min-w-0 truncate text-[13px] font-semibold leading-snug text-ink",
+                              !up.isActive && "opacity-65",
+                            )}
+                          >
+                            {up.name}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyUid(up.uid)}
+                          title="点击复制 UID"
+                          aria-label={`复制 UID ${up.uid}`}
+                          className="group/uid inline-flex items-center gap-1 rounded-sm font-mono text-[11px] tabular-nums text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                        >
+                          <span>UID {up.uid}</span>
+                          {isCopied ? (
+                            <Check
+                              className="size-3 shrink-0 text-status-ok"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Copy
+                              className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/uid:opacity-80 group-focus-visible/uid:opacity-80"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 右侧列对齐控制区：角色无框下拉 + 巡检状态圆点切换 + 致谢可见切换 + 快捷刷新与更多菜单 */}
+                  <div className="flex flex-wrap items-center justify-between @[620px]:flex-nowrap @[620px]:justify-end gap-1.5 @[620px]:gap-2 pt-2 border-t border-line/60 @[620px]:pt-0 @[620px]:border-t-0 shrink-0 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1 @[620px]:flex-nowrap @[620px]:gap-2 min-w-0">
+                      {/* 角色切换槽（不放圆点，严守单行圆点唯一） */}
+                      <div className="@[620px]:w-[88px] flex items-center shrink-0">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              disabled={isBusy || isSyncing}
-                              aria-label={`更多操作：${up.name}`}
-                              className="size-7 text-ink-muted hover:text-ink"
+                            <button
+                              type="button"
+                              disabled={isSyncing}
+                              aria-label={`切换「${up.name}」角色`}
+                              className="inline-flex h-7 items-center justify-start gap-1 rounded-md px-2 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                             >
-                              {isSyncing ? (
-                                <Loader2 className="size-3.5 animate-spin" />
-                              ) : (
-                                <MoreHorizontal
-                                  className="size-4"
-                                  strokeWidth={1.75}
-                                />
-                              )}
-                            </Button>
+                              <span>
+                                {siteConfig.trackedUpRoles[up.role].label}
+                              </span>
+                              <ChevronDown
+                                className="size-3 shrink-0 text-ink-muted"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onSelect={() => void handleSync(up)}
-                            >
-                              <RefreshCw
-                                className="size-3.5"
-                                strokeWidth={1.75}
-                              />
-                              刷新昵称与头像
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => {
-                                setBlockTarget(up);
-                                setBlockReason("");
-                              }}
-                            >
-                              <ShieldBan
-                                className="size-3.5"
-                                strokeWidth={1.75}
-                              />
-                              拉黑并清理
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => setDeleteTarget(up)}
-                            >
-                              <Trash2 className="size-3.5" strokeWidth={1.75} />
-                              移出跟踪名单
-                            </DropdownMenuItem>
+                          <DropdownMenuContent align="start" className="w-32">
+                            {TRACKED_UP_ROLES.map((r) => (
+                              <DropdownMenuItem
+                                key={r}
+                                onSelect={() => void handleRoleChange(up, r)}
+                              >
+                                <span className="flex-1">
+                                  {siteConfig.trackedUpRoles[r].label}
+                                </span>
+                                {up.role === r ? (
+                                  <Check
+                                    className="size-3.5 text-ink"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                ) : null}
+                              </DropdownMenuItem>
+                            ))}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
-                    </div>
 
-                    {/* 第 2 列：角色 */}
-                    <div className="flex flex-wrap items-center gap-3 pl-10 lg:pl-0 lg:contents">
-                      <div className="w-24 shrink-0">
-                        <Select
-                          value={up.role}
-                          disabled={isBusy || isSyncing}
-                          onValueChange={(val) =>
-                            void handleRoleChange(up, val as TrackedUpRole)
+                      {/* 定时巡检切换槽（单行唯一语义状态圆点） */}
+                      <div className="@[620px]:w-[92px] flex items-center shrink-0">
+                        <button
+                          type="button"
+                          aria-pressed={up.isActive}
+                          onClick={() => void handleToggleField(up, "isActive")}
+                          title={
+                            up.isActive
+                              ? "当前巡检中，点击暂停自动巡检"
+                              : "当前已暂停，点击开启自动巡检"
                           }
+                          aria-label={
+                            up.isActive
+                              ? `暂停「${up.name}」自动巡检`
+                              : `开启「${up.name}」自动巡检`
+                          }
+                          className={cn(
+                            "inline-flex h-7 items-center justify-start gap-1.5 rounded-md px-2 text-xs font-medium transition-colors duration-150 cursor-pointer hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                            up.isActive
+                              ? "text-ink"
+                              : "text-ink-muted hover:text-ink-secondary",
+                          )}
                         >
-                          <SelectTrigger
-                            aria-label={`切换「${up.name}」角色`}
-                            className="h-7 text-xs border-transparent bg-surface-muted/70 shadow-none hover:bg-surface-muted"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {TRACKED_UP_ROLES.map((r) => (
-                              <SelectItem key={r} value={r}>
-                                {siteConfig.trackedUpRoles[r].label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "size-1.5 rounded-full shrink-0 transition-colors duration-150",
+                              up.isActive ? "bg-status-ok" : "bg-ink-muted/50",
+                            )}
+                          />
+                          <span>{up.isActive ? "巡检中" : "已暂停"}</span>
+                        </button>
                       </div>
 
-                      {/* 第 3 列：定时巡检 Switch */}
-                      <label className="inline-flex items-center gap-2 text-xs cursor-pointer select-none">
-                        <Switch
-                          checked={up.isActive}
-                          disabled={isBusy}
-                          onCheckedChange={() =>
-                            void handleToggleField(up, "isActive")
-                          }
-                        />
-                        <span
-                          className={
-                            up.isActive ? "text-ink" : "text-ink-muted"
-                          }
-                        >
-                          <span className="lg:hidden">巡检</span>
-                          {up.isActive ? "开启" : "暂停"}
-                        </span>
-                      </label>
-
-                      {/* 第 4 列：关于页致谢 Switch */}
-                      <label className="inline-flex items-center gap-2 text-xs cursor-pointer select-none">
-                        <Switch
-                          checked={up.showInThanks}
-                          disabled={isBusy}
-                          onCheckedChange={() =>
+                      {/* 关于页致谢切换槽 */}
+                      <div className="@[620px]:w-[96px] flex items-center shrink-0">
+                        <button
+                          type="button"
+                          aria-pressed={up.showInThanks}
+                          onClick={() =>
                             void handleToggleField(up, "showInThanks")
                           }
-                        />
-                        <span
-                          className={
-                            up.showInThanks ? "text-ink" : "text-ink-muted"
+                          title={
+                            up.showInThanks
+                              ? "当前在关于页致谢展示，点击隐藏"
+                              : "当前在关于页致谢隐藏，点击展示"
                           }
+                          aria-label={
+                            up.showInThanks
+                              ? `隐藏「${up.name}」关于页致谢`
+                              : `展示「${up.name}」关于页致谢`
+                          }
+                          className={cn(
+                            "inline-flex h-7 items-center justify-start gap-1.5 rounded-md px-2 text-xs font-medium transition-colors duration-150 cursor-pointer hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                            up.showInThanks
+                              ? "text-ink-secondary hover:text-ink"
+                              : "text-ink-muted/70 hover:text-ink-secondary",
+                          )}
                         >
-                          <span className="lg:hidden">致谢</span>
-                          {up.showInThanks ? "展示" : "隐藏"}
-                        </span>
-                      </label>
+                          {up.showInThanks ? (
+                            <Eye
+                              className="size-3.5 shrink-0"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <EyeOff
+                              className="size-3.5 shrink-0"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>
+                            {up.showInThanks ? "致谢展示" : "致谢隐藏"}
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
-                    {/* 第 5 列（桌面端）：操作 ··· */}
-                    <div className="hidden lg:flex justify-end">
+                    {/* 行尾操作：高频刷新快捷图标 + 更多操作菜单 */}
+                    <div className="flex items-center gap-0.5 shrink-0 ml-auto @[620px]:ml-0">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={isSyncing}
+                        title="刷新昵称与头像"
+                        aria-label={`刷新「${up.name}」的昵称与头像`}
+                        onClick={() => void handleSync(up)}
+                        className="size-7 text-ink-muted hover:text-ink"
+                      >
+                        {isSyncing ? (
+                          <Loader2
+                            className="size-3.5 animate-spin"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <RefreshCw
+                            className="size-3.5"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        )}
+                      </Button>
+
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
+                            type="button"
                             variant="ghost"
                             size="icon"
-                            disabled={isBusy || isSyncing}
+                            disabled={isSyncing}
                             aria-label={`更多操作：${up.name}`}
                             className="size-7 text-ink-muted hover:text-ink"
                           >
-                            {isSyncing ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <MoreHorizontal
-                                className="size-4"
-                                strokeWidth={1.75}
-                              />
-                            )}
+                            <MoreHorizontal
+                              className="size-4"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
@@ -699,9 +902,27 @@ export function TrackedUpsManager() {
                             <RefreshCw
                               className="size-3.5"
                               strokeWidth={1.75}
+                              aria-hidden="true"
                             />
                             刷新昵称与头像
                           </DropdownMenuItem>
+                          {profileUrl ? (
+                            <DropdownMenuItem asChild>
+                              <a
+                                href={profileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <ExternalLink
+                                  className="size-3.5"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                打开 B 站空间
+                              </a>
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => {
@@ -712,25 +933,29 @@ export function TrackedUpsManager() {
                             <ShieldBan
                               className="size-3.5"
                               strokeWidth={1.75}
+                              aria-hidden="true"
                             />
                             拉黑并清理
                           </DropdownMenuItem>
-                          <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => setDeleteTarget(up)}
                           >
-                            <Trash2 className="size-3.5" strokeWidth={1.75} />
+                            <Trash2
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                             移出跟踪名单
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </>
+                </article>
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -791,26 +1016,72 @@ export function TrackedUpsManager() {
                 ) : null}
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-ink-secondary">
-                  角色分工
-                </label>
-                <Select
-                  value={roleInput}
-                  disabled={creating}
-                  onValueChange={(val) => setRoleInput(val as TrackedUpRole)}
+              <div className="space-y-1.5">
+                <span
+                  id="tracked-role-label"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
-                  <SelectTrigger aria-label="选择角色分工">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TRACKED_UP_ROLES.map((r) => (
-                      <SelectItem key={r} value={r}>
-                        {TRACKED_UP_ROLE_META[r].description}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  角色分工
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="tracked-role-label"
+                  className="grid grid-cols-2 gap-2"
+                >
+                  {ROLE_CARD_OPTIONS.map((option, index) => {
+                    const selected = roleInput === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={creating}
+                        onClick={() => setRoleInput(option.value)}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "ArrowRight" ||
+                            e.key === "ArrowDown" ||
+                            e.key === "ArrowLeft" ||
+                            e.key === "ArrowUp"
+                          ) {
+                            e.preventDefault();
+                            const nextIndex =
+                              (index + 1) % ROLE_CARD_OPTIONS.length;
+                            setRoleInput(ROLE_CARD_OPTIONS[nextIndex].value);
+                          }
+                        }}
+                        className={cn(
+                          "relative flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                          "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                          selected
+                            ? "border-line-strong bg-surface-muted/75 text-ink"
+                            : "border-line bg-surface text-ink-secondary hover:border-line-strong/70 hover:bg-surface-muted/40 hover:text-ink",
+                        )}
+                      >
+                        <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold leading-snug">
+                          <span>{option.label}</span>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
+                              selected
+                                ? "border-accent bg-accent text-accent-ink"
+                                : "border-line-strong/70 bg-transparent",
+                            )}
+                          >
+                            {selected ? (
+                              <Check className="size-2.5" strokeWidth={2.5} />
+                            ) : null}
+                          </span>
+                        </span>
+                        <span className="text-[11px] leading-snug text-ink-muted">
+                          {option.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
