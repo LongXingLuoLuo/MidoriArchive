@@ -231,32 +231,24 @@ export function WorkDetailStreamsAndClips({
 }: WorkDetailStreamsAndClipsProps) {
   const { work, streams, clips } = detail;
   const isGame = isGameCategory(work.category);
-  const streamsLabel = isGame ? "游玩记录" : "追更清单";
-  const hasClips = clips.length > 0;
+  const streamsLabel = isGame ? "游玩记录" : "录播清单";
   const streamBatchSize = variant === "dialog" ? 15 : 30;
 
   const idBase = useId();
-  const watchlistHeadingId = `${idBase}-watchlist`;
   const streamsTabId = `${idBase}-tab-streams`;
   const clipsTabId = `${idBase}-tab-clips`;
   const streamsPanelId = `${idBase}-panel-streams`;
   const clipsPanelId = `${idBase}-panel-clips`;
 
-  const resolvedDefaultTab: WorkDetailTab = hasClips ? defaultTab : "streams";
-
   const [panelState, setPanelState] = useState<WorkDetailPanelState>(() => ({
     workId: work.id,
-    tab: resolvedDefaultTab,
+    tab: defaultTab,
     sortOrder: "asc",
     visibleStreamCount: streamBatchSize,
   }));
 
   const isSameWork = panelState.workId === work.id;
-  const activeTab: WorkDetailTab = !hasClips
-    ? "streams"
-    : isSameWork
-      ? panelState.tab
-      : resolvedDefaultTab;
+  const activeTab: WorkDetailTab = isSameWork ? panelState.tab : defaultTab;
   const sortOrder: "asc" | "desc" = isSameWork ? panelState.sortOrder : "asc";
   const visibleStreamCount = isSameWork
     ? panelState.visibleStreamCount
@@ -291,10 +283,6 @@ export function WorkDetailStreamsAndClips({
   const remainingStreams = orderedStreams.length - visibleStreams.length;
 
   const HeadingTag = headingLevel;
-  const headingClassName =
-    headingLevel === "h3"
-      ? "text-sm sm:text-base font-semibold ui-display-heading"
-      : "text-base sm:text-lg font-semibold ui-display-heading";
 
   const sortButton =
     streams.length > 1 ? (
@@ -377,32 +365,9 @@ export function WorkDetailStreamsAndClips({
     </div>
   );
 
-  if (!hasClips) {
-    return (
-      <div className={cn("min-w-0", className)}>
-        <section aria-labelledby={watchlistHeadingId} className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <HeadingTag id={watchlistHeadingId} className={headingClassName}>
-                {streamsLabel}
-              </HeadingTag>
-              <span className="text-xs text-ink-muted tabular-nums shrink-0">
-                {streams.length} 场
-              </span>
-            </div>
-
-            {sortButton}
-          </div>
-
-          {streamsContent}
-        </section>
-      </div>
-    );
-  }
-
   return (
     <div className={cn("min-w-0 space-y-3.5", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 min-h-9">
         <div
           role="tablist"
           aria-label="作品记录与相关切片切换"
@@ -416,7 +381,7 @@ export function WorkDetailStreamsAndClips({
             aria-controls={streamsPanelId}
             onClick={() => updatePanelState({ tab: "streams" })}
             className={cn(
-              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
               activeTab === "streams"
                 ? "bg-surface text-ink shadow-card"
                 : "text-ink-secondary hover:text-ink",
@@ -443,7 +408,7 @@ export function WorkDetailStreamsAndClips({
             aria-controls={clipsPanelId}
             onClick={() => updatePanelState({ tab: "clips" })}
             className={cn(
-              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
               activeTab === "clips"
                 ? "bg-surface text-ink shadow-card"
                 : "text-ink-secondary hover:text-ink",

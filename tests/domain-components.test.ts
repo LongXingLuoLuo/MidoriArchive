@@ -131,7 +131,7 @@ describe("WorkDetailDialog", () => {
     expect(markup).toContain("已看 3/12 集");
     expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
     expect(markup).toContain('role="tablist"');
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?追更清单.*?>1<\/span>/);
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?录播清单.*?>1<\/span>/);
     expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
     expect(markup).toContain(watchlistEntry.progressNote);
     expect(markup).not.toContain(clip.title);
@@ -145,10 +145,13 @@ describe("WorkDetailDialog", () => {
     expect(markup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
   });
 
-  it("omits the tablist when there are no clips", () => {
+  it("keeps the tablist and renders an empty clips state when there are no clips", () => {
     const markup = renderWorkDialog({ detail: { ...workDetail, clips: [] } });
-    expect(markup).not.toContain('role="tablist"');
-    expect(markup).toContain("追更清单");
+    expect(markup).toContain('role="tablist"');
+    expect(markup).toContain("录播清单");
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>0<\/span>/);
+    const clipsMarkup = renderWorkDialog({ detail: { ...workDetail, clips: [] }, defaultTab: "clips" });
+    expect(clipsMarkup).toContain("暂无相关切片记录。");
   });
 
   it("limits long recording lists and links to the standalone page", () => {
@@ -237,10 +240,13 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
     }
   }
 
-  it("omits tabs when the stream has no clips", () => {
+  it("keeps tabs and renders an empty clips state when the stream has no clips", () => {
     const markup = renderStreamDialog();
-    expect(markup).not.toContain('role="tablist"');
+    expect(markup).toContain('role="tablist"');
     expect(markup).toContain("完整录播池");
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>0<\/span>/);
+    const clipsMarkup = renderStreamDialog({ defaultTab: "clips" });
+    expect(clipsMarkup).toContain("暂无相关切片记录。");
   });
 
   it("shows recording and clip tabs and defaults to recordings", () => {

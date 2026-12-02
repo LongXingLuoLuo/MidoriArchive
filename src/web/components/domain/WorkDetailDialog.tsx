@@ -99,18 +99,18 @@ export function WorkDetailDialog({
     : null;
 
   const descriptionText = loading
-    ? "正在读取作品详情与追更清单"
+    ? "正在读取作品详情与录播清单"
     : error
       ? "作品详情加载失败"
       : notFound || !activeDetail
         ? "未找到该作品档案"
         : `${activeDetail.work.title}的作品详情与${
-            isGameCategory(activeDetail.work.category) ? "游玩记录" : "追更清单"
+            isGameCategory(activeDetail.work.category) ? "游玩记录" : "录播清单"
           }`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="3xl" className="max-h-[86vh] sm:max-h-[86vh]">
+      <DialogContent size="3xl" align="top">
         <DialogHeader className="pr-12 sm:pr-14">
           {headerWork ? (
             <div className="flex items-start justify-between gap-3 min-w-0">
@@ -161,7 +161,7 @@ export function WorkDetailDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="space-y-6">
+        <DialogBody className="space-y-6 [scrollbar-gutter:stable]">
           {loading ? (
             <WorkDetailDialogSkeleton />
           ) : error ? (

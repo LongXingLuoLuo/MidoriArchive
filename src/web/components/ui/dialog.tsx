@@ -81,9 +81,12 @@ const DIALOG_SIZE_CLASSES = {
 
 export type DialogSize = keyof typeof DIALOG_SIZE_CLASSES;
 
+export type DialogAlign = "center" | "top";
+
 export interface DialogContentProps
   extends ComponentProps<typeof DialogPrimitive.Content> {
   size?: DialogSize;
+  align?: DialogAlign;
   showCloseButton?: boolean;
   closeLabel?: string;
 }
@@ -92,6 +95,7 @@ export function DialogContent({
   className,
   children,
   size = "default",
+  align = "center",
   showCloseButton = true,
   closeLabel = "关闭",
   onCloseAutoFocus,
@@ -116,12 +120,20 @@ export function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
-      <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
+      <div
+        className={cn(
+          "pointer-events-none fixed inset-0 z-50 flex justify-center",
+          align === "top"
+            ? "items-start px-3 pt-[clamp(16px,7vh,88px)] pb-4 sm:px-5 sm:pb-6"
+            : "items-center p-3 sm:p-5",
+        )}
+      >
         <DialogPrimitive.Content
           data-slot="dialog-content"
           onCloseAutoFocus={handleCloseAutoFocus}
           className={cn(
-            "ui-dialog-motion pointer-events-auto relative flex max-h-[88vh] sm:max-h-[86vh] w-full flex-col overflow-hidden",
+            "ui-dialog-motion pointer-events-auto relative flex w-full flex-col overflow-hidden",
+            align === "top" ? "max-h-full" : "max-h-[88vh] sm:max-h-[86vh]",
             "rounded-lg border border-line bg-surface text-ink shadow-drawer outline-none",
             DIALOG_SIZE_CLASSES[size],
             className,
