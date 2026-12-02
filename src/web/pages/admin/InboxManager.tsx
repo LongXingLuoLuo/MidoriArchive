@@ -1004,6 +1004,32 @@ function DanmakusImportDialog({
 
 const CLIP_WORK_NONE = "__none__";
 
+const IS_MAC_PLATFORM =
+  typeof navigator !== "undefined" &&
+  /mac/i.test(navigator.platform || navigator.userAgent);
+
+function getWorkSuggestionSubInfo(work: WorkDto): {
+  text: string;
+  mono: boolean;
+  compact: boolean;
+} | null {
+  if (isGameCategory(work.category)) {
+    if (work.status === "recurring") {
+      return { text: "常驻", mono: false, compact: true };
+    }
+    const summary = work.progressSummary?.trim();
+    return summary ? { text: summary, mono: false, compact: false } : null;
+  }
+  if (work.currentEpisode !== null) {
+    return {
+      text: `EP${work.currentEpisode}${work.totalEpisodes ? `/${work.totalEpisodes}` : ""}`,
+      mono: true,
+      compact: true,
+    };
+  }
+  return null;
+}
+
 interface EditStreamDialogProps {
   stream: StreamDetailDto | null;
   initialFocus?: InboxStreamQuickAction | null;
@@ -1080,12 +1106,14 @@ function EditStreamDialog({
   const [busyWorkId, setBusyWorkId] = useState<string | null>(null);
   const [workSearchInput, setWorkSearchInput] = useState("");
   const [workSearchFocused, setWorkSearchFocused] = useState(false);
+  const [activeWorkSuggestionIndex, setActiveWorkSuggestionIndex] = useState(0);
   const [linkingWorkId, setLinkingWorkId] = useState<string | null>(null);
 
   // 右栏 · 局部 Tab 切换（录播源 / 相关切片）、补挂录播表单 & 录播行忙碌状态
   const [rightTab, setRightTab] = useState<"videos" | "clips">("videos");
   const [bvidInput, setBvidInput] = useState("");
   const [partIndexInput, setPartIndexInput] = useState("");
+  const [partBarExpanded, setPartBarExpanded] = useState(false);
   const [bvidError, setBvidError] = useState<string | null>(null);
   const [addingVideo, setAddingVideo] = useState(false);
   const [syncingVideoIds, setSyncingVideoIds] = useState<
@@ -1117,6 +1145,7 @@ function EditStreamDialog({
   const prevStreamIdRef = useRef<string | null>(null);
   const prevWorkCountRef = useRef<number>(0);
   const savingWorkIdsRef = useRef<Set<string>>(new Set());
+  const publishActionRef = useRef<() => void>(() => {});
   const workSearchInputRef = useRef<HTMLInputElement | null>(null);
   const bvidTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const clipTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1156,9 +1185,11 @@ function EditStreamDialog({
       setNewTagInput("");
       setWorkSearchInput("");
       setWorkSearchFocused(false);
+      setActiveWorkSuggestionIndex(0);
       setRightTab(initialFocus === "clips" ? "clips" : "videos");
       setBvidInput("");
       setPartIndexInput("");
+      setPartBarExpanded(false);
       setBvidError(null);
       setSyncingVideoIds({});
       setTogglingVideoIds({});
@@ -1243,6 +1274,56 @@ function EditStreamDialog({
       })
       .slice(0, 6);
   }, [allWorks, linkedWorkIds, trimmedWorkQuery]);
+
+  const recentWorkSuggestionsMeta = useMemo(() => {
+    const unlinked = allWorks.filter((w) => !linkedWorkIds.has(w.id));
+    const active = unlinked
+      .filter((w) => w.status === "in_progress" || w.status === "recurring")
+      .sort((a, b) => {
+        const rankA = a.status === "in_progress" ? 0 : 1;
+        const rankB = b.status === "in_progress" ? 0 : 1;
+        if (rankA !== rankB) return rankA - rankB;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      })
+      .slice(0, 8);
+    if (active.length > 0) {
+      return { items: active, label: "正在追更 / 游玩中" };
+    }
+    const recent = [...unlinked]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 6);
+    return { items: recent, label: "最近更新" };
+  }, [allWorks, linkedWorkIds]);
+
+  const recentWorkSuggestions = recentWorkSuggestionsMeta.items;
+  const displayedWorkSuggestions = trimmedWorkQuery
+    ? localWorkSuggestions
+    : recentWorkSuggestions;
+  const showWorkResults = Boolean(trimmedWorkQuery || workSearchFocused);
+  const safeWorkSuggestionIndex =
+    displayedWorkSuggestions.length > 0
+      ? Math.min(activeWorkSuggestionIndex, displayedWorkSuggestions.length - 1)
+      : -1;
+
+  useEffect(() => {
+    setActiveWorkSuggestionIndex(0);
+  }, [trimmedWorkQuery]);
+
+  useEffect(() => {
+    setActiveWorkSuggestionIndex((prev) => {
+      if (displayedWorkSuggestions.length === 0) return 0;
+      return Math.min(prev, displayedWorkSuggestions.length - 1);
+    });
+  }, [displayedWorkSuggestions.length]);
+
+  useEffect(() => {
+    if (!showWorkResults || safeWorkSuggestionIndex < 0) return;
+    const target = displayedWorkSuggestions[safeWorkSuggestionIndex];
+    if (!target) return;
+    document
+      .getElementById(`edit-stream-work-option-${target.id}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [showWorkResults, safeWorkSuggestionIndex, displayedWorkSuggestions]);
 
   // 静默标题保存（回车或失焦触发）
   const commitTitle = async () => {
@@ -1395,8 +1476,11 @@ function EditStreamDialog({
     }
   };
 
-  // 静默进度保存（回车 / 失焦触发）
-  const commitWorkProgress = async (link: StreamWorkDto) => {
+  // 静默进度保存（回车 / 失焦 / 一键递增触发）
+  const commitWorkProgress = async (
+    link: StreamWorkDto,
+    overrideProgressNote?: string,
+  ) => {
     if (!stream || savingWorkIdsRef.current.has(link.workId)) return;
     const draft = workDrafts[link.workId] ?? {
       progressNote: "",
@@ -1406,7 +1490,11 @@ function EditStreamDialog({
     const savedNoteStr = isGame
       ? (link.progressNote?.trim() ?? "")
       : (formatStreamWorkProgress(link.episodeEnd, link.progressNote) ?? "");
-    const trimmed = draft.progressNote.trim();
+    const rawProgressNote =
+      overrideProgressNote !== undefined
+        ? overrideProgressNote
+        : draft.progressNote;
+    const trimmed = rawProgressNote.trim();
     if (trimmed === savedNoteStr) {
       return;
     }
@@ -1696,6 +1784,7 @@ function EditStreamDialog({
         });
         setBvidInput("");
         setPartIndexInput("");
+        setPartBarExpanded(false);
         if (startPart !== null) {
           toast.success(
             `已补挂第 ${created.partIndex} 段录播 ${created.bvid}（${created.uploaderName}）`,
@@ -1734,12 +1823,14 @@ function EditStreamDialog({
       if (failed.length === 0) {
         setBvidInput("");
         setPartIndexInput("");
+        setPartBarExpanded(false);
         toast.success(
           `已批量补挂 ${succeeded.length} 段录播（第 ${basePart}–${basePart + succeeded.length - 1} 段）`,
         );
       } else if (succeeded.length > 0) {
         setBvidInput(failed.map((item) => item.bvid).join("\n"));
         setPartIndexInput("");
+        setPartBarExpanded(false);
         toast.error(
           `成功 ${succeeded.length} 条，失败 ${failed.length} 条（${failed[0].bvid}：${failed[0].error}），失败 BV 已保留在输入框`,
         );
@@ -2026,28 +2117,71 @@ function EditStreamDialog({
     Boolean(stream) && stream?.status === "draft" && currentIndex >= 0;
   const hasOtherDraftsInQueue = isDraftQueueMode && totalCount > 1;
 
+  publishActionRef.current = () => {
+    if (isDraftQueueMode) {
+      void handlePublishDraftInQueue();
+    } else {
+      void handleChangeStatus("published", true);
+    }
+  };
+
   useEffect(() => {
-    if (!stream || !canNavigate) return;
+    if (!stream) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (dialogBusy) return;
-      if (e.key === "ArrowLeft" && hasPrev) {
+      if (dialogBusy || e.defaultPrevented || e.isComposing) return;
+
+      if (canNavigate && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key === "ArrowLeft" && hasPrev) {
+          e.preventDefault();
+          onNavigate(-1);
+        } else if (e.key === "ArrowRight" && hasNext) {
+          e.preventDefault();
+          onNavigate(1);
+        }
+        return;
+      }
+
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key === "Enter" &&
+        stream.status === "draft" &&
+        !timePopoverOpen &&
+        !workSearchFocused &&
+        !(e.target instanceof HTMLTextAreaElement)
+      ) {
         e.preventDefault();
-        onNavigate(-1);
-      } else if (e.key === "ArrowRight" && hasNext) {
-        e.preventDefault();
-        onNavigate(1);
+        publishActionRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [stream, canNavigate, dialogBusy, hasPrev, hasNext, onNavigate]);
+  }, [
+    stream,
+    canNavigate,
+    dialogBusy,
+    hasPrev,
+    hasNext,
+    onNavigate,
+    timePopoverOpen,
+    workSearchFocused,
+  ]);
 
   const statusMeta = stream ? STREAM_STATUS_META[stream.status] : null;
   const compactDuration = stream
     ? formatDurationPadded(stream.durationSec)
     : null;
-  const showWorkResults = Boolean(trimmedWorkQuery || workSearchFocused);
+  const trimmedNewTag = newTagInput.trim();
+  const normalizedNewTag = trimmedNewTag.toLowerCase();
+  const isExactStreamTag = Boolean(
+    trimmedNewTag && stream?.quickTags.includes(trimmedNewTag),
+  );
+  const isExactLibraryTagOnly = Boolean(
+    trimmedNewTag &&
+      !isExactStreamTag &&
+      quickTagOptions.includes(trimmedNewTag),
+  );
   const parsedStartPart = /^\d+$/.test(partIndexInput.trim())
     ? Number(partIndexInput.trim())
     : null;
@@ -2059,9 +2193,7 @@ function EditStreamDialog({
   const isMultilineBvidInput =
     bvidInput.includes("\n") || parsedBvids.length >= 2;
   const showPartControlBar =
-    Boolean(stream && stream.videos.length > 0) ||
-    parsedBvids.length >= 2 ||
-    Boolean(partIndexInput);
+    partBarExpanded || parsedBvids.length >= 2 || Boolean(partIndexInput);
   const isMultilineClipInput =
     clipBvidInput.includes("\n") || parsedClipBvids.length >= 2;
 
@@ -2444,7 +2576,16 @@ function EditStreamDialog({
                       <input
                         ref={workSearchInputRef}
                         type="search"
+                        role="combobox"
                         aria-label="搜索库内或外部作品"
+                        aria-expanded={showWorkResults}
+                        aria-controls="edit-stream-work-suggestions"
+                        aria-autocomplete="list"
+                        aria-activedescendant={
+                          showWorkResults && safeWorkSuggestionIndex >= 0
+                            ? `edit-stream-work-option-${displayedWorkSuggestions[safeWorkSuggestionIndex].id}`
+                            : undefined
+                        }
                         value={workSearchInput}
                         onFocus={() => setWorkSearchFocused(true)}
                         onBlur={() => {
@@ -2455,6 +2596,62 @@ function EditStreamDialog({
                         }}
                         onChange={(e) => setWorkSearchInput(e.target.value)}
                         onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === "ArrowDown") {
+                            if (displayedWorkSuggestions.length > 0) {
+                              e.preventDefault();
+                              if (!workSearchFocused) {
+                                setWorkSearchFocused(true);
+                                setActiveWorkSuggestionIndex(0);
+                              } else {
+                                setActiveWorkSuggestionIndex(
+                                  (prev) =>
+                                    (prev + 1) %
+                                    displayedWorkSuggestions.length,
+                                );
+                              }
+                            }
+                            return;
+                          }
+                          if (e.key === "ArrowUp") {
+                            if (displayedWorkSuggestions.length > 0) {
+                              e.preventDefault();
+                              if (!workSearchFocused) {
+                                setWorkSearchFocused(true);
+                                setActiveWorkSuggestionIndex(
+                                  displayedWorkSuggestions.length - 1,
+                                );
+                              } else {
+                                setActiveWorkSuggestionIndex(
+                                  (prev) =>
+                                    (prev - 1 + displayedWorkSuggestions.length) %
+                                    displayedWorkSuggestions.length,
+                                );
+                              }
+                            }
+                            return;
+                          }
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (!showWorkResults) {
+                              setWorkSearchFocused(true);
+                              return;
+                            }
+                            if (displayedWorkSuggestions.length > 0) {
+                              const target =
+                                safeWorkSuggestionIndex >= 0
+                                  ? displayedWorkSuggestions[
+                                      safeWorkSuggestionIndex
+                                    ]
+                                  : undefined;
+                              if (target && !linkingWorkId) {
+                                void handleQuickLinkWork(target);
+                              }
+                            } else if (trimmedWorkQuery) {
+                              onOpenExternalWorkPicker(stream, trimmedWorkQuery);
+                            }
+                            return;
+                          }
                           if (e.key === "Escape") {
                             setWorkSearchInput("");
                             setWorkSearchFocused(false);
@@ -2482,35 +2679,86 @@ function EditStreamDialog({
 
                     {showWorkResults ? (
                       <div className="absolute inset-x-0 top-full mt-1.5 z-20 max-h-64 overflow-y-auto rounded-md border border-line bg-surface shadow-popover">
-                        {trimmedWorkQuery && localWorkSuggestions.length > 0 ? (
-                          <div className="p-1 divide-y divide-line/50">
-                            {localWorkSuggestions.map((work) => (
-                              <button
-                                key={work.id}
-                                type="button"
-                                disabled={linkingWorkId === work.id}
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => void handleQuickLinkWork(work)}
-                                className="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-surface-muted flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
-                              >
-                                <span className="flex items-center gap-1.5 min-w-0">
-                                  <span className="font-medium text-ink truncate">
-                                    {work.title}
-                                  </span>
-                                  <Badge>
-                                    {getWorkCategoryLabel(work.category)}
-                                  </Badge>
-                                </span>
-                                <span className="text-ink-secondary shrink-0 inline-flex items-center gap-1">
-                                  {linkingWorkId === work.id ? (
-                                    <Loader2 className="size-3 animate-spin" />
-                                  ) : (
-                                    <Plus className="size-3" strokeWidth={2} />
-                                  )}
-                                  关联
-                                </span>
-                              </button>
-                            ))}
+                        {displayedWorkSuggestions.length > 0 ? (
+                          <div>
+                            {!trimmedWorkQuery ? (
+                              <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-ink-muted select-none">
+                                {recentWorkSuggestionsMeta.label}
+                              </div>
+                            ) : null}
+                            <div
+                              id="edit-stream-work-suggestions"
+                              role="listbox"
+                              aria-label={
+                                trimmedWorkQuery
+                                  ? "库内匹配作品"
+                                  : recentWorkSuggestionsMeta.label
+                              }
+                              className="p-1 divide-y divide-line/50"
+                            >
+                              {displayedWorkSuggestions.map((work, idx) => {
+                                const isActive =
+                                  idx === safeWorkSuggestionIndex;
+                                const subInfo = getWorkSuggestionSubInfo(work);
+                                return (
+                                  <button
+                                    key={work.id}
+                                    id={`edit-stream-work-option-${work.id}`}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isActive}
+                                    disabled={linkingWorkId === work.id}
+                                    onMouseEnter={() =>
+                                      setActiveWorkSuggestionIndex(idx)
+                                    }
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() =>
+                                      void handleQuickLinkWork(work)
+                                    }
+                                    className={cn(
+                                      "w-full text-left px-2 py-1.5 rounded-[4px] flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors whitespace-nowrap",
+                                      isActive
+                                        ? "bg-surface-muted"
+                                        : "hover:bg-surface-muted",
+                                    )}
+                                  >
+                                    <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                                      <span className="font-medium text-ink truncate">
+                                        {work.title}
+                                      </span>
+                                      <Badge className="shrink-0">
+                                        {getWorkCategoryLabel(work.category)}
+                                      </Badge>
+                                      {subInfo ? (
+                                        <span
+                                          className={cn(
+                                            "text-[11px] text-ink-muted truncate",
+                                            subInfo.mono &&
+                                              "font-mono tabular-nums",
+                                            subInfo.compact
+                                              ? "shrink-0"
+                                              : "min-w-0 max-w-[38%]",
+                                          )}
+                                        >
+                                          {subInfo.text}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                    <span className="text-ink-secondary shrink-0 inline-flex items-center gap-1">
+                                      {linkingWorkId === work.id ? (
+                                        <Loader2 className="size-3 animate-spin" />
+                                      ) : (
+                                        <Plus
+                                          className="size-3"
+                                          strokeWidth={2}
+                                        />
+                                      )}
+                                      关联
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         ) : trimmedWorkQuery ? (
                           <p className="px-3 py-2 text-xs text-ink-muted">
@@ -2528,7 +2776,12 @@ function EditStreamDialog({
                               trimmedWorkQuery || undefined,
                             )
                           }
-                          className="w-full flex items-center justify-between gap-2 border-t border-line bg-surface-muted/45 px-3 py-2 text-xs text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
+                          className={cn(
+                            "w-full flex items-center justify-between gap-2 bg-surface-muted/45 px-3 py-2 text-xs text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer",
+                            (displayedWorkSuggestions.length > 0 ||
+                              Boolean(trimmedWorkQuery)) &&
+                              "border-t border-line",
+                          )}
                         >
                           <span className="truncate">
                             {trimmedWorkQuery
@@ -2553,6 +2806,18 @@ function EditStreamDialog({
                         };
                         const isBusy = busyWorkId === link.workId;
                         const isGame = isGameCategory(link.work.category);
+                        const nextEpisode = (link.work.currentEpisode ?? 0) + 1;
+                        const canSuggestNextEp =
+                          !isGame &&
+                          (link.work.totalEpisodes === null ||
+                            nextEpisode <= link.work.totalEpisodes);
+                        const progressPlaceholder = isGame
+                          ? "本场阶段/备注，如：序章～虎先锋"
+                          : canSuggestNextEp &&
+                              link.work.currentEpisode !== null &&
+                              link.work.currentEpisode > 0
+                            ? `如 EP${nextEpisode} 或 EP${nextEpisode}-${nextEpisode + 1}`
+                            : "本场范围（如 EP1-2、第一章）";
 
                         return (
                           <div
@@ -2602,6 +2867,31 @@ function EditStreamDialog({
 
                             {/* 右侧静默内联输入（回车或失焦自动保存） */}
                             <div className="flex items-center gap-1 shrink-0 pl-13 sm:pl-0">
+                              {!isGame &&
+                              canSuggestNextEp &&
+                              !draft.progressNote.trim() ? (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  title={`一键填入 EP${nextEpisode}`}
+                                  aria-label={`一键填入《${link.work.title}》进度 EP${nextEpisode}`}
+                                  onClick={() => {
+                                    const nextValue = `EP${nextEpisode}`;
+                                    setWorkDrafts((prev) => ({
+                                      ...prev,
+                                      [link.workId]: {
+                                        ...draft,
+                                        progressNote: nextValue,
+                                      },
+                                    }));
+                                    void commitWorkProgress(link, nextValue);
+                                  }}
+                                  className="h-6 px-1.5 rounded border border-line bg-surface-muted/60 text-[11px] font-mono tabular-nums text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+                                >
+                                  +EP{nextEpisode}
+                                </button>
+                              ) : null}
+
                               <input
                                 type="text"
                                 aria-label={
@@ -2609,11 +2899,7 @@ function EditStreamDialog({
                                     ? `《${link.work.title}》本场阶段/备注`
                                     : `《${link.work.title}》本场范围`
                                 }
-                                placeholder={
-                                  isGame
-                                    ? "本场阶段/备注，如：序章～虎先锋"
-                                    : "本场范围（如 EP1-2、第一章）"
-                                }
+                                placeholder={progressPlaceholder}
                                 value={draft.progressNote}
                                 disabled={isBusy}
                                 onChange={(e) =>
@@ -2673,13 +2959,81 @@ function EditStreamDialog({
 
                 {/* 快捷标签行（支持随时行内创建并自动加入常用快捷标签库） */}
                 <section className="border-t border-line pt-4 space-y-2.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                    快捷标签
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                      快捷标签
+                    </h3>
+                    <span className="text-xs font-mono tabular-nums text-ink-muted">
+                      {stream.quickTags.length}
+                    </span>
+                  </div>
+                  <form
+                    onSubmit={(e) => void handleAddCustomTag(e)}
+                    className="flex items-center gap-1.5 w-full"
+                  >
+                    <input
+                      type="text"
+                      maxLength={100}
+                      aria-label="输入新快捷标签"
+                      value={newTagInput}
+                      disabled={addingTag}
+                      onChange={(e) => setNewTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (!isExactStreamTag) {
+                            void handleAddCustomTag();
+                          }
+                        }
+                      }}
+                      placeholder="+ 输入新标签，回车添加"
+                      className="flex h-8 min-w-0 flex-1 rounded-md border border-dashed border-line-strong/80 bg-transparent px-2.5 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-colors duration-150 hover:border-line-strong hover:bg-surface-muted/40 focus:border-solid focus:border-line-strong focus:bg-surface focus:outline-none disabled:opacity-55"
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        addingTag || !trimmedNewTag || isExactStreamTag
+                      }
+                      className="h-8 px-2.5 text-xs shrink-0"
+                    >
+                      {addingTag ? (
+                        <Loader2
+                          className="size-3 animate-spin"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : isExactStreamTag || isExactLibraryTagOnly ? (
+                        <Check
+                          className="size-3"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Plus
+                          className="size-3"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {isExactStreamTag
+                        ? "已在场"
+                        : isExactLibraryTagOnly
+                          ? "勾选"
+                          : "添加"}
+                    </Button>
+                  </form>
+
                   <div className="flex flex-wrap items-center gap-1.5">
                     {mergedTagOptions.map((tag) => {
                       const active = stream.quickTags.includes(tag);
                       const busy = togglingTag === tag;
+                      const isMatch =
+                        Boolean(trimmedNewTag) &&
+                        tag.toLowerCase().includes(normalizedNewTag);
+                      const isDimmed = Boolean(trimmedNewTag) && !isMatch;
                       return (
                         <button
                           key={tag}
@@ -2687,11 +3041,18 @@ function EditStreamDialog({
                           disabled={busy || addingTag}
                           onClick={() => void handleToggleQuickTag(tag)}
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-colors duration-150",
+                            "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium cursor-pointer transition-all duration-150",
                             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                             active
-                              ? "border-accent bg-accent text-accent-ink"
-                              : "border-transparent bg-surface-muted/70 text-ink-secondary hover:bg-surface-muted hover:text-ink",
+                              ? cn(
+                                  "border-accent bg-accent text-accent-ink",
+                                  isMatch &&
+                                    "ring-1 ring-accent ring-offset-1 ring-offset-surface",
+                                )
+                              : isMatch
+                                ? "border-accent/60 bg-surface-muted text-ink ring-1 ring-accent/40"
+                                : "border-transparent bg-surface-muted/70 text-ink-secondary hover:bg-surface-muted hover:text-ink",
+                            isDimmed && "opacity-45",
                           )}
                         >
                           {active ? (
@@ -2706,51 +3067,6 @@ function EditStreamDialog({
                       );
                     })}
                   </div>
-
-                  <form
-                    onSubmit={(e) => void handleAddCustomTag(e)}
-                    className="flex items-center gap-1.5 max-w-xs"
-                  >
-                    <input
-                      type="text"
-                      maxLength={100}
-                      aria-label="输入新快捷标签"
-                      value={newTagInput}
-                      disabled={addingTag}
-                      onChange={(e) => setNewTagInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.nativeEvent.isComposing) return;
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          void handleAddCustomTag();
-                        }
-                      }}
-                      placeholder="+ 输入新标签，回车添加"
-                      className="flex h-7 min-w-0 flex-1 rounded-md border border-dashed border-line-strong/80 bg-transparent px-2 text-base sm:text-xs text-ink placeholder:text-ink-muted transition-colors duration-150 hover:border-line-strong hover:bg-surface-muted/40 focus:border-solid focus:border-line-strong focus:bg-surface focus:outline-none disabled:opacity-55"
-                    />
-                    <Button
-                      type="submit"
-                      variant="outline"
-                      size="sm"
-                      disabled={addingTag || !newTagInput.trim()}
-                      className="h-7 px-2 text-xs shrink-0"
-                    >
-                      {addingTag ? (
-                        <Loader2
-                          className="size-3 animate-spin"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Plus
-                          className="size-3"
-                          strokeWidth={2}
-                          aria-hidden="true"
-                        />
-                      )}
-                      添加
-                    </Button>
-                  </form>
                 </section>
               </div>
 
@@ -2871,6 +3187,37 @@ function EditStreamDialog({
                               : "h-8 min-h-8 px-2.5 py-1.5 text-base sm:text-[13px] leading-[18px] overflow-hidden",
                           )}
                         />
+
+                        <button
+                          type="button"
+                          disabled={addingVideo}
+                          aria-expanded={showPartControlBar}
+                          title="按分段号添加录播"
+                          onClick={() => {
+                            if (showPartControlBar && parsedBvids.length < 2) {
+                              setPartBarExpanded(false);
+                              if (partIndexInput) {
+                                setPartIndexInput("");
+                              }
+                            } else {
+                              setPartBarExpanded((prev) => !prev);
+                            }
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-1 h-8 px-2 rounded-md border text-xs font-medium shrink-0 transition-colors duration-150 cursor-pointer disabled:opacity-50",
+                            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                            showPartControlBar || Boolean(partIndexInput)
+                              ? "border-accent/60 bg-surface-muted text-ink"
+                              : "border-line bg-surface text-ink-secondary hover:bg-surface-muted hover:text-ink",
+                          )}
+                        >
+                          <Layers
+                            className="size-3.5 shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span>分段</span>
+                        </button>
 
                         <Button
                           type="submit"
@@ -3438,7 +3785,10 @@ function EditStreamDialog({
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    上一场
+                    <span>上一场</span>
+                    <kbd className="hidden md:inline-block rounded bg-surface-muted px-1 text-[10px] font-mono leading-4 text-ink-muted">
+                      Alt←
+                    </kbd>
                   </Button>
                   <span className="px-1.5 font-mono tabular-nums text-ink-muted select-none">
                     {currentIndex + 1} / {totalCount}
@@ -3452,7 +3802,10 @@ function EditStreamDialog({
                     title="下一场（Alt + →）"
                     className="h-7 px-2 text-ink-secondary hover:text-ink"
                   >
-                    下一场
+                    <span>下一场</span>
+                    <kbd className="hidden md:inline-block rounded bg-surface-muted px-1 text-[10px] font-mono leading-4 text-ink-muted">
+                      Alt→
+                    </kbd>
                     <ChevronRight
                       className="size-3.5"
                       strokeWidth={1.75}
@@ -3494,7 +3847,12 @@ function EditStreamDialog({
                         aria-hidden="true"
                       />
                     )}
-                    {hasOtherDraftsInQueue ? "发布并下一场" : "确认发布"}
+                    <span>
+                      {hasOtherDraftsInQueue ? "发布并下一场" : "确认发布"}
+                    </span>
+                    <kbd className="hidden sm:inline-block ml-0.5 rounded bg-accent-ink/15 px-1 text-[10px] font-mono leading-4">
+                      {IS_MAC_PLATFORM ? "⌘↵" : "Ctrl↵"}
+                    </kbd>
                   </Button>
                 ) : null}
 
