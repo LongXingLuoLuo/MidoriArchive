@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Film, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Film } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
 import {
@@ -10,19 +10,25 @@ import {
   type WatchWorkStatus,
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
-import { WorkCard, WorkCardSkeleton, WorkDetailDialog } from "@/web/components/domain";
+import {
+  CatalogResetButton,
+  CatalogSegmentedGroup,
+  CatalogSegmentedItem,
+  CatalogSwitchToggle,
+  CatalogToolbar,
+  WorkCard,
+  WorkCardSkeleton,
+  WorkDetailDialog,
+} from "@/web/components/domain";
 import { StateView } from "@/web/components/domain/StateView";
 import {
   Button,
-  Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
 } from "@/web/components/ui";
-import { cn } from "@/web/lib/utils";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 
 type CategoryFilter = WatchCategory | "all";
@@ -84,7 +90,6 @@ export function WorksPage() {
   const qParam = searchParams.get("q") ?? "";
   const activeWorkSlug = searchParams.get("work")?.trim() || null;
 
-  const [searchInput, setSearchInput] = useState(qParam);
   const [items, setItems] = useState<PublicWorkSummaryDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -102,12 +107,6 @@ export function WorksPage() {
     const query = params.toString();
     return query ? `/?${query}` : "/";
   }, [searchParams]);
-
-  const debounceRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    setSearchInput(qParam);
-  }, [qParam]);
 
   const updateParams = useCallback(
     (patch: {
@@ -149,34 +148,11 @@ export function WorksPage() {
 
           return next;
         },
-        { replace: true },
+        { replace: true, preventScrollReset: true },
       );
     },
     [setSearchParams],
   );
-
-  useEffect(() => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-
-    if (searchInput.trim() === qParam.trim()) {
-      return;
-    }
-
-    debounceRef.current = window.setTimeout(() => {
-      debounceRef.current = null;
-      updateParams({ q: searchInput });
-    }, 300);
-
-    return () => {
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-    };
-  }, [searchInput, qParam, updateParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -222,75 +198,30 @@ export function WorksPage() {
     qParam.trim().length > 0;
 
   const handleClearFilters = () => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    setSearchInput("");
     updateParams({ category: "all", status: "all", hasActiveVideo: false, q: "" });
-  };
-
-  const handleSearchKeyDown = (
-    event: React.KeyboardEvent<HTMLInputElement>,
-  ) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-      updateParams({ q: searchInput });
-    }
-  };
-
-  const handleClearSearch = () => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    setSearchInput("");
-    updateParams({ q: "" });
   };
 
   return (
     <div className="min-w-0">
       <h1 className="sr-only">影音库</h1>
 
-      {/* 吸顶筛选栏：打开首屏直奔筛选与影音网格 */}
-      <section
-        aria-label="影音筛选"
-        className="sticky top-12 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-5 bg-canvas/95 backdrop-blur-md border-b border-line space-y-2.5"
-      >
-        {/* 分类切换胶囊 */}
-        <div
-          role="group"
-          aria-label="影音分类"
-          className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-        >
-          {CATEGORY_TABS.map((tab) => {
-            const active = category === tab.key;
-            return (
-              <button
+      <CatalogToolbar
+        ariaLabel="影音筛选"
+        left={
+          <CatalogSegmentedGroup ariaLabel="影音分类">
+            {CATEGORY_TABS.map((tab) => (
+              <CatalogSegmentedItem
                 key={tab.key}
-                type="button"
-                aria-pressed={active}
+                active={category === tab.key}
                 onClick={() => updateParams({ category: tab.key })}
-                className={cn(
-                  "inline-flex shrink-0 items-center h-8 px-3 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
-                  active
-                    ? "bg-accent border-accent text-accent-ink"
-                    : "bg-surface border-line text-ink-secondary hover:border-line-strong hover:text-ink",
-                )}
               >
                 {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 状态、可用录播开关与即时搜索 */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              </CatalogSegmentedItem>
+            ))}
+          </CatalogSegmentedGroup>
+        }
+        right={
+          <>
             <Select
               value={status}
               onValueChange={(value) =>
@@ -299,7 +230,7 @@ export function WorksPage() {
             >
               <SelectTrigger
                 aria-label="按观看状态筛选"
-                className="w-[140px] h-9"
+                className="w-[132px] h-8 border-transparent bg-surface-muted/75 shadow-none hover:border-transparent hover:bg-surface-muted text-xs sm:text-xs"
               >
                 <SelectValue placeholder="全部状态" />
               </SelectTrigger>
@@ -312,93 +243,73 @@ export function WorksPage() {
               </SelectContent>
             </Select>
 
-            <label
-              htmlFor="works-has-active-video"
-              className="inline-flex items-center gap-2 h-9 px-3 rounded-control border border-line bg-surface text-xs font-medium text-ink-secondary cursor-pointer select-none whitespace-nowrap hover:border-line-strong transition-colors duration-150"
-            >
-              <Switch
-                id="works-has-active-video"
-                checked={hasActiveVideo}
-                onCheckedChange={(checked) =>
-                  updateParams({ hasActiveVideo: checked })
-                }
-              />
-              <span>仅看有可用录播</span>
-            </label>
-          </div>
+            <CatalogSwitchToggle
+              id="works-has-active-video"
+              checked={hasActiveVideo}
+              onCheckedChange={(checked) =>
+                updateParams({ hasActiveVideo: checked })
+              }
+              label="仅看有可用录播"
+            />
 
-          <div className="relative flex-1 min-w-0 sm:max-w-sm sm:ml-auto">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
+            <CatalogResetButton
+              visible={hasFilters}
+              onClick={handleClearFilters}
             />
-            <Input
-              type="search"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder="搜索影音名称、别称…"
-              aria-label="搜索影音"
-              className="pl-9 pr-9"
-            />
-            {searchInput.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                aria-label="清空搜索"
-                className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer transition-colors duration-150 ui-focus-ring"
-              >
-                <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
       {/* 主内容流 */}
-      {loading ? (
-        <WorkGridSkeleton />
-      ) : error ? (
-        <StateView
-          variant="error"
-          message={error}
-          onRetry={() => setReloadTick((n) => n + 1)}
-          className="py-16"
-        />
-      ) : items.length === 0 ? (
-        <StateView
-          variant="empty"
-          icon={
-            <Film
-              className="size-5 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          }
-          message={
-            hasFilters
-              ? "没有找到符合当前筛选条件的影音作品。"
-              : "影音库暂未收录公开作品。"
-          }
-          action={
-            hasFilters ? (
-              <Button variant="outline" size="sm" onClick={handleClearFilters}>
-                清空筛选
-              </Button>
-            ) : undefined
-          }
-          className="py-16"
-        />
-      ) : (
-        <section aria-label="影音列表">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
-            {items.map((work, index) => (
-              <WorkCard key={work.id} work={work} priority={index < 3} onSelect={(selected) => updateParams({ work: selected.slug })} />
-            ))}
-          </div>
-        </section>
-      )}
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-5 pb-8 min-w-0">
+        {loading ? (
+          <WorkGridSkeleton />
+        ) : error ? (
+          <StateView
+            variant="error"
+            message={error}
+            onRetry={() => setReloadTick((n) => n + 1)}
+            className="py-16"
+          />
+        ) : items.length === 0 ? (
+          <StateView
+            variant="empty"
+            icon={
+              <Film
+                className="size-5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            }
+            message={
+              hasFilters
+                ? "没有找到符合当前筛选条件的影音作品。"
+                : "影音库暂未收录公开作品。"
+            }
+            action={
+              hasFilters ? (
+                <Button variant="outline" size="sm" onClick={handleClearFilters}>
+                  清空筛选
+                </Button>
+              ) : undefined
+            }
+            className="py-16"
+          />
+        ) : (
+          <section aria-label="影音列表">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
+              {items.map((work, index) => (
+                <WorkCard
+                  key={work.id}
+                  work={work}
+                  priority={index < 3}
+                  onSelect={(selected) => updateParams({ work: selected.slug })}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
       <WorkDetailDialog
         open={Boolean(activeWorkSlug)}
         onOpenChange={(open) => { if (!open) updateParams({ work: null }); }}

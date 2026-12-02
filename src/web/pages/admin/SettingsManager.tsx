@@ -261,6 +261,7 @@ export function SettingsManager() {
         maxPerWork: maxPerWork.ok ? maxPerWork.value : null,
         maxPerStream: maxPerStream.ok ? maxPerStream.value : null,
         excludeKeywords: clipForm.excludeKeywords,
+        ...(clipMeta?.config.scoring ? { scoring: clipMeta.config.scoring } : {}),
       };
       const res = await saveClipFilterSettings(payload);
       setClipMeta(res);
@@ -339,18 +340,20 @@ export function SettingsManager() {
 
   if (loading) {
     return (
-      <div className="max-w-3xl space-y-6">
-        <div className="border-b border-line pb-3 space-y-2">
+      <div className="max-w-3xl space-y-4">
+        <div className="space-y-1.5">
           <Skeleton className="h-6 w-28" />
           <Skeleton className="h-3.5 w-64" />
         </div>
-        {Array.from({ length: 3 }).map((_, idx) => (
-          <div key={idx} className="space-y-3 border-b border-line pb-6">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3.5 w-72" />
-            <Skeleton className="h-14 w-full" />
-          </div>
-        ))}
+        <div className="border-t border-line divide-y divide-line">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="space-y-3 py-6">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-3.5 w-72" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -388,14 +391,14 @@ export function SettingsManager() {
   };
 
   return (
-    <div className="max-w-3xl space-y-0 min-w-0">
+    <div className="max-w-3xl space-y-4 min-w-0">
       {/* 页面页头 */}
       <AdminPageHeader
         title="设置"
         description="管理直播快捷标签、切片动态过滤规则与外部作品库数据源策略。"
       />
 
-      <div className="divide-y divide-line">
+      <div className="border-t border-line divide-y divide-line">
         {/* 1. 直播快捷标签 */}
         <section className="py-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">

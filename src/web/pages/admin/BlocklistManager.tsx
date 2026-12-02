@@ -189,10 +189,10 @@ export function BlocklistManager() {
       {/* 顶部页头、说明与类型筛选 */}
       <AdminPageHeader
         title="黑名单"
-        count={loading ? "..." : `${entries.length} 条`}
+        count={!loading && entries.length > 0 ? `${entries.length} 条` : null}
         description="支持 UID 与 BVID 级别 Opt-out 防线；拉黑后自动联动清理关联录播、切片与课代表目录，作品与场次档案完整保留。"
         actions={
-          <Button onClick={openCreateDialog}>
+          <Button size="sm" onClick={openCreateDialog}>
             <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
             新增拉黑
           </Button>
@@ -201,7 +201,7 @@ export function BlocklistManager() {
           <div
             role="tablist"
             aria-label="按目标类型筛选黑名单"
-            className="inline-flex items-center gap-0.5 rounded-md bg-surface-muted/70 p-0.5"
+            className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
           >
             {(
               [
@@ -219,11 +219,11 @@ export function BlocklistManager() {
                   aria-selected={active}
                   onClick={() => setTypeFilter(opt.value)}
                   className={cn(
-                    "rounded-[5px] px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer transition-colors duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                    "inline-flex h-full items-center rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
                     active
-                      ? "bg-surface text-ink font-medium shadow-card"
-                      : "text-ink-muted hover:text-ink font-normal",
+                      ? "bg-surface text-ink font-semibold shadow-card"
+                      : "text-ink-secondary hover:text-ink font-medium",
                   )}
                 >
                   {opt.label}

@@ -38,35 +38,45 @@ export function WorkDetailPage() {
   const location = useLocation();
   const { detail, loading, notFound, error, retry } = usePublicWorkDetail(slug || null);
 
-  if (loading) return <WorkDetailSkeleton />;
+  if (loading) {
+    return (
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+        <WorkDetailSkeleton />
+      </div>
+    );
+  }
 
   if (!slug || notFound) {
     return (
-      <StateView
-        variant="empty"
-        icon={<Film className="size-5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />}
-        message="未找到该作品档案。"
-        action={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/">
-              <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>返回影音库</span>
-            </Link>
-          </Button>
-        }
-        className="py-16"
-      />
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+        <StateView
+          variant="empty"
+          icon={<Film className="size-5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />}
+          message="未找到该作品档案。"
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/">
+                <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>返回影音库</span>
+              </Link>
+            </Button>
+          }
+          className="py-16"
+        />
+      </div>
     );
   }
 
   if (error || !detail) {
     return (
-      <StateView
-        variant="error"
-        message={error ?? "作品详情加载失败，请稍后重试。"}
-        onRetry={retry}
-        className="py-16"
-      />
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+        <StateView
+          variant="error"
+          message={error ?? "作品详情加载失败，请稍后重试。"}
+          onRetry={retry}
+          className="py-16"
+        />
+      </div>
     );
   }
 
@@ -80,7 +90,7 @@ export function WorkDetailPage() {
   const backLabel = isGame ? "返回游戏库" : "返回影音库";
 
   return (
-    <div className="min-w-0 space-y-7">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 space-y-7">
       <div>
         <Link
           to={resolvedBackTo}

@@ -35,6 +35,7 @@ import {
 } from "@/web/api/admin";
 import {
   AdminConfirmDialog,
+  AdminPageHeader,
   AdminStateView,
 } from "@/web/components/admin";
 import { AdminWorkCard } from "@/web/components/admin/AdminWorkCard";
@@ -635,29 +636,25 @@ export function WorksManager() {
   return (
     <div className="space-y-4 min-w-0">
       {/* 顶部合并页头 + 左锚定一体化控制栏（确保切换域与筛选时搜索框 0px 漂移） */}
-      <div className="space-y-3 min-w-0">
-        <header className="flex items-center justify-between gap-3 min-w-0">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-ink">
-              作品微调
-            </h1>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-ink-muted">
-              {showInitialSkeleton ? "..." : `${works.length} 部`}
-            </span>
-            {showRefreshing && fetching ? (
-              <Loader2
-                className="size-3 animate-spin text-ink-muted"
-                aria-hidden="true"
-              />
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
+      <AdminPageHeader
+        title="作品微调"
+        count={hasLoaded && works.length > 0 ? `${works.length} 部` : null}
+        titleIndicator={
+          showRefreshing && fetching ? (
+            <Loader2
+              className="size-3 animate-spin text-ink-muted"
+              aria-hidden="true"
+            />
+          ) : null
+        }
+        actions={
+          <>
             {hasFilters ? (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={handleResetFilters}
-                className="text-ink-secondary hover:text-ink"
+                className="text-ink-secondary hover:text-status-danger"
               >
                 <RotateCcw
                   className="size-3.5"
@@ -671,163 +668,164 @@ export function WorksManager() {
               <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
               添加作品
             </Button>
-          </div>
-        </header>
+          </>
+        }
+        filters={
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {/* 左侧锚定：Segmented Control 分段胶囊切换影音库 / 游戏库 */}
+            <div
+              role="tablist"
+              aria-label="切换影音库与游戏库"
+              className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
+            >
+              {DOMAIN_TABS.map((tab) => {
+                const active = activeDomain === tab.value;
+                return (
+                  <button
+                    key={tab.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleSwitchDomain(tab.value)}
+                    className={cn(
+                      "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                      active
+                        ? "bg-surface text-ink font-semibold shadow-card"
+                        : "text-ink-secondary hover:text-ink font-medium",
+                    )}
+                  >
+                    {tab.value === "watch" ? (
+                      <Film
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Gamepad2
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {/* 左侧锚定：Segmented Control 分段胶囊切换影音库 / 游戏库 */}
-          <div
-            role="tablist"
-            aria-label="切换影音库与游戏库"
-            className="inline-flex items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
-          >
-            {DOMAIN_TABS.map((tab) => {
-              const active = activeDomain === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSwitchDomain(tab.value)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                    active
-                      ? "bg-surface text-ink font-semibold shadow-card"
-                      : "text-ink-secondary hover:text-ink font-medium",
-                  )}
-                >
-                  {tab.value === "watch" ? (
-                    <Film
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Gamepad2
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 紧邻 Tab 右侧：位置与宽度相对固定的搜索框 */}
-          <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label={
-                isGameDomain
-                  ? "搜索游戏名称、别称或 Slug"
-                  : "搜索影音名称、别称或 Slug"
-              }
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  setDebouncedQuery(searchInput.trim());
+            {/* 紧邻 Tab 右侧：位置与宽度相对固定的搜索框 */}
+            <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label={
+                  isGameDomain
+                    ? "搜索游戏名称、别称或 Slug"
+                    : "搜索影音名称、别称或 Slug"
                 }
-              }}
-              placeholder={
-                isGameDomain
-                  ? "搜索游戏、别称或 Slug..."
-                  : "搜索名称、别称或 Slug..."
-              }
-              className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
-            />
-            {searchInput ? (
-              <button
-                type="button"
-                aria-label="清空搜索词"
-                onClick={() => {
-                  setSearchInput("");
-                  setDebouncedQuery("");
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setDebouncedQuery(searchInput.trim());
+                  }
                 }}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-              >
-                <X
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </button>
-            ) : null}
-          </div>
+                placeholder={
+                  isGameDomain
+                    ? "搜索游戏、别称或 Slug..."
+                    : "搜索名称、别称或 Slug..."
+                }
+                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+              />
+              {searchInput ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索词"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedQuery("");
+                  }}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <X
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : null}
+            </div>
 
-          {!isGameDomain ? (
+            {!isGameDomain ? (
+              <div className="w-28 sm:w-32 shrink-0">
+                <Select
+                  value={categoryFilter || "all"}
+                  onValueChange={(val) =>
+                    setCategoryFilter(
+                      val === "all" ? "" : (val as WorkCategory),
+                    )
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="按影音分类筛选"
+                    className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部分类</SelectItem>
+                    {WATCH_CATEGORY_VALUES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {getWorkCategoryLabel(cat)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
             <div className="w-28 sm:w-32 shrink-0">
               <Select
-                value={categoryFilter || "all"}
+                value={statusFilter || "all"}
                 onValueChange={(val) =>
-                  setCategoryFilter(
-                    val === "all" ? "" : (val as WorkCategory),
-                  )
+                  setStatusFilter(val === "all" ? "" : (val as WorkStatus))
                 }
               >
                 <SelectTrigger
-                  aria-label="按影音分类筛选"
+                  aria-label={
+                    isGameDomain ? "按游玩状态筛选" : "按追更状态筛选"
+                  }
                   className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部分类</SelectItem>
-                  {WATCH_CATEGORY_VALUES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {getWorkCategoryLabel(cat)}
+                  <SelectItem value="all">全部状态</SelectItem>
+                  {statusOptions.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {getWorkStatusLabel(st, activeDomain)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-          ) : null}
 
-          <div className="w-28 sm:w-32 shrink-0">
-            <Select
-              value={statusFilter || "all"}
-              onValueChange={(val) =>
-                setStatusFilter(val === "all" ? "" : (val as WorkStatus))
-              }
-            >
-              <SelectTrigger
-                aria-label={
-                  isGameDomain ? "按游玩状态筛选" : "按追更状态筛选"
-                }
-                className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                {statusOptions.map((st) => (
-                  <SelectItem key={st} value={st}>
-                    {getWorkStatusLabel(st, activeDomain)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label className="inline-flex h-8 items-center gap-2 rounded-md bg-surface-muted/55 px-2.5 text-xs text-ink-secondary hover:bg-surface-muted/85 transition-colors cursor-pointer select-none shrink-0">
+              <Switch
+                checked={onlyActiveVideo}
+                onCheckedChange={setOnlyActiveVideo}
+              />
+              <span>仅有可用录播</span>
+            </label>
           </div>
-
-          <label className="inline-flex h-8 items-center gap-2 rounded-md bg-surface-muted/55 px-2.5 text-xs text-ink-secondary hover:bg-surface-muted/85 transition-colors cursor-pointer select-none shrink-0">
-            <Switch
-              checked={onlyActiveVideo}
-              onCheckedChange={setOnlyActiveVideo}
-            />
-            <span>仅有可用录播</span>
-          </label>
-        </div>
-      </div>
+        }
+      />
 
       {/* 高密度紧凑作品列表 */}
       <section

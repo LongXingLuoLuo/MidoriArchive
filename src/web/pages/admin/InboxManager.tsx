@@ -75,6 +75,7 @@ import {
 } from "@/web/api/admin";
 import {
   AdminConfirmDialog,
+  AdminPageHeader,
   AdminStateView,
   InboxClipRow,
   InboxStreamRow,
@@ -4036,68 +4037,82 @@ export function InboxManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部合并页头 + 一体化控制栏（零多层横线叠罗汉） */}
-      <div className="space-y-3 min-w-0">
-        <header className="flex flex-wrap items-center justify-between gap-3 min-w-0">
-          <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-ink">
-            审核收件箱
-          </h1>
-          <Button size="sm" onClick={() => setImportOpen(true)}>
-            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-            从直播记录导入
-          </Button>
-        </header>
-
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between min-w-0">
-          {/* 左侧：精致分段状态 Tab（非零计数轻显，零值静默） */}
-          <div
-            role="tablist"
-            aria-label="按审核状态切换场次"
-            className="inline-flex items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 self-start max-w-full overflow-x-auto"
-          >
-            {STATUS_TABS.map((tab) => {
-              const active = statusTab === tab.value;
-              const count = statusCounts[tab.value];
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setStatusTab(tab.value)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                    active
-                      ? "bg-surface text-ink font-semibold shadow-card"
-                      : "text-ink-secondary hover:text-ink font-medium",
-                  )}
-                >
-                  <span>{tab.label}</span>
-                  {count > 0 ? (
-                    <span
-                      className={cn(
-                        "inline-flex items-center justify-center rounded-full px-1.5 min-w-[18px] h-[17px] text-[11px] font-mono tabular-nums leading-none",
-                        tab.value === "draft"
-                          ? active
-                            ? "bg-accent text-accent-ink font-semibold"
-                            : "bg-status-warn-soft text-status-warn font-semibold"
-                          : active
-                            ? "bg-surface-muted text-ink-secondary"
-                            : "text-ink-muted",
-                      )}
-                    >
-                      {count}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 右侧：紧凑搜索 + 快捷标签筛选 + 条件清空 */}
+      {/* 顶部单行合并页头 + 一体化 h-8 筛选工具条（独立槽位清空筛选，零位移） */}
+      <AdminPageHeader
+        title="审核收件箱"
+        actions={
+          <>
+            {hasFilters ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="text-ink-secondary hover:text-status-danger"
+              >
+                <RotateCcw
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                清空筛选
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={() => setImportOpen(true)}>
+              <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              从直播记录导入
+            </Button>
+          </>
+        }
+        filters={
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <div className="relative w-full sm:w-64 md:w-72 min-w-0">
+            {/* 左锚定：分段状态 Tab（非零计数轻显，零值静默） */}
+            <div
+              role="tablist"
+              aria-label="按审核状态切换场次"
+              className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
+            >
+              {STATUS_TABS.map((tab) => {
+                const active = statusTab === tab.value;
+                const count = statusCounts[tab.value];
+                return (
+                  <button
+                    key={tab.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStatusTab(tab.value)}
+                    className={cn(
+                      "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                      active
+                        ? "bg-surface text-ink font-semibold shadow-card"
+                        : "text-ink-secondary hover:text-ink font-medium",
+                    )}
+                  >
+                    <span>{tab.label}</span>
+                    {count > 0 ? (
+                      <span
+                        className={cn(
+                          "inline-flex items-center justify-center rounded-full px-1.5 min-w-[18px] h-[17px] text-[11px] font-mono tabular-nums leading-none",
+                          tab.value === "draft"
+                            ? active
+                              ? "bg-accent text-accent-ink font-semibold"
+                              : "bg-status-warn-soft text-status-warn font-semibold"
+                            : active
+                              ? "bg-surface-muted text-ink-secondary"
+                              : "text-ink-muted",
+                        )}
+                      >
+                        {count}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 紧邻 Tab 右侧：稳定宽度 h-8 浅灰底无边框搜索框 */}
+            <div className="relative w-full sm:w-60 xl:w-68 shrink-0">
               <Search
                 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
                 strokeWidth={1.75}
@@ -4114,7 +4129,7 @@ export function InboxManager() {
                     setDebouncedQuery(searchInput.trim());
                   }
                 }}
-                placeholder="搜索场次标题、作品名或标签..."
+                placeholder="搜索场次、作品名或标签..."
                 className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
               />
               {searchInput ? (
@@ -4136,7 +4151,8 @@ export function InboxManager() {
               ) : null}
             </div>
 
-            <div className="w-36 shrink-0">
+            {/* 紧邻搜索框右侧：快捷标签筛选 */}
+            <div className="w-32 sm:w-36 shrink-0">
               <Select
                 value={quickTagFilter || "all"}
                 onValueChange={(val) =>
@@ -4145,7 +4161,7 @@ export function InboxManager() {
               >
                 <SelectTrigger
                   aria-label="按快捷标签筛选"
-                  className="border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                  className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -4159,15 +4175,9 @@ export function InboxManager() {
                 </SelectContent>
               </Select>
             </div>
-
-            {hasFilters ? (
-              <Button variant="ghost" size="sm" onClick={handleResetFilters}>
-                清空筛选
-              </Button>
-            ) : null}
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* 列表主体：按月轻量分组的档案队列行 */}
       <section className="min-w-0 space-y-3">

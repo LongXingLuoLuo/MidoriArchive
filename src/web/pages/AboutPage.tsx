@@ -117,7 +117,7 @@ export function AboutPage() {
   const { site, trackedUps, contributors } = data;
 
   return (
-    <div className="max-w-3xl mx-auto min-w-0 space-y-9 pb-4">
+    <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6 sm:py-8 min-w-0 space-y-9">
       {/* 1. 项目初衷 */}
       <section aria-labelledby="about-intro-heading" className="space-y-4">
         <div className="space-y-1.5">

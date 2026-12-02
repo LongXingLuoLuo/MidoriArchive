@@ -1,0 +1,167 @@
+import type { ReactNode } from "react";
+import { RotateCcw } from "lucide-react";
+import { Button, Switch } from "@/web/components/ui";
+import { cn } from "@/web/lib/utils";
+
+export interface CatalogToolbarProps {
+  left?: ReactNode;
+  right?: ReactNode;
+  ariaLabel: string;
+  className?: string;
+}
+
+export function CatalogToolbar({
+  left,
+  right,
+  ariaLabel,
+  className,
+}: CatalogToolbarProps) {
+  return (
+    <section
+      aria-label={ariaLabel}
+      className={cn(
+        "sticky top-12 z-20 w-full border-b border-line bg-canvas/95 backdrop-blur-md",
+        className,
+      )}
+    >
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-12 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-2">
+        {left ? (
+          <div className="flex items-center gap-2 min-w-0 max-w-full lg:flex-1">
+            {left}
+          </div>
+        ) : null}
+        {right ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0 sm:ml-auto">
+            {right}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+export interface CatalogSegmentedGroupProps {
+  ariaLabel: string;
+  children: ReactNode;
+  className?: string;
+}
+
+export function CatalogSegmentedGroup({
+  ariaLabel,
+  children,
+  className,
+}: CatalogSegmentedGroupProps) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={cn(
+        "inline-flex items-center gap-0.5 h-8 max-w-full overflow-x-auto overflow-y-hidden rounded-lg border border-line bg-surface-muted/70 p-0.5",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+export interface CatalogSegmentedItemProps {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  className?: string;
+}
+
+export function CatalogSegmentedItem({
+  active,
+  onClick,
+  children,
+  className,
+}: CatalogSegmentedItemProps) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center h-[26px] px-2.5 rounded-md text-xs whitespace-nowrap cursor-pointer select-none transition-[background-color,color,box-shadow] duration-150 ui-focus-ring",
+        active
+          ? "bg-surface text-ink font-medium shadow-card"
+          : "text-ink-secondary hover:text-ink",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export interface CatalogSwitchToggleProps {
+  id: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  label: string;
+  className?: string;
+}
+
+export function CatalogSwitchToggle({
+  id,
+  checked,
+  onCheckedChange,
+  label,
+  className,
+}: CatalogSwitchToggleProps) {
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        "inline-flex items-center gap-2 h-8 px-2 rounded-md text-xs font-medium hover:text-ink hover:bg-surface-muted/60 cursor-pointer select-none whitespace-nowrap transition-colors duration-150",
+        checked ? "text-ink" : "text-ink-secondary",
+        className,
+      )}
+    >
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export interface CatalogResetButtonProps {
+  visible: boolean;
+  onClick: () => void;
+  label?: string;
+  className?: string;
+}
+
+export function CatalogResetButton({
+  visible,
+  onClick,
+  label = "清空筛选",
+  className,
+}: CatalogResetButtonProps) {
+  if (!visible) return null;
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={onClick}
+      className={cn(
+        "order-last sm:order-first h-8 px-2 gap-1 text-xs text-ink-muted hover:text-status-danger hover:bg-surface-muted/60 shrink-0",
+        className,
+      )}
+    >
+      <RotateCcw
+        className="size-3.5 shrink-0"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+      <span>{label}</span>
+    </Button>
+  );
+}

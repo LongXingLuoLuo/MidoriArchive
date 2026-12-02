@@ -26,24 +26,26 @@ const DomainShowcasePage = import.meta.env.DEV
 
 function NotFoundView() {
   return (
-    <section className="py-16 px-4 text-center max-w-md mx-auto flex flex-col items-center gap-3">
-      <FileQuestion
-        className="size-6 text-ink-muted"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
-      <h1 className="text-xl font-semibold tracking-tight ui-display-heading">
-        未找到该页面
-      </h1>
-      <p className="text-sm text-ink-secondary leading-relaxed">
-        链接地址可能已变更，你可以先返回影音库继续浏览。
-      </p>
-      <div className="pt-1">
-        <Button asChild size="sm">
-          <Link to="/">返回影音库</Link>
-        </Button>
-      </div>
-    </section>
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+      <section className="py-16 px-4 text-center max-w-md mx-auto flex flex-col items-center gap-3">
+        <FileQuestion
+          className="size-6 text-ink-muted"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+        <h1 className="text-xl font-semibold tracking-tight ui-display-heading">
+          未找到该页面
+        </h1>
+        <p className="text-sm text-ink-secondary leading-relaxed">
+          链接地址可能已变更，你可以先返回影音库继续浏览。
+        </p>
+        <div className="pt-1">
+          <Button asChild size="sm">
+            <Link to="/">返回影音库</Link>
+          </Button>
+        </div>
+      </section>
+    </div>
   );
 }
 

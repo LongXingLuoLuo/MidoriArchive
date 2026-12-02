@@ -4,6 +4,7 @@ import { cn } from "@/web/lib/utils";
 export interface AdminPageHeaderProps {
   title: string;
   count?: number | string | null;
+  titleIndicator?: ReactNode;
   description?: string;
   actions?: ReactNode;
   filters?: ReactNode;
@@ -13,6 +14,7 @@ export interface AdminPageHeaderProps {
 export function AdminPageHeader({
   title,
   count,
+  titleIndicator,
   description,
   actions,
   filters,
@@ -23,9 +25,9 @@ export function AdminPageHeader({
 
   return (
     <header className={cn("space-y-3 min-w-0", className)}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-3 min-w-0">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 min-w-0">
+      <div className="space-y-1 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 min-w-0">
             <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-ink">
               {title}
             </h1>
@@ -34,19 +36,24 @@ export function AdminPageHeader({
                 {count}
               </span>
             ) : null}
+            {titleIndicator ? (
+              <span className="inline-flex items-center self-center shrink-0">
+                {titleIndicator}
+              </span>
+            ) : null}
           </div>
 
-          {trimmedDescription ? (
-            <p className="text-xs text-ink-secondary leading-relaxed">
-              {trimmedDescription}
-            </p>
+          {actions ? (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {actions}
+            </div>
           ) : null}
         </div>
 
-        {actions ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
-            {actions}
-          </div>
+        {trimmedDescription ? (
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            {trimmedDescription}
+          </p>
         ) : null}
       </div>
 

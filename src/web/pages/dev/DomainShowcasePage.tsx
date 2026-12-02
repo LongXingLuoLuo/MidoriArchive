@@ -237,7 +237,7 @@ export function DomainShowcasePage() {
   }
 
   return (
-    <div className="min-w-0 flex flex-col lg:flex-row lg:items-start gap-6 lg:gap-8">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 flex flex-col lg:flex-row lg:items-start gap-6 lg:gap-8">
       {/* 移动端与平板顶部分类 + 快捷锚点导航 */}
       <div className="lg:hidden min-w-0 space-y-3 pb-4 border-b border-line">
         <div className="flex items-center justify-between gap-2 min-w-0">

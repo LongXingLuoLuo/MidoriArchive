@@ -1,4 +1,17 @@
 export {
+  CatalogToolbar,
+  CatalogSegmentedGroup,
+  CatalogSegmentedItem,
+  CatalogSwitchToggle,
+  CatalogResetButton,
+  type CatalogToolbarProps,
+  type CatalogSegmentedGroupProps,
+  type CatalogSegmentedItemProps,
+  type CatalogSwitchToggleProps,
+  type CatalogResetButtonProps,
+} from "./CatalogToolbar";
+
+export {
   CoverBadge,
   type CoverBadgeProps,
   type CoverBadgeTone,

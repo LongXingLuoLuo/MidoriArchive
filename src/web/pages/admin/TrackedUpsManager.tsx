@@ -36,7 +36,11 @@ import {
   updateTrackedUp,
 } from "@/web/api/admin";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
-import { AdminConfirmDialog, AdminStateView } from "@/web/components/admin";
+import {
+  AdminConfirmDialog,
+  AdminPageHeader,
+  AdminStateView,
+} from "@/web/components/admin";
 import { resolveUserProfileUrl } from "@/web/components/domain";
 import {
   AlertDialog,
@@ -438,29 +442,29 @@ export function TrackedUpsManager() {
   return (
     <div className="space-y-4 min-w-0">
       {/* 单行合并页头 + 左锚定一体化筛选条（确保任意筛选交互 0px 位移） */}
-      <div className="space-y-3 min-w-0">
-        <header className="flex items-center justify-between gap-3 min-w-0">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-ink">
-              跟踪 UP
-            </h1>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-ink-muted">
-              {showInitialSkeleton ? "..." : `${filteredItems.length} 位`}
-            </span>
-            {showRefreshing && fetching ? (
-              <Loader2
-                className="size-3 animate-spin text-ink-muted"
-                aria-hidden="true"
-              />
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
+      <AdminPageHeader
+        title="跟踪 UP"
+        count={
+          hasLoaded && filteredItems.length > 0
+            ? `${filteredItems.length} 位`
+            : null
+        }
+        titleIndicator={
+          showRefreshing && fetching ? (
+            <Loader2
+              className="size-3 animate-spin text-ink-muted"
+              aria-hidden="true"
+            />
+          ) : null
+        }
+        actions={
+          <>
             {hasFilters ? (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={handleResetFilters}
-                className="text-ink-secondary hover:text-ink"
+                className="text-ink-secondary hover:text-status-danger"
               >
                 <RotateCcw
                   className="size-3.5"
@@ -474,93 +478,94 @@ export function TrackedUpsManager() {
               <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
               添加跟踪 UP
             </Button>
-          </div>
-        </header>
-
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {/* 左侧锚定：角色分段胶囊 */}
-          <div
-            role="tablist"
-            aria-label="按角色筛选跟踪 UP"
-            className="inline-flex items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
-          >
-            {ROLE_FILTER_TABS.map((tab) => {
-              const active = roleFilter === tab.value;
-              return (
-                <button
-                  key={tab.value || "all"}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setRoleFilter(tab.value)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                    active
-                      ? "bg-surface text-ink font-semibold shadow-card"
-                      : "text-ink-secondary hover:text-ink font-medium",
-                  )}
-                >
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 紧邻角色胶囊右侧：位置与宽度相对固定的搜索框 */}
-          <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label="搜索 UP 昵称或 UID"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="搜索 UP 昵称或 UID..."
-              className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
-            />
-            {searchInput ? (
-              <button
-                type="button"
-                aria-label="清空搜索词"
-                onClick={() => setSearchInput("")}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-              >
-                <X
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </button>
-            ) : null}
-          </div>
-
-          {/* 紧凑巡检状态筛选 */}
-          <div className="w-28 sm:w-32 shrink-0">
-            <Select
-              value={activeFilter || "all"}
-              onValueChange={(val) =>
-                setActiveFilter(val === "all" ? "" : (val as "1" | "0"))
-              }
+          </>
+        }
+        filters={
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {/* 左侧锚定：角色分段胶囊 */}
+            <div
+              role="tablist"
+              aria-label="按角色筛选跟踪 UP"
+              className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
             >
-              <SelectTrigger
-                aria-label="按巡检状态筛选"
-                className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+              {ROLE_FILTER_TABS.map((tab) => {
+                const active = roleFilter === tab.value;
+                return (
+                  <button
+                    key={tab.value || "all"}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setRoleFilter(tab.value)}
+                    className={cn(
+                      "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                      active
+                        ? "bg-surface text-ink font-semibold shadow-card"
+                        : "text-ink-secondary hover:text-ink font-medium",
+                    )}
+                  >
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 紧邻角色胶囊右侧：位置与宽度相对固定的搜索框 */}
+            <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="搜索 UP 昵称或 UID"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="搜索 UP 昵称或 UID..."
+                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+              />
+              {searchInput ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索词"
+                  onClick={() => setSearchInput("")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <X
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : null}
+            </div>
+
+            {/* 紧凑巡检状态筛选 */}
+            <div className="w-28 sm:w-32 shrink-0">
+              <Select
+                value={activeFilter || "all"}
+                onValueChange={(val) =>
+                  setActiveFilter(val === "all" ? "" : (val as "1" | "0"))
+                }
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部巡检</SelectItem>
-                <SelectItem value="1">巡检开启</SelectItem>
-                <SelectItem value="0">已暂停</SelectItem>
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  aria-label="按巡检状态筛选"
+                  className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部巡检</SelectItem>
+                  <SelectItem value="1">巡检开启</SelectItem>
+                  <SelectItem value="0">已暂停</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* 高密度紧凑行列表 */}
       <section
