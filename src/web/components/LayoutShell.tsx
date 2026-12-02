@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  BookMarked,
   CalendarDays,
   Film,
   Gamepad2,
@@ -202,18 +201,15 @@ function LayoutShellInner() {
                 aria-label={siteConfig.name}
                 className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink rounded-md py-1 ui-focus-ring"
               >
-                <BookMarked
-                  className="size-4 shrink-0 text-ink"
-                  strokeWidth={1.75}
+                <img
+                  src="/favicon.svg"
+                  alt=""
                   aria-hidden="true"
+                  className="size-5 shrink-0"
                 />
                 <span className="hidden sm:inline truncate text-[13px] sm:text-sm font-semibold tracking-tight ui-display-heading">
                   {siteConfig.name}
                 </span>
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 rounded-full bg-status-ok shrink-0"
-                />
               </Link>
             )}
           </div>
