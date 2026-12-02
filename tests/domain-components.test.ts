@@ -16,7 +16,7 @@ import { InboxVideoRow } from "../src/web/components/admin/InboxVideoRow";
 import { StateView } from "../src/web/components/domain/StateView";
 import { StreamRowSkeleton, WatchlistRowSkeleton } from "../src/web/components/domain/Skeletons";
 import { StreamDetailDialog } from "../src/web/components/domain/StreamDetailDialog";
-import { WorkDetailStreamsAndClips } from "../src/web/components/domain/WorkDetailSections";
+import { WorkDetailHeaderSummary, WorkDetailStreamsAndClips } from "../src/web/components/domain/WorkDetailSections";
 import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
 import { WorkDetailPage } from "../src/web/pages/WorkDetailPage";
 import {
@@ -139,7 +139,7 @@ describe("WorkDetailDialog", () => {
     expect(markup).toContain("已看 3/12 集");
     expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
     expect(markup).toContain('role="tablist"');
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?录播清单.*?>1<\/span>/);
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>录播清单<\/span><\/button>/);
     expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
     expect(markup).toMatch(/<div class="grid grid-cols-1 md:grid-cols-2 [^"]+"><article\b[^>]*data-slot="recording-card"[^>]*data-layout="horizontal"/);
     expect(markup).toContain(watchlistEntry.progressNote);
@@ -158,7 +158,7 @@ describe("WorkDetailDialog", () => {
     const markup = renderWorkDialog({ detail: { ...workDetail, clips: [] } });
     expect(markup).toContain('role="tablist"');
     expect(markup).toContain("录播清单");
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>0<\/span>/);
+    expect(markup).not.toContain(">0</span>");
     const clipsMarkup = renderWorkDialog({ detail: { ...workDetail, clips: [] }, defaultTab: "clips" });
     expect(clipsMarkup).toContain("暂无相关切片记录。");
   });
@@ -179,7 +179,7 @@ describe("WorkDetailDialog", () => {
     const markup = renderWorkDialog({
       detail: { ...workDetail, work: { ...workDetail.work, category: "game", progressSummary: "探索新地图" } },
     });
-    expect(markup).toContain("游玩记录");
+    expect(markup).toMatch(/<span>游玩记录<\/span><\/button>/);
     expect(markup).toContain("探索新地图");
     expect(markup).not.toContain('role="progressbar"');
   });
@@ -207,6 +207,19 @@ describe("WorkDetailDialog", () => {
 });
 
 describe("WorkDetailStreamsAndClips", () => {
+  it("only displays a warning for partially missing recordings in the header", () => {
+    const partial = render(createElement(WorkDetailHeaderSummary, { work: workDetail.work, clipCount: 1 }));
+    expect(partial).toContain("其中 3 场暂缺可用录播");
+    expect(partial).not.toContain("场记录");
+    expect(partial).not.toContain("场有可用录播");
+    expect(partial).not.toContain("条相关切片");
+    for (const activeVideoStreamCount of [0, workDetail.work.streamCount]) {
+      const markup = render(createElement(WorkDetailHeaderSummary, {
+        work: { ...workDetail.work, activeVideoStreamCount },
+      }));
+      expect(markup).not.toContain("场暂缺可用录播");
+    }
+  });
   it("renders vertical recording cards in the responsive four-column page grid", () => {
     const markup = render(createElement(WorkDetailStreamsAndClips, { detail: workDetail, variant: "page" }));
     expect(markup).toMatch(/<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 [^"]+"><article\b[^>]*data-slot="recording-card"[^>]*data-layout="vertical"/);
@@ -295,7 +308,10 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
     const markup = renderStreamDialog();
     expect(markup).toContain('role="tablist"');
     expect(markup).toContain("完整录播池");
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>0<\/span>/);
+    expect(markup).not.toContain(">0</span>");
+    expect(markup).toMatch(/<span>录播与目录<\/span><\/button>/);
+    expect(markup).not.toContain("条可用");
+    expect(markup).not.toContain("条已失效");
     const clipsMarkup = renderStreamDialog({ defaultTab: "clips" });
     expect(clipsMarkup).toContain("暂无相关切片记录。");
   });
@@ -305,7 +321,7 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
     const markup = renderStreamDialog({ detail });
     expect(markup).toContain('role="tablist"');
     expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?录播与目录/);
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片/);
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
     expect(markup).toContain("完整录播池");
     expect(markup).not.toContain(clip.title);
     const clipsMarkup = renderStreamDialog({ detail, defaultTab: "clips" });
@@ -763,7 +779,8 @@ describe("domain components", () => {
     const markup = render(createElement(WorkCard, { work: seriesWork }));
     expect(markup).toContain('href="/works/my-work"');
     expect(markup).toContain("测试作品");
-    expect(markup).toContain("剧集 · 6 场");
+    expect(markup).toContain(">剧集</p>");
+    expect(markup).not.toContain("场");
     expect(markup).not.toContain("已看 18/76 集");
     expect(markup).toContain("tabular-nums");
     expect(markup).toMatch(/<img[^>]*referrerPolicy="no-referrer"/i);
@@ -780,7 +797,8 @@ describe("domain components", () => {
     }));
     expect(markup).toMatch(/absolute right-2 z-20 bottom-2\.5"><span[^>]*class="[^"]*ui-cover-badge[^"]*"[^>]*><svg[^>]*>.*<\/svg>已看完<\/span>/);
     expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:100%"/);
-    expect(markup).toContain("剧集 · 6 场");
+    expect(markup).toContain(">剧集</p>");
+    expect(markup).not.toContain("场");
     expect(markup.match(/已看完/g)).toHaveLength(1);
   });
 
@@ -820,6 +838,8 @@ describe("domain components", () => {
 
     expect(markup).toContain(`>${label}</span>`);
     expect(markup).toContain(`>${summary}</p>`);
+    expect(markup).not.toContain("游戏 ·");
+    expect(markup).not.toMatch(/\d+ 场/);
     expect(markup).not.toMatch(/18\s*\/\s*76|(?:18|76)\s*集|EP\d+/);
     expect(markup).not.toContain("ui-cover-progress-fill");
   });
@@ -848,7 +868,8 @@ describe("domain components", () => {
     expect(markup).toContain(`>${label}</span>`);
     expect(markup).not.toContain("ui-cover-badge-dot");
     expect(markup).not.toContain("ui-cover-progress-fill");
-    expect(markup).toContain(">剧集 · 6 场</p>");
+    expect(markup).toContain(">剧集</p>");
+    expect(markup).not.toContain("场");
     expect(markup).not.toContain("已看 18/76 集");
     expect(markup.match(/暂缺录播/g)).toHaveLength(1);
     expect(markup.split(label)).toHaveLength(2);

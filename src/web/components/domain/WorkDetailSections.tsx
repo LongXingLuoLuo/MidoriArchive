@@ -78,14 +78,13 @@ export function getWorkDetailMeta(work: WorkDto): WorkDetailMeta {
 
 export interface WorkDetailHeaderSummaryProps {
   work: WorkDto;
-  clipCount: number;
+  clipCount?: number;
   variant?: "page" | "dialog";
   className?: string;
 }
 
 export function WorkDetailHeaderSummary({
   work,
-  clipCount,
   variant = "page",
   className,
 }: WorkDetailHeaderSummaryProps) {
@@ -127,10 +126,9 @@ export function WorkDetailHeaderSummary({
           />
         </div>
       )}
-      <p className="text-xs text-ink-secondary tabular-nums">
-        共 {work.streamCount} 场记录 · {work.activeVideoStreamCount} 场有可用录播
-        {clipCount > 0 ? ` · ${clipCount} 条相关切片` : ""}
-      </p>
+      {work.streamCount > 0 && work.activeVideoStreamCount > 0 && work.activeVideoStreamCount < work.streamCount && (
+        <p className="text-xs text-status-warn tabular-nums">其中 {work.streamCount - work.activeVideoStreamCount} 场暂缺可用录播</p>
+      )}
     </div>
   );
 
@@ -406,16 +404,6 @@ export function WorkDetailStreamsAndClips({
             )}
           >
             <span>{streamsLabel}</span>
-            <span
-              className={cn(
-                "text-[11px]",
-                activeTab === "streams"
-                  ? "text-ink-secondary"
-                  : "text-ink-muted",
-              )}
-            >
-              {streams.length}
-            </span>
           </button>
 
           <button
@@ -438,14 +426,14 @@ export function WorkDetailStreamsAndClips({
               aria-hidden="true"
             />
             <span>相关切片</span>
-            <span
+            {clips.length > 0 && <span
               className={cn(
                 "text-[11px]",
                 activeTab === "clips" ? "text-ink-secondary" : "text-ink-muted",
               )}
             >
               {clips.length}
-            </span>
+            </span>}
           </button>
         </div>
 

@@ -10,30 +10,27 @@ import {
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import { WorkCard, WorkCardSkeleton, WorkDetailDialog } from "@/web/components/domain";
 import { StateView } from "@/web/components/domain/StateView";
-import { Button, Input, Switch } from "@/web/components/ui";
-import { cn } from "@/web/lib/utils";
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+} from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 
 type StatusFilter = GameWorkStatus | "all";
 
-const STATUS_TABS: ReadonlyArray<{ key: StatusFilter; label: string }> = [
-  { key: "all", label: "全部" },
+const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
+  { value: "all", label: "全部状态" },
   ...GAME_STATUS_VALUES.map((status) => ({
-    key: status,
+    value: status,
     label: getWorkStatusLabel(status, "game"),
   })),
 ];
-
-const EMPTY_STATUS_COUNTS: Record<StatusFilter, number> = {
-  all: 0,
-  in_progress: 0,
-  completed: 0,
-  completed_offline: 0,
-  recurring: 0,
-  tried: 0,
-  paused: 0,
-  dropped: 0,
-};
 
 function parseStatus(raw: string | null): StatusFilter {
   if (raw && (GAME_STATUS_VALUES as readonly string[]).includes(raw)) {
@@ -69,9 +66,6 @@ export function GamesPage() {
 
   const [searchInput, setSearchInput] = useState(qParam);
   const [items, setItems] = useState<PublicWorkSummaryDto[]>([]);
-  const [statusCounts, setStatusCounts] =
-    useState<Record<StatusFilter, number>>(EMPTY_STATUS_COUNTS);
-  const [countsReady, setCountsReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -174,8 +168,6 @@ export function GamesPage() {
     )
       .then((res) => {
         setItems(res.items);
-        setStatusCounts(res.statusCounts);
-        setCountsReady(true);
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
@@ -234,51 +226,34 @@ export function GamesPage() {
     <div className="min-w-0">
       <h1 className="sr-only">游戏库</h1>
 
-      {/* 吸顶筛选栏：状态胶囊 + 可用录播开关、清空筛选与即时搜索 */}
+      {/* 吸顶筛选栏：游玩状态下拉、可用录播开关、清空筛选与即时搜索 */}
       <section
         aria-label="游戏筛选"
-        className="sticky top-12 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-5 bg-canvas/95 backdrop-blur-md border-b border-line space-y-2.5"
+        className="sticky top-12 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 mb-5 bg-canvas/95 backdrop-blur-md border-b border-line"
       >
-        {/* 游戏状态切换胶囊 */}
-        <div
-          role="group"
-          aria-label="游戏状态"
-          className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-        >
-          {STATUS_TABS.map((tab) => {
-            const active = status === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateParams({ status: tab.key })}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 h-8 px-3 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
-                  active
-                    ? "bg-accent border-accent text-accent-ink"
-                    : "bg-surface border-line text-ink-secondary hover:border-line-strong hover:text-ink",
-                )}
-              >
-                <span>{tab.label}</span>
-                {countsReady && (
-                  <span
-                    className={cn(
-                      "tabular-nums text-[11px]",
-                      active ? "opacity-85" : "text-ink-muted",
-                    )}
-                  >
-                    {statusCounts[tab.key] ?? 0}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 可用录播开关、清空筛选与即时搜索 */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Select
+              value={status}
+              onValueChange={(value) =>
+                updateParams({ status: value as StatusFilter })
+              }
+            >
+              <SelectTrigger
+                aria-label="按游玩状态筛选"
+                className="w-[140px] h-9"
+              >
+                <SelectValue placeholder="全部状态" />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUS_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
             <label
               htmlFor="games-has-active-video"
               className="inline-flex items-center gap-2 h-9 px-3 rounded-control border border-line bg-surface text-xs font-medium text-ink-secondary cursor-pointer select-none whitespace-nowrap hover:border-line-strong transition-colors duration-150"

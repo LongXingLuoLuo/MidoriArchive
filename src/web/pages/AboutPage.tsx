@@ -168,11 +168,6 @@ export function AboutPage() {
             >
               录播员与切片同好致谢
             </h2>
-            {!loading && !loadFailed && trackedUps.length > 0 && (
-              <span className="text-xs text-ink-muted tabular-nums">
-                {trackedUps.length} 位
-              </span>
-            )}
           </div>
           <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
             感谢长期留存完整录播与剪辑精彩切片的各位 UP
@@ -241,11 +236,6 @@ export function AboutPage() {
             >
               贡献者与特别鸣谢
             </h2>
-            {!loading && !loadFailed && contributors.length > 0 && (
-              <span className="text-xs text-ink-muted tabular-nums">
-                {contributors.length} 位
-              </span>
-            )}
           </div>
           <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
             感谢原看剧整理专栏作者，以及提供资料、协助测试、整理课代表目录与参与项目建设的各位同好。

@@ -336,11 +336,6 @@ export function WorkCard({
     ? work.progressSummary?.trim() || null
     : null;
 
-  const metaParts = [
-    categoryLabel,
-    work.streamCount > 0 ? `${work.streamCount} 场` : null,
-  ].filter(Boolean);
-
   return (
     <Link
       to={`/works/${encodeURIComponent(work.slug)}`}
@@ -400,14 +395,7 @@ export function WorkCard({
             {gameProgressSummary}
           </p>
         )}
-        <p
-          className={cn(
-            "text-xs truncate tabular-nums",
-            gameProgressSummary ? "text-ink-muted" : "text-ink-secondary",
-          )}
-        >
-          {metaParts.join(" · ")}
-        </p>
+        {!isGame && <p className="text-xs text-ink-secondary truncate">{categoryLabel}</p>}
       </div>
     </Link>
   );

@@ -295,11 +295,6 @@ export function StreamDetailDialog({
     () => brokenOnlyGroups.flatMap((g) => g.videos),
     [brokenOnlyGroups],
   );
-  const activeVideos = useMemo(
-    () =>
-      activeDetail?.videos.filter((v) => v.availability === "active") ?? [],
-    [activeDetail],
-  );
   const brokenVideos = useMemo(
     () =>
       activeDetail?.videos.filter((v) => v.availability !== "active") ?? [],
@@ -327,12 +322,6 @@ export function StreamDetailDialog({
           >
             完整录播池
           </h3>
-          <span className="text-xs text-ink-muted tabular-nums">
-            {activeVideos.length} 条可用
-            {brokenVideos.length > 0
-              ? ` · ${brokenVideos.length} 条已失效`
-              : ""}
-          </span>
         </div>
 
         {activeGroups.length === 0 ? (
@@ -635,16 +624,6 @@ export function StreamDetailDialog({
                     )}
                   >
                     <span>录播与目录</span>
-                    <span
-                      className={cn(
-                        "text-[11px]",
-                        activeTab === "recordings"
-                          ? "text-ink-secondary"
-                          : "text-ink-muted",
-                      )}
-                    >
-                      {activeVideos.length}
-                    </span>
                   </button>
 
                   <button
@@ -672,7 +651,7 @@ export function StreamDetailDialog({
                       aria-hidden="true"
                     />
                     <span>相关切片</span>
-                    <span
+                    {activeDetail.clips.length > 0 && <span
                       className={cn(
                         "text-[11px]",
                         activeTab === "clips"
@@ -681,7 +660,7 @@ export function StreamDetailDialog({
                       )}
                     >
                       {activeDetail.clips.length}
-                    </span>
+                    </span>}
                   </button>
                 </div>
 

@@ -44,14 +44,6 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   })),
 ];
 
-const EMPTY_COUNTS: Record<CategoryFilter, number> = {
-  all: 0,
-  anime: 0,
-  movie: 0,
-  series: 0,
-  other: 0,
-};
-
 function parseCategory(raw: string | null): CategoryFilter {
   if (raw && (WATCH_CATEGORY_VALUES as readonly string[]).includes(raw)) {
     return raw as WatchCategory;
@@ -94,9 +86,6 @@ export function WorksPage() {
 
   const [searchInput, setSearchInput] = useState(qParam);
   const [items, setItems] = useState<PublicWorkSummaryDto[]>([]);
-  const [counts, setCounts] =
-    useState<Record<CategoryFilter, number>>(EMPTY_COUNTS);
-  const [countsReady, setCountsReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -206,8 +195,6 @@ export function WorksPage() {
     )
       .then((res) => {
         setItems(res.items);
-        setCounts(res.counts);
-        setCountsReady(true);
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
@@ -289,23 +276,13 @@ export function WorksPage() {
                 aria-pressed={active}
                 onClick={() => updateParams({ category: tab.key })}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 h-8 px-3 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
+                  "inline-flex shrink-0 items-center h-8 px-3 rounded-pill border text-xs font-medium cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-focus-ring",
                   active
                     ? "bg-accent border-accent text-accent-ink"
                     : "bg-surface border-line text-ink-secondary hover:border-line-strong hover:text-ink",
                 )}
               >
-                <span>{tab.label}</span>
-                {countsReady && (
-                  <span
-                    className={cn(
-                      "tabular-nums text-[11px]",
-                      active ? "opacity-85" : "text-ink-muted",
-                    )}
-                  >
-                    {counts[tab.key] ?? 0}
-                  </span>
-                )}
+                {tab.label}
               </button>
             );
           })}
