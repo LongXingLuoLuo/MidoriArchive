@@ -42,7 +42,7 @@
 - **严格 5 类 `works.category` 映射双域 `WorkDomain`**：
   - **影音域（`watch`）**：`anime`（番剧，默认按季建档）| `movie`（电影 / 剧场版）| `series`（剧集 / 纪录片）| `other`（非游戏兜底）
   - **游戏域（`game`）**：`game`（游戏）
-- **双图与防盗链**：外部检索建档自动分离写入 16:9 横图 `cover_url` 与 2:3 竖图 `poster_url`；全站主卡片统一按 16:9 容器渲染（缺横图或遇到竖图/方图时由 `CoverMedia` 自动以同图虚化铺底 + 居中完整展示兜底），所有外链图片强制 `https://` 与 `referrerPolicy="no-referrer"`。
+- **双图分离与原图存储**：外部检索建档自动分离写入横图 `cover_url` 与竖图 `poster_url`；所有外链图片统一存储不带 `@` 缩放参数的 `https://` 原图。
 
 ### 2.2 `L0–L4` 落点与多段录播（Multipart）分组规则
 系统针对「每条 `stream_videos` × 每部关联 `work_id`」在 `work_anchors_json` 中维护 `L0–L4` 落点，并支持同 UP 分卷录播自动编组（纯函数实现见 `src/shared/videoSources.ts`）：
@@ -82,12 +82,9 @@
 ### 2.6 `published` 场次保护红线
 当 `streams.status = 'published'`（已经人工审核发布）时，任何外部自动同步接口（如 S3 `/api/ingest/sync`）**严禁覆盖**人工确认过的 `title`、`quick_tags_json`、`stream_works`（作品列表、集数、备注）与 `status`；仅允许增量追加新发现的 `stream_videos`、补齐原本为空的 `work_anchors_json` / `chapter_notes_json`，以及更新 `availability`。
 
-### 2.7 视频图、直播图存储与展示边界及选图规范
+### 2.7 图片存储规范与直播封面演进约束
 - **数据层只存干净原图**：`works`、`stream_videos`、`clips`、`live_sessions`、`tracked_ups`、`contributors` 中的图片 URL 一律存标准化 `https://` 原图，不写入 `@` 缩放参数。
-- **当前展示边界（与最新代码对齐）**：
-  - 作品双图（`works.cover_url` / `poster_url`）、完整录播封面（`stream_videos.cover_url`，由作品详情 `RecordingCard` 渲染，缺图时自动回退作品 `cover_url` / `poster_url`）与切片封面（`clips.cover_url`）均已在前台实际渲染。
-  - 直播间原始封面（`live_sessions.cover_url`）与公开场次列表摘要字段 `firstVideoCoverUrl` 目前后端已采集/返回，前后台页面暂不直接渲染。
-- **后续开放直播场次图展示的选图规范**：
+- **直播场次封面选图与分 P 预览图字段演进约束**：
   - 直播间固定 `user_cover` 连续多场往往完全相同，不可单独充当场次差异化封面；若未来在场次列表展示封面，应拆分存储 `user_cover` 与当场关键帧 `keyframe`，并按 **「关联作品封面 / 首条录播封面 / 当场 `keyframe` → 兜底 `user_cover`」** 优先级回退。
   - 多 P 录播若需分 P 预览图，可从 B 站稿件接口 `pages[].first_frame`（`/bfs/storyff/`）采集首帧图。
 
