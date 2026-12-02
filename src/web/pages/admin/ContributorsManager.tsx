@@ -1,17 +1,24 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Copy,
   Edit3,
   ExternalLink,
   Loader2,
   MoreHorizontal,
+  Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   X,
@@ -30,6 +37,7 @@ import {
   syncContributor,
   updateContributor,
 } from "@/web/api/admin";
+import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import {
   AdminConfirmDialog,
   AdminPageHeader,
@@ -40,7 +48,6 @@ import {
   resolveUserProfileUrl,
 } from "@/web/components/domain";
 import {
-  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -48,6 +55,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
   toast,
 } from "@/web/components/ui";
@@ -78,8 +90,7 @@ const EMPTY_FORM: ContributorFormState = {
   linkUrl: "",
 };
 
-const CONTRIBUTOR_GRID_COLS =
-  "lg:grid lg:grid-cols-[minmax(0,1.35fr)_120px_minmax(0,1.45fr)_128px] lg:items-center lg:gap-4";
+const ALL_ROLES_VALUE = "__all__";
 
 function contributorToForm(item: ContributorDto): ContributorFormState {
   return {
@@ -91,14 +102,35 @@ function contributorToForm(item: ContributorDto): ContributorFormState {
   };
 }
 
+function formatCompactLinkUrl(linkUrl: string): string {
+  return linkUrl.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+}
+
 export function ContributorsManager() {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
 
   const [contributors, setContributors] = useState<ContributorDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [fetching, setFetching] = useState(true);
+  const [showRefreshing, setShowRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // 行内快捷交互（说明直编、角色切换、同步、复制 UID）
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [savingNoteIds, setSavingNoteIds] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [savingRoleIds, setSavingRoleIds] = useState<Record<string, boolean>>(
+    {},
+  );
+  const pendingMutationsRef = useRef<Set<string>>(new Set());
+  const skipBlurCommitRef = useRef<Set<string>>(new Set());
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [copiedUid, setCopiedUid] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   // 新建 / 编辑弹窗
   const [modalMode, setModalMode] = useState<"closed" | "create" | "edit">(
@@ -110,8 +142,7 @@ export function ContributorsManager() {
   const [showManualFields, setShowManualFields] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // 同步 & 删除
-  const [syncingId, setSyncingId] = useState<string | null>(null);
+  // 删除确认弹窗
   const [deleteTarget, setDeleteTarget] = useState<ContributorDto | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -122,24 +153,52 @@ export function ContributorsManager() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    if (!hasLoaded || !fetching) {
+      setShowRefreshing(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowRefreshing(true), 150);
+    return () => window.clearTimeout(timer);
+  }, [hasLoaded, fetching]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
   const loadContributors = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
+    setFetching(true);
     setLoadError(null);
     try {
       const items = await listContributors(
         debouncedQuery || undefined,
         controller.signal,
       );
+      if (controller.signal.aborted) return;
       setContributors(items);
+      setNoteDrafts((prev) => {
+        const next: Record<string, string> = {};
+        for (const item of items) {
+          next[item.id] = pendingMutationsRef.current.has(`${item.id}:note`)
+            ? (prev[item.id] ?? item.contributionNote ?? "")
+            : (item.contributionNote ?? "");
+        }
+        return next;
+      });
+      setHasLoaded(true);
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (controller.signal.aborted || isAbortError(err)) return;
       setLoadError(extractErrorMessage(err));
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) setFetching(false);
     }
   }, [debouncedQuery]);
 
@@ -150,10 +209,64 @@ export function ContributorsManager() {
     };
   }, [loadContributors]);
 
+  const roleFilterOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    const appendRole = (role: string) => {
+      const trimmed = role.trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      options.push(trimmed);
+    };
+
+    for (const preset of siteConfig.contributorRolePresets) {
+      appendRole(preset);
+    }
+    for (const item of contributors) {
+      appendRole(item.role);
+    }
+    if (roleFilter) {
+      appendRole(roleFilter);
+    }
+    return options;
+  }, [contributors, roleFilter]);
+
+  const filteredItems = useMemo(() => {
+    if (!roleFilter) return contributors;
+    return contributors.filter((item) => item.role.trim() === roleFilter);
+  }, [contributors, roleFilter]);
+
+  const showInitialSkeleton = !hasLoaded && fetching;
+  const hasFilters = Boolean(searchInput.trim() || roleFilter);
+
+  const headerCount = useMemo(() => {
+    if (showInitialSkeleton) return "...";
+    if (!hasLoaded || contributors.length === 0) return null;
+    if (roleFilter && filteredItems.length !== contributors.length) {
+      return `${filteredItems.length} / ${contributors.length} 位`;
+    }
+    return filteredItems.length > 0 ? `${filteredItems.length} 位` : null;
+  }, [
+    showInitialSkeleton,
+    hasLoaded,
+    contributors.length,
+    roleFilter,
+    filteredItems.length,
+  ]);
+
+  const handleResetFilters = () => {
+    setSearchInput("");
+    setDebouncedQuery("");
+    setRoleFilter("");
+  };
+
   const openCreate = () => {
     setModalMode("create");
     setEditingItem(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      role: roleFilter || siteConfig.contributorRolePresets[0],
+    });
     setFormErrors({});
     setShowManualFields(false);
   };
@@ -172,6 +285,171 @@ export function ContributorsManager() {
     setEditingItem(null);
     setShowManualFields(false);
     setFormErrors({});
+  };
+
+  const handleCopyUid = async (uid: string) => {
+    let copied = false;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(uid);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.value = uid;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      textarea.style.pointerEvents = "none";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    if (!copied) {
+      toast.error("复制失败，请手动复制 UID");
+      return;
+    }
+
+    setCopiedUid(uid);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedUid((prev) => (prev === uid ? null : prev));
+      copiedTimerRef.current = null;
+    }, 1600);
+    toast.success(`已复制 UID ${uid}`);
+  };
+
+  const handleInlineNoteCommit = async (item: ContributorDto) => {
+    if (skipBlurCommitRef.current.has(item.id)) {
+      skipBlurCommitRef.current.delete(item.id);
+      return;
+    }
+
+    const lockKey = `${item.id}:note`;
+    if (pendingMutationsRef.current.has(lockKey)) return;
+
+    const rawDraft = noteDrafts[item.id] ?? item.contributionNote ?? "";
+    const trimmed = rawDraft.trim();
+    const nextNote = trimmed || null;
+    const prevNote = item.contributionNote?.trim() || null;
+
+    if (nextNote === prevNote) {
+      if (rawDraft !== (prevNote ?? "")) {
+        setNoteDrafts((prev) => ({ ...prev, [item.id]: prevNote ?? "" }));
+      }
+      return;
+    }
+
+    pendingMutationsRef.current.add(lockKey);
+    setSavingNoteIds((prev) => ({ ...prev, [item.id]: true }));
+    setContributors((prev) =>
+      prev.map((row) =>
+        row.id === item.id ? { ...row, contributionNote: nextNote } : row,
+      ),
+    );
+    setNoteDrafts((prev) => ({ ...prev, [item.id]: nextNote ?? "" }));
+
+    try {
+      const updated = await updateContributor(item.id, {
+        contributionNote: nextNote,
+      });
+      setContributors((prev) =>
+        prev.map((row) =>
+          row.id === item.id
+            ? {
+                ...row,
+                contributionNote: updated.contributionNote,
+                updatedAt: updated.updatedAt,
+              }
+            : row,
+        ),
+      );
+      setNoteDrafts((prev) => ({
+        ...prev,
+        [item.id]: updated.contributionNote ?? "",
+      }));
+      toast.success(
+        nextNote === null
+          ? `已清空「${updated.name}」的贡献说明`
+          : `已更新「${updated.name}」的贡献说明`,
+      );
+    } catch (err) {
+      setContributors((prev) =>
+        prev.map((row) =>
+          row.id === item.id ? { ...row, contributionNote: prevNote } : row,
+        ),
+      );
+      setNoteDrafts((prev) => ({ ...prev, [item.id]: prevNote ?? "" }));
+      toast.error(extractErrorMessage(err));
+    } finally {
+      pendingMutationsRef.current.delete(lockKey);
+      setSavingNoteIds((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleInlineRoleChange = async (
+    item: ContributorDto,
+    nextRole: string,
+  ) => {
+    const normalizedRole = nextRole.trim();
+    if (!normalizedRole || item.role.trim() === normalizedRole) return;
+
+    const lockKey = `${item.id}:role`;
+    if (pendingMutationsRef.current.has(lockKey)) return;
+
+    pendingMutationsRef.current.add(lockKey);
+    setSavingRoleIds((prev) => ({ ...prev, [item.id]: true }));
+    const prevRole = item.role;
+
+    setContributors((prev) =>
+      prev.map((row) =>
+        row.id === item.id ? { ...row, role: normalizedRole } : row,
+      ),
+    );
+
+    try {
+      const updated = await updateContributor(item.id, {
+        role: normalizedRole,
+      });
+      setContributors((prev) =>
+        prev.map((row) =>
+          row.id === item.id
+            ? { ...row, role: updated.role, updatedAt: updated.updatedAt }
+            : row,
+        ),
+      );
+      toast.success(`已将「${updated.name}」的角色调整为「${updated.role}」`);
+    } catch (err) {
+      setContributors((prev) =>
+        prev.map((row) =>
+          row.id === item.id ? { ...row, role: prevRole } : row,
+        ),
+      );
+      toast.error(extractErrorMessage(err));
+    } finally {
+      pendingMutationsRef.current.delete(lockKey);
+      setSavingRoleIds((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
   };
 
   const trimmedUid = form.uid.trim();
@@ -262,7 +540,7 @@ export function ContributorsManager() {
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
-      setSyncingId(null);
+      setSyncingId((prev) => (prev === item.id ? null : prev));
     }
   };
 
@@ -274,6 +552,11 @@ export function ContributorsManager() {
       await deleteContributor(target.id);
       setDeleteTarget(null);
       setContributors((prev) => prev.filter((c) => c.id !== target.id));
+      setNoteDrafts((prev) => {
+        const next = { ...prev };
+        delete next[target.id];
+        return next;
+      });
       toast.success(`已从感谢名单移除「${target.name}」`);
     } catch (err) {
       toast.error(extractErrorMessage(err));
@@ -284,21 +567,60 @@ export function ContributorsManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部页头与搜索筛选 */}
+      {/* 单行合并页头 + 左锚定一体化筛选条（确保任意筛选交互 0px 位移） */}
       <AdminPageHeader
         title="贡献者与特别鸣谢"
-        count={
-          loading ? "加载中..." : `共 ${contributors.length} 位 · 同步至 /about`
+        count={headerCount}
+        titleIndicator={
+          showRefreshing && fetching ? (
+            <Loader2
+              className="size-3 animate-spin text-ink-muted"
+              aria-hidden="true"
+            />
+          ) : null
         }
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-            添加贡献者
-          </Button>
+          <>
+            {hasFilters ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="text-ink-secondary hover:text-status-danger"
+              >
+                <RotateCcw
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                清空筛选
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              className="text-ink-secondary hover:text-ink"
+            >
+              <a href="/about" target="_blank" rel="noopener noreferrer">
+                查看关于页
+                <ArrowUpRight
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </a>
+            </Button>
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              添加贡献者
+            </Button>
+          </>
         }
         filters={
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 max-w-md min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {/* 左锚定定宽搜索框 */}
+            <div className="relative w-full sm:w-64 shrink-0">
               <Search
                 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
                 strokeWidth={1.75}
@@ -306,7 +628,7 @@ export function ContributorsManager() {
               />
               <input
                 type="search"
-                aria-label="搜索贡献者昵称、UID、角色或说明"
+                aria-label="搜索贡献者昵称、UID 或说明"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -315,8 +637,8 @@ export function ContributorsManager() {
                     setDebouncedQuery(searchInput.trim());
                   }
                 }}
-                placeholder="搜索贡献者昵称、B 站 UID、角色或贡献说明..."
-                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/70 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none"
+                placeholder="搜索昵称、UID 或说明..."
+                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
               />
               {searchInput ? (
                 <button
@@ -336,203 +658,402 @@ export function ContributorsManager() {
                 </button>
               ) : null}
             </div>
+
+            {/* 紧邻搜索框右侧：角色本地筛选 */}
+            <div className="w-32 sm:w-36 shrink-0">
+              <Select
+                value={roleFilter || ALL_ROLES_VALUE}
+                onValueChange={(val) =>
+                  setRoleFilter(val === ALL_ROLES_VALUE ? "" : val)
+                }
+              >
+                <SelectTrigger
+                  aria-label="按贡献角色筛选"
+                  className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_ROLES_VALUE}>全部角色</SelectItem>
+                  {roleFilterOptions.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {role}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         }
       />
 
-      {/* 去套盒 1px 横线表 */}
-      <section className="min-w-0 border-t border-line">
-        {loading ? (
-          <>
-            <div
-              className={cn(
-                "hidden px-2 py-2 border-b border-line text-xs font-medium text-ink-muted",
-                CONTRIBUTOR_GRID_COLS,
-              )}
-            >
-              <span>同好</span>
-              <span>角色</span>
-              <span>贡献说明</span>
-              <span className="text-right">操作</span>
-            </div>
-            <div className="divide-y divide-line">
-              {Array.from({ length: 5 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className={cn(
-                    "px-2 py-3 flex items-center justify-between gap-3",
-                    CONTRIBUTOR_GRID_COLS,
-                  )}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Skeleton className="size-8 rounded-full shrink-0" />
-                    <div className="space-y-1.5 flex-1">
-                      <Skeleton className="h-3.5 w-32" />
-                      <Skeleton className="h-3 w-20" />
-                    </div>
+      {/* 一体卡片紧凑行列表 */}
+      <section
+        className={cn(
+          "@container min-w-0 transition-opacity duration-150",
+          showRefreshing && fetching && "opacity-65",
+        )}
+      >
+        {showInitialSkeleton ? (
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div
+                key={idx}
+                aria-hidden="true"
+                className="flex flex-col gap-2.5 @[680px]:flex-row @[680px]:items-center @[680px]:gap-4 px-3.5 py-2.5 min-w-0"
+              >
+                <div className="flex items-center gap-3 min-w-0 @[680px]:w-[220px] @[820px]:w-[260px] @[680px]:shrink-0">
+                  <Skeleton className="size-9 rounded-full shrink-0" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton className="h-3.5 w-28 max-w-[75%]" />
+                    <Skeleton className="h-3 w-20 max-w-[55%]" />
                   </div>
-                  <Skeleton className="h-5 w-16 hidden lg:block" />
-                  <Skeleton className="h-3.5 w-48 hidden lg:block" />
-                  <Skeleton className="h-7 w-20 ml-auto" />
                 </div>
-              ))}
-            </div>
-          </>
+                <div className="pl-12 @[680px]:pl-0 min-w-0 flex-1">
+                  <Skeleton className="h-4 w-48 max-w-[85%]" />
+                </div>
+                <div className="flex items-center justify-between @[680px]:justify-end gap-2 pt-2 border-t border-line/60 @[680px]:pt-0 @[680px]:border-t-0 shrink-0">
+                  <div className="@[680px]:w-[104px] flex items-center shrink-0">
+                    <Skeleton className="h-7 w-20 rounded-md" />
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <Skeleton className="size-7 rounded-md" />
+                    <Skeleton className="size-7 rounded-md" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         ) : loadError ? (
-          <AdminStateView
-            variant="error"
-            message={loadError}
-            onRetry={() => void loadContributors()}
-          />
-        ) : contributors.length === 0 ? (
-          <AdminStateView
-            variant="empty"
-            message={
-              debouncedQuery
-                ? "没有匹配当前搜索词的贡献者记录。"
-                : "暂无贡献者记录，可点击右上角按钮添加。"
-            }
-            action={
-              debouncedQuery ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setSearchInput("");
-                    setDebouncedQuery("");
-                  }}
-                >
-                  清空搜索
-                </Button>
-              ) : (
-                <Button size="sm" onClick={openCreate}>
-                  <Plus
-                    className="size-3.5"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  添加贡献者
-                </Button>
-              )
-            }
-          />
-        ) : (
-          <>
-            <div
-              className={cn(
-                "hidden px-2 py-2 border-b border-line text-xs font-medium text-ink-muted",
-                CONTRIBUTOR_GRID_COLS,
-              )}
-            >
-              <span>同好</span>
-              <span>角色</span>
-              <span>贡献说明</span>
-              <span className="text-right">操作</span>
-            </div>
-
-            <div className="divide-y divide-line border-b border-line">
-              {contributors.map((item) => {
-                const isSyncing = syncingId === item.id;
-                const profileHref = resolveUserProfileUrl({
-                  uid: item.uid,
-                  linkUrl: item.linkUrl,
-                });
-
-                return (
-                  <div
-                    key={item.id}
-                    className={cn(
-                      "px-2 py-2.5 flex flex-col gap-2 transition-colors duration-150 hover:bg-surface-muted/50 min-w-0",
-                      CONTRIBUTOR_GRID_COLS,
-                    )}
+          <div className="rounded-card border border-line bg-surface overflow-hidden">
+            <AdminStateView
+              variant="error"
+              message={loadError}
+              onRetry={() => void loadContributors()}
+            />
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="rounded-card border border-line bg-surface overflow-hidden">
+            <AdminStateView
+              variant="empty"
+              message={
+                hasFilters
+                  ? "没有匹配当前筛选条件的贡献者记录。"
+                  : "暂无贡献者记录，点击右上角按钮添加。"
+              }
+              action={
+                hasFilters ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetFilters}
                   >
-                    {/* 第 1 列：同好（头像 + 名称 + UID/外链） */}
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <BiliUserRow
-                        user={{
-                          name: item.name,
-                          uid: item.uid,
-                          avatarUrl: item.avatarUrl,
-                          linkUrl: item.linkUrl,
-                        }}
-                        avatarSize="sm"
-                        meta={
-                          !item.uid ? (
-                            <span className="font-mono text-[11px]">
-                              {item.linkUrl
-                                ? item.linkUrl.replace(/^https?:\/\//i, "")
-                                : "站内致谢"}
-                            </span>
-                          ) : undefined
-                        }
-                        className="min-w-0 flex-1"
-                      />
+                    清空筛选
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={openCreate}>
+                    <Plus
+                      className="size-3.5"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    添加贡献者
+                  </Button>
+                )
+              }
+            />
+          </div>
+        ) : (
+          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+            {filteredItems.map((item) => {
+              const isSyncing = syncingId === item.id;
+              const isNoteSaving = Boolean(savingNoteIds[item.id]);
+              const isRoleSaving = Boolean(savingRoleIds[item.id]);
+              const isCopied = Boolean(item.uid && copiedUid === item.uid);
+              const profileHref = resolveUserProfileUrl({
+                uid: item.uid,
+                linkUrl: item.linkUrl,
+              });
+              const draftNote =
+                noteDrafts[item.id] ?? item.contributionNote ?? "";
+              const trimmedItemRole = item.role.trim();
+              const isCustomRole =
+                Boolean(trimmedItemRole) &&
+                !(siteConfig.contributorRolePresets as readonly string[]).includes(
+                  trimmedItemRole,
+                );
 
-                      <div className="lg:hidden shrink-0">
-                        <Badge>{item.role}</Badge>
+              return (
+                <article
+                  key={item.id}
+                  className="relative group/contrib-row flex flex-col gap-2.5 @[680px]:flex-row @[680px]:items-center @[680px]:gap-4 px-3.5 py-2.5 min-w-0 transition-colors duration-150 hover:bg-surface-muted/35"
+                >
+                  {/* 整行无障碍主触发按钮（打开编辑弹窗） */}
+                  <button
+                    type="button"
+                    onClick={() => openEdit(item)}
+                    aria-label={`编辑贡献者：${item.name}`}
+                    className="absolute inset-0 z-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  />
+
+                  {/* 左侧主身份区：36px 头像 + 昵称外链 + 一键复制 UID / 精简域名 */}
+                  <div className="flex items-center gap-3 min-w-0 @[680px]:w-[220px] @[820px]:w-[260px] @[680px]:shrink-0">
+                    <UploaderAvatar
+                      url={item.avatarUrl}
+                      name={item.name}
+                      size="md"
+                      className="size-9!"
+                    />
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {profileHref ? (
+                          <a
+                            href={profileHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={item.name}
+                            className="relative z-10 group/contrib-link inline-flex items-center gap-1 min-w-0 max-w-full rounded-sm text-[13px] font-semibold leading-snug text-ink hover:text-accent hover:underline underline-offset-4 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          >
+                            <span className="min-w-0 truncate">{item.name}</span>
+                            <ExternalLink
+                              className="size-3 shrink-0 text-ink-muted opacity-0 transition-[opacity,color] duration-150 group-hover/contrib-link:opacity-80 group-hover/contrib-link:text-accent group-focus-visible/contrib-link:opacity-80"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </a>
+                        ) : (
+                          <span
+                            title={item.name}
+                            className="min-w-0 truncate text-[13px] font-semibold leading-snug text-ink"
+                          >
+                            {item.name}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center min-w-0">
+                        {item.uid ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyUid(item.uid!)}
+                            title="点击复制 UID"
+                            aria-label={`复制 UID ${item.uid}`}
+                            className="relative z-10 group/uid inline-flex items-center gap-1 rounded-sm font-mono text-[11px] tabular-nums text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          >
+                            <span>UID {item.uid}</span>
+                            {isCopied ? (
+                              <Check
+                                className="size-3 shrink-0 text-status-ok"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Copy
+                                className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/uid:opacity-80 group-focus-visible/uid:opacity-80"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        ) : (
+                          <span
+                            title={item.linkUrl ?? undefined}
+                            className="min-w-0 truncate font-mono text-[11px] text-ink-muted"
+                          >
+                            {item.linkUrl
+                              ? formatCompactLinkUrl(item.linkUrl)
+                              : "站内致谢"}
+                          </span>
+                        )}
                       </div>
                     </div>
+                  </div>
 
-                    {/* 第 2 列：角色（桌面端） */}
-                    <div className="hidden lg:block min-w-0">
-                      <Badge className="max-w-full truncate">{item.role}</Badge>
-                    </div>
-
-                    {/* 第 3 列：贡献说明 */}
-                    <div className="pl-10 lg:pl-0 min-w-0">
-                      {item.contributionNote ? (
-                        <p
-                          title={item.contributionNote}
-                          className="text-xs text-ink-secondary line-clamp-2 leading-relaxed"
-                        >
-                          {item.contributionNote}
-                        </p>
-                      ) : (
-                        <span className="text-xs text-ink-muted/75">—</span>
-                      )}
-                    </div>
-
-                    {/* 第 4 列：操作 */}
-                    <div className="flex items-center justify-end gap-1 pl-10 lg:pl-0 shrink-0">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={isSyncing}
-                        onClick={() => openEdit(item)}
-                        className="text-ink-secondary hover:text-ink"
-                      >
-                        <Edit3
-                          className="size-3"
+                  {/* 中间贡献说明区：Ghost Click-to-Edit 行内直编 */}
+                  <div className="pl-12 @[680px]:pl-0 min-w-0 flex-1">
+                    <div className="relative z-10 group/note flex items-center h-8 sm:h-7 rounded-md border border-transparent bg-transparent px-2 -mx-2 @[680px]:mx-0 transition-colors duration-150 hover:bg-surface-muted/60 hover:border-line/80 focus-within:bg-surface focus-within:border-line-strong min-w-0">
+                      <input
+                        id={`contrib-note-inline-${item.id}`}
+                        type="text"
+                        aria-label={`「${item.name}」的贡献说明`}
+                        title={draftNote || undefined}
+                        placeholder="添加贡献说明..."
+                        value={draftNote}
+                        disabled={isNoteSaving}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setNoteDrafts((prev) => ({
+                            ...prev,
+                            [item.id]: value,
+                          }));
+                        }}
+                        onBlur={() => void handleInlineNoteCommit(item)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                            return;
+                          }
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            skipBlurCommitRef.current.add(item.id);
+                            setNoteDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: item.contributionNote ?? "",
+                            }));
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="h-full w-full min-w-0 bg-transparent text-base sm:text-xs text-ink-secondary focus:text-ink placeholder:text-ink-muted/60 focus:outline-none disabled:opacity-60"
+                      />
+                      {isNoteSaving ? (
+                        <Loader2
+                          className="size-3 ml-1.5 shrink-0 animate-spin text-ink-muted"
                           strokeWidth={1.75}
                           aria-hidden="true"
                         />
-                        编辑
-                      </Button>
+                      ) : (
+                        <Pencil
+                          className="size-3 ml-1.5 shrink-0 text-ink-muted/70 opacity-0 group-hover/contrib-row:opacity-100 group-hover/note:opacity-100 group-focus-within/note:opacity-0 transition-opacity duration-150 pointer-events-none"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 右侧定槽控制区：角色行内下拉 + 快捷刷新与更多菜单 */}
+                  <div className="relative z-10 flex items-center justify-between @[680px]:justify-end gap-2 pt-2 border-t border-line/60 @[680px]:pt-0 @[680px]:border-t-0 shrink-0 min-w-0">
+                    {/* 角色快捷切换槽（外槽定宽，内按钮文案与箭头左向紧贴） */}
+                    <div className="@[680px]:w-[104px] flex items-center shrink-0 min-w-0">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            disabled={isSyncing || isRoleSaving}
+                            aria-label={`切换「${item.name}」贡献角色`}
+                            className="inline-flex h-7 max-w-full items-center justify-start gap-1 rounded-md px-2 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          >
+                            <span className="truncate">{item.role}</span>
+                            <ChevronDown
+                              className="size-3 shrink-0 text-ink-muted"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-36">
+                          {siteConfig.contributorRolePresets.map((preset) => (
+                            <DropdownMenuItem
+                              key={preset}
+                              onSelect={() =>
+                                void handleInlineRoleChange(item, preset)
+                              }
+                            >
+                              <span className="flex-1 truncate">{preset}</span>
+                              {trimmedItemRole === preset ? (
+                                <Check
+                                  className="size-3.5 text-ink shrink-0"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </DropdownMenuItem>
+                          ))}
+                          {isCustomRole ? (
+                            <DropdownMenuItem
+                              onSelect={() =>
+                                void handleInlineRoleChange(
+                                  item,
+                                  trimmedItemRole,
+                                )
+                              }
+                            >
+                              <span className="flex-1 truncate">
+                                {trimmedItemRole}
+                              </span>
+                              <Check
+                                className="size-3.5 text-ink shrink-0"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onSelect={() => openEdit(item)}>
+                            <Edit3
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            自定义角色...
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+
+                    {/* 行尾操作：有 UID 时展示快捷刷新按钮 + 更多操作菜单 */}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {item.uid ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={isSyncing}
+                          title="同步 B 站头像与昵称"
+                          aria-label={`同步「${item.name}」的 B 站头像与昵称`}
+                          onClick={() => void handleSync(item)}
+                          className="size-7 text-ink-muted hover:text-ink"
+                        >
+                          {isSyncing ? (
+                            <Loader2
+                              className="size-3.5 animate-spin"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <RefreshCw
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </Button>
+                      ) : (
+                        <span
+                          className="hidden @[680px]:inline-block size-7 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
 
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
+                            type="button"
                             variant="ghost"
                             size="icon"
                             disabled={isSyncing}
                             aria-label={`更多操作：${item.name}`}
                             className="size-7 text-ink-muted hover:text-ink"
                           >
-                            {isSyncing ? (
-                              <Loader2
-                                className="size-3.5 animate-spin"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <MoreHorizontal
-                                className="size-4"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            )}
+                            <MoreHorizontal
+                              className="size-4"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => openEdit(item)}>
+                            <Edit3
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            编辑详情
+                          </DropdownMenuItem>
                           {item.uid ? (
                             <DropdownMenuItem
                               onSelect={() => void handleSync(item)}
@@ -540,6 +1061,7 @@ export function ContributorsManager() {
                               <RefreshCw
                                 className="size-3.5"
                                 strokeWidth={1.75}
+                                aria-hidden="true"
                               />
                               同步 B 站头像与昵称
                             </DropdownMenuItem>
@@ -554,29 +1076,32 @@ export function ContributorsManager() {
                                 <ExternalLink
                                   className="size-3.5"
                                   strokeWidth={1.75}
+                                  aria-hidden="true"
                                 />
                                 {item.linkUrl ? "访问主页" : "打开 B 站主页"}
                               </a>
                             </DropdownMenuItem>
                           ) : null}
-                          {item.uid || profileHref ? (
-                            <DropdownMenuSeparator />
-                          ) : null}
+                          <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => setDeleteTarget(item)}
                           >
-                            <Trash2 className="size-3.5" strokeWidth={1.75} />
+                            <Trash2
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                             移除贡献者
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </>
+                </article>
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -664,7 +1189,11 @@ export function ContributorsManager() {
                   className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink hover:underline"
                 >
                   打开主页
-                  <ExternalLink className="size-3" strokeWidth={1.75} />
+                  <ExternalLink
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 </a>
               ) : null}
             </div>
@@ -835,7 +1364,7 @@ export function ContributorsManager() {
                       }));
                     }
                   }}
-                  className="font-mono text-xs"
+                  className="font-mono"
                 />
                 {formErrors.linkUrl ? (
                   <p className="text-xs text-status-danger">

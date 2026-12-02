@@ -9,7 +9,7 @@
 顶部导航固定为 **4 个核心入口**，将线性追更的「影音」与非线性游玩的「游戏」分域呈现，不单设「特色栏目」或「切片墙」顶导页：
 
 ```text
-[ MidoriArchive ]    影音（/）  ·  游戏（/games）  ·  直播记录（/streams）  ·  关于（/about）     [ 主题切换 ] [ 管理 ]
+[ MidoriArchive ]    影音（/）  ·  游戏（/games）  ·  直播记录（/streams）  ·  关于（/about）     [ 🔍 搜索当前库 ] [ 主题 ] [ 管理 ]
 ```
 
 > **全站外链铁律**：前台所有视频点击一律以 `target="_blank" rel="noopener noreferrer"` 新开标签页跳转 B 站原稿件，不提供任何站内 `iframe` 播放器；所有图片统一携带 `referrerPolicy="no-referrer"`。
@@ -17,10 +17,10 @@
 ### 1.1 影音页（`/`）与游戏页（`/games`）—— 分域双主页与作品弹窗联动
 
 - **影音页（`/`，对应 `WorkDomain = 'watch'`）**
-  - **多维筛选栏（与 URL Query 双向同步）**：① 分类胶囊（全部 / `anime` / `movie` / `series` / `other`，带计数）；② 影音 5 档状态筛选；③ 「仅看有可用录播」开关；④ 关键词搜索（匹配 `works.search_text`）。
+  - **紧贴吸顶筛选栏 + 顶导搜索（与 URL Query 双向同步）**：① 分类分段切换（全部 / `anime` / `movie` / `series` / `other`）；② 影音 5 档状态 `<Select>`；③ 轻量「仅看有可用录播」开关；④ 顶导右槽关键词即时搜索（匹配 `works.search_text`）与一键清空筛选。
   - **影音主卡片（`WorkCard`）**：16:9 横版封面（缺横图时以 2:3 竖图虚化铺底居中兜底），展示标题、分类、影音状态、集数进度条（`completed_offline` 保留实际直播集数比例，不硬拉满 100%）及关联场次数。
 - **游戏页（`/games`，对应 `WorkDomain = 'game'`）**
-  - **多维筛选栏（与 URL Query 双向同步）**：① 游戏状态胶囊（全部 + 7 档状态，带计数）；② 「仅看有可用录播」开关；③ 关键词搜索。
+  - **紧贴吸顶筛选栏 + 顶导搜索（与 URL Query 双向同步）**：① 游戏 7 档状态 `<Select>`；② 轻量「仅看有可用录播」开关；③ 顶导右槽关键词即时搜索与一键清空筛选。
   - **游戏主卡片（`WorkCard`）**：封面规范同上；不展示集数进度条，改为展示游戏状态、可选的一句进度摘要（`progress_summary`）及关联场次数。
 - **卡片点击双态导航**：
   - 在 `/` 与 `/games` 普通左键点击作品卡片时，优先在当前页弹出宽幅居中 **`WorkDetailDialog`**（同步 URL Query `?work=<slug>`，保留列表筛选与滚动位置；右上角提供「独立页」链接直跳 `/works/:slug`），同时保留真实 `<Link>` 支持中键 / `Ctrl+点击` 新标签页打开独立详情页。
@@ -43,7 +43,7 @@
 ### 1.3 直播记录（`/streams`）与场次详情弹窗（`?stream=<id>`）
 
 - **同屏协同布局与筛选（URL Query 双向同步，`preventScrollReset` 保位；参数：`month` / `date` / `quickTag` / `hasActiveVideo` / `q` / `stream`）**：
-  - **吸顶筛选栏**：集成动态快捷标签（`site_settings.stream_quick_tags`）、「仅看有可用录播」开关、关键词即时搜索，以及移动端月历 `Popover` 入口。
+  - **紧贴吸顶筛选栏 + 顶导搜索**：紧贴顶导集成动态快捷标签（`site_settings.stream_quick_tags`）、轻量「仅看有可用录播」开关、一键清空筛选及移动端月历 `Popover` 入口；关键词即时搜索统一收归顶导右槽。
   - **多年度开播时长热力条（`StreamActivityHeatmap`）**：位于筛选栏下方、支持折叠；按开播日累计直播时长 5 阶着色（跨天直播归属开播日），支持「近一年」与各自然年切换及按日点选筛选。
   - **双栏主体协同**：桌面端采用「左粘性迷你月历（`StreamMiniCalendar`）+ 右按月分组左图右文时间轴」双栏联动；翻月默认仅预览不清空主列表，点击日期或「仅看本月」按需筛选，聚合打卡点（`activityDays`）不随日期/月份范围截断。
 - **时间轴卡片（`StreamTimelineCard`）**：封面按「关联作品横/竖图 → 录播原封面 → 极简日期占位」优先呈现；整卡点击弹出 `StreamDetailDialog`（同步 `?stream=<id>`），底部作品芯片区分影音/游戏图标并附带进度备注，支持独立直跳 `/works/:slug`。
@@ -95,7 +95,7 @@
 2. **跟踪 UP 名单（`/admin/tracked-ups`）**
    - 维护 `uid`、`name`、`avatar_url`、`role`（`archiver` | `clipper`）、`is_active`（巡检开关）与 `show_in_thanks`（致谢开关），贴入 UID / 空间链接自动拉取并支持一键刷新昵称头像。
 3. **贡献者与特别鸣谢（`/admin/contributors`）**
-   - 登记专栏作者、课代表、测试、设计、开发等同好，支持填 B 站 UID 自动拉取头像昵称或纯手填。
+   - 登记专栏作者、课代表、测试、设计、开发等同好，支持填 B 站 UID 自动拉取头像昵称或纯手填；列表支持搜索与按角色本地筛选、整行点击编辑、行内无框下拉切换角色、贡献说明 Ghost 行内直编、一键复制 UID 及一键同步 B 站头像/昵称。
 4. **黑名单与一键清理（`/admin/blocklist`）**
    - 按 `UID` 或 `BVID` 一键拉黑（`AlertDialog` 二次确认后触发 D1 batch 联动清理，保留作品与场次档案壳子），支持查看记录与解除误拉黑。
 5. **基础动态配置（`/admin/settings`）**
