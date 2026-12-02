@@ -308,9 +308,11 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
   it("keeps tabs and renders an empty clips state when the stream has no clips", () => {
     const markup = renderStreamDialog();
     expect(markup).toContain('role="tablist"');
-    expect(markup).toContain("完整录播池");
-    expect(markup).not.toContain(">0</span>");
-    expect(markup).toMatch(/<span>录播与目录<\/span><\/button>/);
+    const tabs = markup.match(/<button\b[^>]*\brole="tab"[^>]*>[\s\S]*?<\/button>/g) ?? [];
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]).toContain("<span>完整录播</span>");
+    expect(tabs[1]).toContain("<span>相关切片</span>");
+    expect(tabs[1]).not.toContain(">0</span>");
     expect(markup).not.toContain("条可用");
     expect(markup).not.toContain("条已失效");
     const clipsMarkup = renderStreamDialog({ defaultTab: "clips" });
@@ -321,14 +323,52 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
     const detail = { ...streamDetail, clips: workDetail.clips };
     const markup = renderStreamDialog({ detail });
     expect(markup).toContain('role="tablist"');
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>.*?录播与目录/);
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>完整录播<\/span><\/button>/);
     expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
-    expect(markup).toContain("完整录播池");
+    expect(markup).toMatch(/<section\b[^>]*\baria-label="完整录播"/);
     expect(markup).not.toContain(clip.title);
     const clipsMarkup = renderStreamDialog({ detail, defaultTab: "clips" });
     expect(clipsMarkup).toContain(clip.title);
     expect(clipsMarkup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
-    expect(clipsMarkup).not.toContain("完整录播池");
+    expect(clipsMarkup).not.toMatch(/<section\b[^>]*\baria-label="完整录播"/);
+  });
+
+  it("renders one external link around the recording thumbnail, title and uploader without a duplicate heading", () => {
+    const coverUrl = "https://example.com/recording.jpg";
+    const detail = {
+      ...streamDetail,
+      videos: [{ ...primaryVideo, coverUrl, pages: [{ page: 1, part: "正片", durationSec: 7200 }] }],
+    };
+    const markup = renderStreamDialog({ detail });
+    const links = markup.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
+    expect(links).toHaveLength(1);
+    const [link] = links;
+    expect(link).toContain(`href="https://www.bilibili.com/video/${primaryVideo.bvid}"`);
+    expect(link).toContain('target="_blank"');
+    expect(link).toContain('rel="noopener noreferrer"');
+    expect(link).toMatch(/<img\b[^>]*\bsrc="https:\/\/example\.com\/recording\.jpg"/);
+    expect(link).toContain(primaryVideo.title);
+    expect(link).toContain(primaryVideo.uploaderName);
+    expect(link).not.toContain("1P");
+    expect(markup).not.toContain("完整录播池");
+  });
+
+  it.each([
+    ["EP10-10", "EP10"],
+    ["EP1-2", "EP1-2"],
+  ])("renders work progress %s as %s", (progressNote, expected) => {
+    const detail = {
+      ...streamDetail,
+      works: [{
+        streamId: streamDetail.id, workId: work.id, episodeEnd: null, progressNote,
+        sortOrder: 0, createdAt: "", updatedAt: "", work: workDetail.work,
+      }],
+    };
+    expect(renderStreamDialog({ detail })).toContain(`>${expected}</p>`);
+  });
+
+  it("shows the weekday alongside the stream date", () => {
+    expect(renderStreamDialog()).toContain("2026-04-12 周日");
   });
 
   it("limits a long chapter directory to eight entries", () => {
@@ -340,6 +380,7 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
       videos: [{ ...primaryVideo, chapterNotes: { authorName: "课代表", items: chapters } }],
     };
     const markup = renderStreamDialog({ detail });
+    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>录播与目录<\/span><\/button>/);
     expect(markup).toContain("课代表目录");
     for (let index = 0; index < 10; index++) {
       expect(markup.includes(`目录条目-${index}-结束`)).toBe(index < 8);
@@ -1117,7 +1158,7 @@ describe("extracted state and admin display components", () => {
     } finally {
       dialogSsr.inlinePortal = false;
     }
-    expect(markup).toContain("完整录播池");
+    expect(markup).toMatch(/<section\b[^>]*\baria-label="完整录播"/);
     expect(markup).toContain(full.title);
     expect(markup).toContain(`href="https://www.bilibili.com/video/${full.bvid}"`);
     expect(markup).toContain("分段录播 · 2/4 段可用");

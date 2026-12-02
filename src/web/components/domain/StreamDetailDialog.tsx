@@ -3,13 +3,16 @@ import {
   AlertCircle,
   AlertTriangle,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ExternalLink,
   Layers,
   ListVideo,
   RotateCcw,
   Scissors,
+  User,
 } from "lucide-react";
+import { Link } from "react-router";
 import { formatSeconds } from "@/shared/bilibili";
 import type { PublicStreamDetailDto } from "@/shared/types";
 import {
@@ -23,6 +26,7 @@ import {
   formatStreamDuration,
   safeBuildBilibiliVideoUrl,
 } from "@/web/api/public";
+import { CoverMedia } from "@/web/components/CoverMedia";
 import {
   Badge,
   Button,
@@ -40,9 +44,83 @@ import { ClipCollectionPanel } from "./ClipCollectionPanel";
 import {
   BrokenRecordingsDisclosure,
   RecordingMissingNotice,
-  RecordingSourceRow,
 } from "./RecordingItem";
-import { WorkCompactRow } from "./WorkCard";
+
+const WEEKDAY_LABELS = [
+  "周日",
+  "周一",
+  "周二",
+  "周三",
+  "周四",
+  "周五",
+  "周六",
+] as const;
+
+function formatStreamDateWithWeekday(streamDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(streamDate);
+  if (!match) return streamDate;
+  const [, y, m, d] = match;
+  const dow = new Date(
+    Date.UTC(Number(y), Number(m) - 1, Number(d)),
+  ).getUTCDay();
+  const weekday = WEEKDAY_LABELS[dow];
+  return weekday ? `${streamDate} ${weekday}` : streamDate;
+}
+
+function formatWorkProgressSubtitle(
+  progressNote: string | null,
+  episodeEnd: number | null,
+): string | null {
+  const trimmed = progressNote?.trim();
+  if (trimmed) {
+    return trimmed.replace(/\b(EP\s*)(\d+)\s*[-–—~]\s*\2\b/gi, "$1$2");
+  }
+  return episodeEnd !== null ? `EP${episodeEnd}` : null;
+}
+
+function StreamDetailDialogSkeleton() {
+  return (
+    <div aria-label="正在加载直播场次详情" className="space-y-5">
+      {/* 关联作品 2 列卡片骨架 */}
+      <div className="space-y-2.5">
+        <Skeleton className="h-3.5 w-20" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className="flex items-center gap-3 p-2 rounded-control border border-line bg-surface-muted/35"
+            >
+              <Skeleton className="w-20 sm:w-24 aspect-video shrink-0 rounded-control" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="h-3 w-1/2" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 双分段 Tab 与圆角录播列表骨架 */}
+      <div className="space-y-3.5">
+        <Skeleton className="h-9 w-48 rounded-lg" />
+        <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className="flex items-center gap-3 sm:gap-3.5 p-2.5 sm:p-3"
+            >
+              <Skeleton className="w-28 sm:w-32 aspect-video shrink-0 rounded-control" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
   if (slot.kind === "missing" || slot.kind === "missing-range") {
@@ -124,45 +202,34 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
   }
 
   return (
-    <li className="px-3.5 py-3">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-          <span className="inline-flex items-center justify-center w-fit sm:min-w-[4.25rem] shrink-0 rounded-control border border-line-accent bg-accent-soft px-2 py-0.5 text-xs font-semibold leading-snug text-ink tabular-nums">
-            {partBadgeText}
-          </span>
+    <li>
+      <a
+        href={safeBuildBilibiliVideoUrl(video.bvid)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="group flex items-center gap-2.5 sm:gap-3 px-3.5 py-2.5 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
+      >
+        <span className="inline-flex items-center justify-center shrink-0 sm:min-w-[4.25rem] rounded-control border border-line-accent bg-accent-soft px-2 py-0.5 text-xs font-semibold leading-snug text-accent-soft-text tabular-nums">
+          {partBadgeText}
+        </span>
 
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-sm font-medium text-ink line-clamp-2 leading-snug">
-              {video.title}
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="text-sm font-medium text-ink line-clamp-2 leading-snug group-hover:text-accent transition-colors duration-150">
+            {video.title}
+          </p>
+          {metaItems.length > 0 && (
+            <p className="text-xs text-ink-muted truncate tabular-nums">
+              {metaItems.join(" · ")}
             </p>
-            {metaItems.length > 0 && (
-              <p className="text-xs text-ink-muted truncate tabular-nums">
-                {metaItems.join(" · ")}
-              </p>
-            )}
-          </div>
+          )}
         </div>
 
-        <Button
-          asChild
-          variant="outline"
-          size="sm"
-          className="shrink-0 self-start sm:self-center tabular-nums"
-        >
-          <a
-            href={safeBuildBilibiliVideoUrl(video.bvid)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>直跳 B 站</span>
-            <ExternalLink
-              className="size-3.5"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          </a>
-        </Button>
-      </div>
+        <ExternalLink
+          className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors duration-150"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+      </a>
     </li>
   );
 }
@@ -246,7 +313,6 @@ export function StreamDetailDialog({
 }: StreamDetailDialogProps) {
   const headingIdBase = useId();
   const worksHeadingId = `${headingIdBase}-works`;
-  const videosHeadingId = `${headingIdBase}-videos`;
   const chaptersHeadingId = `${headingIdBase}-chapters`;
   const recordingsTabId = `${headingIdBase}-tab-recordings`;
   const clipsTabId = `${headingIdBase}-tab-clips`;
@@ -310,20 +376,21 @@ export function StreamDetailDialog({
   const durationLabel = activeDetail
     ? formatStreamDuration(activeDetail.durationSec)
     : null;
+  const formattedDateWithWeekday = activeDetail
+    ? formatStreamDateWithWeekday(activeDetail.streamDate)
+    : null;
+
+  const fallbackWork = activeDetail?.works[0]?.work ?? null;
+  const fallbackWorkCoverUrl = fallbackWork?.coverUrl ?? null;
+  const fallbackWorkPosterUrl = fallbackWork?.posterUrl ?? null;
+
+  const recordingsTabLabel =
+    videosWithChapters.length > 0 ? "录播与目录" : "完整录播";
 
   const recordingsAndChaptersContent = activeDetail ? (
-    <div className="space-y-6">
-      {/* 2. 完整录播池 */}
-      <section aria-labelledby={videosHeadingId} className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id={videosHeadingId}
-            className="text-xs font-semibold uppercase tracking-wide text-ink-muted"
-          >
-            完整录播池
-          </h3>
-        </div>
-
+    <div className="space-y-5">
+      {/* 完整录播（去重小标题，仅保留无障碍区域标签） */}
+      <section aria-label="完整录播" className="space-y-3">
         {activeGroups.length === 0 ? (
           <RecordingMissingNotice
             reason={brokenVideos.length > 0 ? "broken" : "missing"}
@@ -332,12 +399,69 @@ export function StreamDetailDialog({
         ) : (
           <div className="space-y-3">
             {singleActiveGroups.length > 0 && (
-              <ul className="divide-y divide-line border-t border-b border-line">
+              <ul className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
                 {singleActiveGroups.map((group) => {
                   const video = group.activeVideos[0] ?? group.videos[0];
                   return (
                     <li key={group.id}>
-                      <RecordingSourceRow video={video} />
+                      <a
+                        href={safeBuildBilibiliVideoUrl(video.bvid)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center gap-3 sm:gap-3.5 p-2.5 sm:p-3 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
+                      >
+                        <div className="w-28 sm:w-32 shrink-0">
+                          <CoverMedia
+                            sizePreset="thumb"
+                            sizes="(min-width: 640px) 128px, 112px"
+                            framed
+                            coverUrl={
+                              video.coverUrl?.trim() || fallbackWorkCoverUrl
+                            }
+                            posterUrl={fallbackWorkPosterUrl}
+                            title={video.title}
+                            fallbackLabel="录播"
+                            className="transition-[border-color] duration-150 group-hover:border-line-strong"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-sm font-medium text-ink leading-snug line-clamp-2 group-hover:text-accent transition-colors duration-150">
+                            {video.title}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted tabular-nums">
+                            <span className="inline-flex items-center gap-1 min-w-0">
+                              <User
+                                className="size-3 shrink-0"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">
+                                {video.uploaderName}
+                              </span>
+                            </span>
+                            {video.pages.length > 1 && (
+                              <>
+                                <span
+                                  aria-hidden="true"
+                                  className="text-line-strong select-none"
+                                >
+                                  ·
+                                </span>
+                                <span className="shrink-0">
+                                  共 {video.pages.length}P
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <ExternalLink
+                          className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors duration-150"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </a>
                     </li>
                   );
                 })}
@@ -362,7 +486,7 @@ export function StreamDetailDialog({
         )}
       </section>
 
-      {/* 3. 可选课代表目录（仅当存在条目时渲染） */}
+      {/* 可选课代表目录（仅当存在条目时渲染） */}
       {videosWithChapters.length > 0 && (
         <section aria-labelledby={chaptersHeadingId} className="space-y-3">
           <div className="flex items-center gap-1.5">
@@ -409,7 +533,7 @@ export function StreamDetailDialog({
                     </span>
                   </div>
 
-                  <ul className="divide-y divide-line border-t border-b border-line">
+                  <ul className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
                     {visibleItems.map((item, idx) => (
                       <li key={`${item.page}-${item.startSec}-${idx}`}>
                         <a
@@ -419,18 +543,18 @@ export function StreamDetailDialog({
                           })}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-2 flex items-center gap-2.5 min-w-0 hover:bg-surface-elevated/50 transition-colors duration-150 ui-focus-ring"
+                          className="group px-3 py-2 flex items-center gap-2.5 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
                         >
-                          <span className="ui-timestamp shrink-0 tabular-nums">
+                          <span className="shrink-0 rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-mono text-ink-secondary tabular-nums">
                             {hasMultiplePages
                               ? `P${item.page} ${formatSeconds(item.startSec)}`
                               : formatSeconds(item.startSec)}
                           </span>
-                          <span className="text-sm text-ink truncate flex-1 min-w-0">
+                          <span className="text-sm text-ink truncate flex-1 min-w-0 group-hover:text-accent transition-colors duration-150">
                             {item.title}
                           </span>
                           <ExternalLink
-                            className="size-3.5 shrink-0 text-ink-muted"
+                            className="size-3.5 shrink-0 text-ink-muted group-hover:text-ink transition-colors duration-150"
                             strokeWidth={1.75}
                             aria-hidden="true"
                           />
@@ -492,16 +616,36 @@ export function StreamDetailDialog({
         <DialogHeader>
           {activeDetail ? (
             <>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted tabular-nums pr-8">
                 <span className="font-medium text-ink-secondary">
-                  {activeDetail.streamDate}
+                  {formattedDateWithWeekday}
                 </span>
                 {activeDetail.startTime && (
-                  <span>{activeDetail.startTime} 开播</span>
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="text-line-strong select-none"
+                    >
+                      ·
+                    </span>
+                    <span>{activeDetail.startTime} 开播</span>
+                  </>
                 )}
-                {durationLabel && <span>{durationLabel}</span>}
+                {durationLabel && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="text-line-strong select-none"
+                    >
+                      ·
+                    </span>
+                    <span>{durationLabel}</span>
+                  </>
+                )}
               </div>
-              <DialogTitle className="pr-2">{activeDetail.title}</DialogTitle>
+              <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug break-words pr-8">
+                {activeDetail.title}
+              </DialogTitle>
               <DialogDescription className="sr-only">
                 单场直播详情与录播源列表
               </DialogDescription>
@@ -517,7 +661,9 @@ export function StreamDetailDialog({
             </>
           ) : (
             <>
-              <DialogTitle>直播场次详情</DialogTitle>
+              <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug pr-8">
+                直播场次详情
+              </DialogTitle>
               <DialogDescription className="sr-only">
                 {loading
                   ? "正在读取直播场次详情"
@@ -529,15 +675,9 @@ export function StreamDetailDialog({
           )}
         </DialogHeader>
 
-        <DialogBody className="space-y-6 [scrollbar-gutter:stable]">
+        <DialogBody className="space-y-5 [scrollbar-gutter:stable]">
           {loading ? (
-            <div aria-label="正在加载直播场次详情" className="space-y-4">
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-20 w-full rounded-control" />
-              <Skeleton className="h-5 w-32" />
-              <Skeleton className="h-14 w-full rounded-control" />
-              <Skeleton className="h-14 w-full rounded-control" />
-            </div>
+            <StreamDetailDialogSkeleton />
           ) : error ? (
             <div
               role="alert"
@@ -568,7 +708,7 @@ export function StreamDetailDialog({
             </div>
           ) : (
             <>
-              {/* 1. 当晚关联作品 */}
+              {/* 1. 当晚关联作品（2 列紧凑小卡网格） */}
               {activeDetail.works.length > 0 && (
                 <section aria-labelledby={worksHeadingId} className="space-y-2.5">
                   <h3
@@ -577,32 +717,60 @@ export function StreamDetailDialog({
                   >
                     当晚关联作品
                   </h3>
-                  <div className="divide-y divide-line border-t border-b border-line">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {activeDetail.works.map((sw) => {
-                      const subtitle =
-                        sw.progressNote?.trim() ||
-                        (sw.episodeEnd !== null ? `EP${sw.episodeEnd}` : null);
+                      const subtitle = formatWorkProgressSubtitle(
+                        sw.progressNote,
+                        sw.episodeEnd,
+                      );
 
                       return (
-                        <WorkCompactRow
+                        <Link
                           key={sw.workId}
-                          work={sw.work}
-                          subtitle={subtitle}
                           to={`/works/${encodeURIComponent(sw.work.slug)}`}
-                          onNavigate={onNavigateWork}
-                        />
+                          onClick={onNavigateWork}
+                          className="group flex items-center gap-3 min-w-0 p-2 rounded-control border border-line bg-surface-muted/35 hover:bg-surface-muted/70 hover:border-line-strong transition-colors duration-150 ui-focus-ring"
+                        >
+                          <div className="w-20 sm:w-24 shrink-0">
+                            <CoverMedia
+                              sizePreset="thumb"
+                              sizes="(min-width: 640px) 96px, 80px"
+                              coverUrl={sw.work.coverUrl}
+                              posterUrl={sw.work.posterUrl}
+                              title={sw.work.title}
+                              className="transition-[border-color] duration-150 group-hover:border-line-strong"
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="text-sm font-medium text-ink leading-snug line-clamp-2 group-hover:text-accent transition-colors duration-150">
+                              {sw.work.title}
+                            </p>
+                            {subtitle && (
+                              <p className="text-xs text-ink-secondary truncate tabular-nums">
+                                {subtitle}
+                              </p>
+                            )}
+                          </div>
+
+                          <ChevronRight
+                            className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors duration-150"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </Link>
                       );
                     })}
                   </div>
                 </section>
               )}
 
-              {/* 2. 录播与目录 / 相关切片（双分段切换） */}
-              <div className="space-y-4">
+              {/* 2. 录播与目录 / 相关切片（始终保留双分段切换） */}
+              <div className="space-y-3.5">
                 <div
                   role="tablist"
                   aria-label="直播录播与相关切片切换"
-                  className="inline-flex items-center rounded-control border border-line bg-surface-muted p-0.5 shrink-0"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-muted/70 p-0.5 shrink-0"
                 >
                   <button
                     id={recordingsTabId}
@@ -617,13 +785,13 @@ export function StreamDetailDialog({
                       })
                     }
                     className={cn(
-                      "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+                      "inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
                       activeTab === "recordings"
                         ? "bg-surface text-ink shadow-card"
                         : "text-ink-secondary hover:text-ink",
                     )}
                   >
-                    <span>录播与目录</span>
+                    <span>{recordingsTabLabel}</span>
                   </button>
 
                   <button
@@ -639,7 +807,7 @@ export function StreamDetailDialog({
                       })
                     }
                     className={cn(
-                      "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+                      "inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
                       activeTab === "clips"
                         ? "bg-surface text-ink shadow-card"
                         : "text-ink-secondary hover:text-ink",
@@ -651,16 +819,18 @@ export function StreamDetailDialog({
                       aria-hidden="true"
                     />
                     <span>相关切片</span>
-                    {activeDetail.clips.length > 0 && <span
-                      className={cn(
-                        "text-[11px]",
-                        activeTab === "clips"
-                          ? "text-ink-secondary"
-                          : "text-ink-muted",
-                      )}
-                    >
-                      {activeDetail.clips.length}
-                    </span>}
+                    {activeDetail.clips.length > 0 && (
+                      <span
+                        className={cn(
+                          "text-[11px]",
+                          activeTab === "clips"
+                            ? "text-ink-secondary"
+                            : "text-ink-muted",
+                        )}
+                      >
+                        {activeDetail.clips.length}
+                      </span>
+                    )}
                   </button>
                 </div>
 
