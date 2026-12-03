@@ -15,7 +15,7 @@
 | **国内访问稳定性** | 依赖 Cloudflare 免费版 Anycast 泛播节点，国内三网晚高峰丢包与握手抖动明显 | 域名解析启用 Cloudflare **灰云（仅 DNS）**，国内访客三网直连香港轻量服务器，低延迟稳态响应 |
 | **海外作品封面裂图** | 数据库直存 TMDB / Bangumi / Steam / AniList 原图 URL，国内浏览器直连海外图床大面积超时裂图 | 容器内置 `/api/media/proxy` 海外图片同域磁盘缓存代理，香港机高速回源落盘，国内访客同域直连秒出 |
 | **服务器资源复用** | 受限于 D1/Workers 专有运行时绑定与本地模拟割裂 | 充分复用已有香港直连轻量服务器（2C2G / 50GB SSD / 1TB 月流量 / 30Mbps 峰值，免 ICP 备案，Docker + Caddy 环境完备，内存与磁盘余量充裕） |
-| **多协管同好授权** | 绑定 Cloudflare Access Zero Trust，同好协管需配置海外邮箱收验证码，上手门槛高且偶发收信延迟 | 自建 **B 站官方客户端扫码验 UID 鉴权 + 两级白名单（`owner` / `editor`）**，站长后台填 UID 即刻授权、一键秒级吊销 |
+| **多协管同好授权与审计** | 绑定 Cloudflare Access Zero Trust，同好协管需配置海外邮箱收验证码，上手门槛高、偶发收信延迟且缺乏细粒度操作留痕 | 自建 **B 站官方客户端扫码验 UID + 协管专属限时一次性登录码 + 两级白名单（`owner` / `editor`）+ 后台写操作全量审计日志**，站长填 UID 即刻授权、可按需签发免扫码一次性登录码、一键秒级吊销且全程可追溯 |
 
 ### 1.2 坚守不变的工程与业务红线
 
@@ -111,13 +111,15 @@
 
 ---
 
-### 3.2 B 站官方扫码验 UID 鉴权与两级协管体系
+### 3.2 B 站扫码验 UID、协管一次性登录码、两级权限与操作审计体系
 
-彻底移除 Cloudflare Access JWT 校验，改为同好零门槛、无密码泄漏风险、不留存任何 B 站敏感凭据的 **B 站客户端扫码验身 + 本地签名会话** 体系。
+彻底移除 Cloudflare Access JWT 校验，改为同好零门槛、无密码泄漏风险、不留存任何 B 站敏感凭据的 **B 站客户端扫码验身 + 协管专属限时一次性登录码 + 本地签名会话 + 后台全量写操作审计** 体系。
 
-#### 3.2.1 新增第 13 张核心表 `admin_users`（迁移 `0006`）
+#### 3.2.1 新增第 13–15 张核心表（迁移 `0006`，全库共 15 张核心表）
 
-在 `src/server/db/schema.ts` 新增 `adminUsers` 表，并通过 `drizzle-kit generate` 生成 `0006_*.sql` 迁移：
+在 `src/server/db/schema.ts` 同批新增 `adminUsers`、`adminLoginCodes`、`adminAuditLogs` 3 张表（全库核心表由 12 张扩展至 **15 张**），并通过 `drizzle-kit generate` 生成 `0006_*.sql` 迁移：
+
+1. **第 13 张核心表：`admin_users`（管理员白名单）**
 
 | 列名 (`snake_case`) | SQLite 类型 | 约束与默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -127,17 +129,58 @@
 | `role` | `TEXT` | `NOT NULL DEFAULT 'editor'` | 角色枚举：`'owner'` \| `'editor'` |
 | `is_active` | `INTEGER` | `NOT NULL DEFAULT 1` | 启用状态：`1` 启用 / `0` 禁用（禁用后既有 Cookie 立即失效） |
 | `note` | `TEXT` | `NULL` | 内部备注（如协管分工说明） |
-| `last_login_at` | `TEXT` | `NULL` | 最近一次扫码成功登录的 ISO-8601 时间戳 |
+| `last_login_at` | `TEXT` | `NULL` | 最近一次成功登录（扫码或一次性登录码）的 ISO-8601 时间戳 |
 | `created_at` | `TEXT` | `NOT NULL` | 创建时间（ISO-8601） |
 | `updated_at` | `TEXT` | `NOT NULL` | 更新时间（ISO-8601） |
 
+2. **第 14 张核心表：`admin_login_codes`（协管专属限时一次性登录码）**
+
+| 列名 (`snake_case`) | SQLite 类型 | 约束与默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `TEXT` | `PRIMARY KEY` | 登录码记录唯一主键 |
+| `target_uid` | `TEXT` | `NOT NULL REFERENCES admin_users(uid) ON DELETE CASCADE` | 目标协管 B 站数字 UID（外键关联 `admin_users.uid`，级联删除） |
+| `code_hash` | `TEXT` | `NOT NULL UNIQUE` | 使用 `HMAC-SHA256(SESSION_SECRET, normalizedCode)` 计算的哈希值，**绝不明文落盘** |
+| `issued_by_uid` | `TEXT` | `NULL` | 签发者 UID（应急口令登录或本地开发跳过模式可为 `NULL`） |
+| `issued_by_name` | `TEXT` | `NOT NULL` | 签发者当时的昵称快照 |
+| `expires_at` | `TEXT` | `NOT NULL` | ISO-8601 过期时间 |
+| `used_at` | `TEXT` | `NULL` | 消费核销时间（ISO-8601）；非空表示已核销 |
+| `revoked_at` | `TEXT` | `NULL` | 作废/吊销时间（ISO-8601）；非空表示已失效 |
+| `created_at` | `TEXT` | `NOT NULL` | 创建时间（ISO-8601） |
+
+- **索引**：`idx_admin_login_codes_target_created` (`target_uid`, `created_at`)
+
+3. **第 15 张核心表：`admin_audit_logs`（后台操作审计日志，Append-Only 只增不改不删）**
+
+| 列名 (`snake_case`) | SQLite 类型 | 约束与默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `TEXT` | `PRIMARY KEY` | 审计日志唯一主键 |
+| `actor_uid` | `TEXT` | `NULL` | 操作人 UID（应急口令登录或本地开发跳过模式为 `NULL`） |
+| `actor_name` | `TEXT` | `NOT NULL` | 操作当时的昵称快照（防止日后改名或移除协管后无法追溯） |
+| `actor_role` | `TEXT` | `NOT NULL` | 操作当时的角色枚举：`'owner'` \| `'editor'` |
+| `actor_auth_mode` | `TEXT` | `NOT NULL` | 登录方式枚举：`'bilibili-qr'` \| `'one-time-code'` \| `'emergency-password'` \| `'dev-bypass'` |
+| `action` | `TEXT` | `NOT NULL` | 语义化操作枚举（如 `stream.publish`、`stream.archive`、`stream.update`、`stream.delete`、`work.create`、`work.update`、`work.delete`、`video.upsert`、`clip.create`、`clip.delete`、`tracked_up.upsert`、`contributor.upsert`、`blocklist.add`、`blocklist.remove`、`admin_user.create`、`admin_user.update`、`admin_user.delete`、`admin_user.issue_login_code`、`admin_user.revoke_login_code`、`settings.update`、`auth.bilibili_login`、`auth.one_time_login`、`auth.emergency_login` 等） |
+| `target_type` | `TEXT` | `NOT NULL` | 目标资源类型：`'stream'` \| `'work'` \| `'video'` \| `'clip'` \| `'tracked_up'` \| `'contributor'` \| `'blocklist'` \| `'admin_user'` \| `'settings'` \| `'auth'` |
+| `target_id` | `TEXT` | `NULL` | 目标记录主键或唯一标识 |
+| `target_label` | `TEXT` | `NULL` | 目标可读标题/名称快照（即使原记录被删仍可读懂） |
+| `detail_json` | `TEXT` | `NULL` | `camelCase` JSON，仅记录精简的关键变更字段/参数摘要，**严禁写入明文登录码、口令、Cookie 等敏感凭据** |
+| `created_at` | `TEXT` | `NOT NULL` | 创建时间（ISO-8601） |
+
+- **索引**：
+  - `idx_admin_audit_logs_created` (`created_at`)
+  - `idx_admin_audit_logs_actor_created` (`actor_uid`, `created_at`)
+  - `idx_admin_audit_logs_target` (`target_type`, `target_id`, `created_at`)
+
 #### 3.2.2 共享契约升级与两级角色矩阵
 
-升级 `src/shared/types.ts` 中的 `AdminUser`（同步新增协管管理 DTO `AdminUserRecordDto`）：
+升级 `src/shared/types.ts` 中的管理员身份、协管白名单、一次性登录码与操作审计 DTO 契约：
 
 ```ts
 export type AdminRole = "owner" | "editor";
-export type AdminAuthMode = "bilibili-qr" | "emergency-password" | "dev-bypass";
+export type AdminAuthMode =
+  | "bilibili-qr"
+  | "one-time-code"
+  | "emergency-password"
+  | "dev-bypass";
 
 export interface AdminUser {
   uid: string | null;
@@ -146,16 +189,70 @@ export interface AdminUser {
   role: AdminRole;
   authMode: AdminAuthMode;
 }
+
+export interface AdminUserRecordDto {
+  uid: string;
+  name: string;
+  avatarUrl: string | null;
+  role: AdminRole;
+  isActive: boolean;
+  isEnvOwner: boolean;
+  note: string | null;
+  lastLoginAt: string | null;
+  activeLoginCodeExpiresAt: string | null; // 仅标识是否存在未用且未过期的有效码及过期时间，不含明文
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminLoginCodeIssueDto {
+  targetUid: string;
+  code: string; // 仅在签发响应时一次性返回明文（如 MIDORI-XXXX-XXXX-XXXX-XXXX）
+  expiresAt: string;
+}
+
+export type AdminAuditTargetType =
+  | "stream"
+  | "work"
+  | "video"
+  | "clip"
+  | "tracked_up"
+  | "contributor"
+  | "blocklist"
+  | "admin_user"
+  | "settings"
+  | "auth";
+
+export interface AdminAuditLogDto {
+  id: string;
+  actorUid: string | null;
+  actorName: string;
+  actorRole: AdminRole;
+  actorAuthMode: AdminAuthMode;
+  action: string;
+  targetType: AdminAuditTargetType;
+  targetId: string | null;
+  targetLabel: string | null;
+  detailJson: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface AdminAuditLogListResponse {
+  items: AdminAuditLogDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
 ```
 
-| 能力模块 | `owner`（主管理员） | `editor`（协管同好） | 权限边界说明 |
+| 能力模块 | `owner`（主管理员 / 站长） | `editor`（协管 / 审核同好） | 权限边界与顶导可见性说明 |
 | --- | --- | --- | --- |
-| **身份来源** | 环境变量 `ADMIN_OWNER_UIDS`（逗号分隔，最高优先级保底）或应急口令登录 | 主管理员在后台「管理员」面板录入 UID 授权 | 环境变量指定的 `owner` 不可被后台误删或降权锁定 |
-| **日常编目与运营**（收件箱、作品、场次、录播、切片、`tracked_ups`、致谢、黑名单） | 允许 | 允许 | 覆盖全部日常补档审核、元数据换图换源与噪音治理 |
-| **协管白名单管理**（`/api/admin/users*`） | **允许** | **禁止（403）** | 仅 `owner` 可查看、新增、启停、备注或移除协管 |
-| **系统敏感设置**（`/api/admin/settings*`） | **允许** | **禁止（403）** | 保护全局快捷标签、检索源开关与切片自动上架阈值 |
+| **身份来源与登录方式** | 环境变量 `ADMIN_OWNER_UIDS`（逗号分隔，最高优先级保底）扫码登录，或应急口令登录（**严禁使用一次性登录码**） | 站长在后台「管理员」面板录入 UID 授权；支持 B 站扫码或使用站长签发的限时一次性登录码登录 | 环境变量固化的 `owner` 不可被后台误删或降权锁定 |
+| **日常编目与运营**（审核收件箱、作品、场次、录播、切片、`tracked_ups`、致谢、黑名单） | 允许 | 允许 | 覆盖全部日常补档审核、元数据换图换源与噪音治理；所有写操作统一写入审计日志 |
+| **管理员白名单与协管一次性登录码签发**（`/api/admin/users*`） | **允许（顶导可见「管理员」）** | **禁止（403，顶导隐藏）** | 仅 `owner` 可查看、新增、启停、备注、移除协管，以及为启用态 `editor` 生成/吊销一次性登录码 |
+| **独立「操作日志」视图与审计查询**（`/api/admin/audit-logs*`） | **允许（顶导可见「日志」）** | **禁止（403，顶导隐藏）** | 仅 `owner` 可查阅、筛选与展开核对全站后台写操作及登录审计记录 |
+| **系统敏感设置**（`/api/admin/settings*`） | **允许（顶导可见「设置」）** | **禁止（403，顶导隐藏）** | 仅 `owner` 可修改全局快捷标签、检索源开关与切片自动上架阈值 |
 
-#### 3.2.3 公开认证路由 `/api/auth/*` 与“即验即焚”零凭据安全设计
+#### 3.2.3 公开认证路由 `/api/auth/*`、协管一次性登录码与“即验即焚”零凭据设计
 
 1. **`POST /api/auth/bilibili/qr`（申请扫码二维码）**
    - 服务端请求 `GET https://passport.bilibili.com/x/passport-login/web/qrcode/generate`，向前端返回 `{ ok: true, url, qrcodeKey }`（前端使用本地轻量二维码组件渲染，不依赖第三方二维码图片外链）。
@@ -168,29 +265,62 @@ export interface AdminUser {
        1. **二次权威核验**：携带临时 `SESSDATA` 请求 `GET https://api.bilibili.com/x/web-interface/nav`，获取服务端权威返回的 `mid`（UID）、`uname`（昵称）与 `face`（头像）。
        2. **`finally` 无条件当场销毁 B 站会话**：无论后续白名单比对通过或报错，**必须在 `finally` 块中携带临时 `SESSDATA` + `bili_jct` 调用 `POST https://passport.bilibili.com/login/exit/v2`（表单字段 `biliCSRF=<bili_jct>`）立即注销该次 B 站 Web 登录态**，服务端内存与磁盘**绝不落盘存储任何 B 站 Cookie 或 Token**。
        3. **白名单准入判定**：检查 `String(mid)` 是否命中环境变量 `ADMIN_OWNER_UIDS`（角色定为 `owner`，自动 upsert 同步 `admin_users` 资料）或 `admin_users` 表中 `is_active === 1` 的记录；若未命中或已禁用，返回 `403` 及明确提示 `"当前 B 站账号（UID: <mid>）未获后台授权，请将该 UID 发给站长添加白名单"`。
-       4. **签发本地会话**：验证通过后更新 `name`、`avatar_url`（去参数 `https://` 原图）与 `last_login_at`，签发基于 `SESSION_SECRET` 的 HMAC-SHA256 签名 Cookie（`midori_admin_session`，含 `uid`、`authMode`、`iat`、`exp`，30 天有效，属性强制 `HttpOnly; Path=/; SameSite=Lax`，生产环境自动加 `Secure`）。
+       4. **签发本地会话与审计留痕**：验证通过后更新 `name`、`avatar_url`（去参数 `https://` 原图）、`last_login_at` 并写入 `auth.bilibili_login` 审计日志，签发基于 `SESSION_SECRET` 的 HMAC-SHA256 签名 Cookie（`midori_admin_session`，含 `uid`、`authMode: "bilibili-qr"`、`iat`、`exp`，30 天有效，属性强制 `HttpOnly; Path=/; SameSite=Lax`，生产环境自动加 `Secure`）。
 
-3. **`POST /api/auth/emergency-login`（主管理员应急口令兜底）**
+3. **协管专属「限时一次性登录码」签发、吊销与原子兑换（绕过 B 站扫码，严禁为站长生成）**
+   - **签发与吊销接口（仅 `owner` 可调，`requireOwner` 守卫）**：
+     - `POST /api/admin/users/:uid/login-code`：为目标协管签发限时一次性登录码；有效期支持站长按需选择（默认 `15 分钟`，可选 `15 分钟` / `1 小时` / `24 小时`，服务端强制硬上限不超过 `24 小时`）。
+     - `DELETE /api/admin/users/:uid/login-code`：立即吊销该协管名下当前未使用的有效登录码（标记 `revoked_at`），并写入 `admin_user.revoke_login_code` 审计日志。
+   - **严格禁止为站长（`owner`）生成**：服务端接口层强拦截——凡目标 `uid` 命中环境变量 `ADMIN_OWNER_UIDS`、`admin_users.role === "owner"`、或等于当前登录 `owner` 自身 `uid`，一律直接返回 `403` 拒绝；且目标协管必须已存在于 `admin_users` 并处于 `is_active === 1` 启用态。
+   - **高熵生成、旧码自动作废与零明文落盘**：
+     - 采用不少于 128-bit 熵的密码学安全随机数生成无歧义大写字符集（剔除 `0/O/1/I/L`），格式化为可读分组 `MIDORI-XXXX-XXXX-XXXX-XXXX`。
+     - 数据库仅存储 `HMAC-SHA256(SESSION_SECRET, normalizedCode)` 摘要（`code_hash`）；**明文码仅在生成响应（`AdminLoginCodeIssueDto`）中返回一次**供站长复制，此后接口仅在 `AdminUserRecordDto.activeLoginCodeExpiresAt` 返回是否存在未过期有效码及过期时间，绝不支持再次查看明文。
+     - 为同一协管签发新登录码时，在同一 SQLite 事务内自动将该协管此前所有未使用且未过期的旧码标记 `revoked_at` 并记录 `admin_user.issue_login_code` 审计日志（`detail_json` 仅记 `expiresAt` 等元数据，严禁写入明文码），杜绝多码并存。
+   - **公开兑换接口 `POST /api/auth/one-time-login`**：
+     - 请求体 `{ code: string }`，服务端规范化去除空白与连字符 `-` 并忽略大小写后计算 `code_hash`。
+     - 施加独立单 IP 滑动窗口防爆破限流（例如 15 分钟内连续失败 5 次即冷却锁定）。
+     - **原子防重放消费**：在 SQLite `db.transaction` 事务中执行条件更新（`WHERE code_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`）并校验受影响行数为 `1`，彻底杜绝并发重放；同时在同一事务内实时复核目标 `target_uid` 依然不是 `owner`（未命中 `ADMIN_OWNER_UIDS` 且 `admin_users.role === 'editor'`）且 `is_active === 1`。
+     - 核销通过后更新 `admin_users.last_login_at`、写入 `auth.one_time_login` 审计日志，签发标准 `midori_admin_session` 本地签名 Cookie（`authMode: "one-time-code"`）。
+
+4. **`POST /api/auth/emergency-login`（主管理员应急口令兜底）**
    - 当 B 站通行证接口短暂维护或海外出口偶发波动时，允许站长输入环境变量 `ADMIN_FALLBACK_PASSWORD` 应急登录（若未配置或为空字符串则该端点直接返回 `503` 关闭）。
-   - 采用 `crypto.timingSafeEqual` 常量时间摘要比对，并施加严格单 IP 滑动窗口防爆破限流（例如 15 分钟内连续失败 5 次即锁定冷却）；通过后签发 `role: "owner", authMode: "emergency-password"` 会话。
+   - 采用 `crypto.timingSafeEqual` 常量时间摘要比对，并施加严格单 IP 滑动窗口防爆破限流（例如 15 分钟内连续失败 5 次即锁定冷却）；通过后写入 `auth.emergency_login` 审计日志并签发 `role: "owner", authMode: "emergency-password"` 会话。
 
-4. **`POST /api/auth/logout`（安全退出）**
+5. **`POST /api/auth/logout`（安全退出）**
    - 立即清除 `midori_admin_session` Cookie 并返回 `{ ok: true }`。
 
-5. **每次请求实时鉴权与秒级吊销（`src/server/middleware/auth.ts`）**
-   - 替代原 `access.ts`：每次请求 `/api/admin/*` 时，除验签会话 Cookie 未篡改且未过期外，对 `bilibili-qr` 会话**实时查询本地 SQLite**（微秒级开销）核对 `uid` 仍处于 `ADMIN_OWNER_UIDS` 或 `admin_users.is_active === 1`；一旦站长禁用或移除某位协管，其浏览器存量 Cookie **下一秒立即返回 `401/403` 失效**。
+6. **每次请求实时鉴权与秒级吊销（`src/server/middleware/auth.ts`）**
+   - 替代原 `access.ts`：每次请求 `/api/admin/*` 时，除验签会话 Cookie 未篡改且未过期外，对 `bilibili-qr` 与 `one-time-code` 会话**实时查询本地 SQLite**（微秒级开销）核对 `uid` 仍处于启用授权状态（`bilibili-qr` 核对命中 `ADMIN_OWNER_UIDS` 或 `admin_users.is_active === 1`；`one-time-code` 额外强制核对未命中 `ADMIN_OWNER_UIDS` 且 `role === 'editor'` 且 `is_active === 1`）；一旦站长禁用或移除某位协管，其浏览器存量 Cookie **下一秒立即返回 `401/403` 失效**。
    - 本地开发兜底：仅当 `NODE_ENV !== "production"` 且 `DEV_BYPASS_ACCESS=true` 时，无 Cookie 请求自动注入 `{ uid: null, name: "Local Dev", avatarUrl: null, role: "owner", authMode: "dev-bypass" }`；生产环境即使误配该变量也强制忽略。
 
-#### 3.2.4 前台扫码登录视图与后台协管管理 UI
+#### 3.2.4 后台操作审计服务与 `owner` 专属查询接口
 
-- **未登录拦截与扫码视图（`AdminLoginView.tsx`）**：访问 `/admin*` 时若 `GET /api/admin/me` 返回 `401`，在 SPA 内直接渲染符合亮/暗双主题 Token 规范的居中登录卡片：
-  - 默认展示 B 站 APP 扫码框、实时扫码状态提示（待扫码 / 已扫码请在手机确认 / 已过期点击刷新）；
-  - 底部附清晰透明的安全说明（*「仅用于核验你的 B 站 UID 是否在管理员白名单内；核验完成后服务端当场销毁临时登录态，绝不保存任何账号凭据」*）；
-  - 底部提供默认折叠的「主管理员应急口令登录」抽屉入口。
-- **后台顶栏身份栏（`AdminStudio.tsx`）**：右上角展示当前登录管理员头像（复用 `UploaderAvatar`）、昵称、角色徽标（`主管理` / `协管` / `应急模式`）与「退出登录」按钮；当 `user.role === "editor"` 时自动隐藏「设置」与「管理员」导航标签。
+1. **统一审计写入服务 `recordAdminAudit(txOrDb, entry)`（`src/server/services/adminAudit.ts`）**
+   - **记录范围**：仅记录**后台写操作与关键认证事件**（覆盖场次发布/归档/编辑/删除、作品增删改、录播与切片维护、`tracked_ups`/致谢/黑名单变更、协管增删改与登录码签发/吊销、系统设置更新，以及扫码/一次性码/应急口令登录成功），不记录日常 `GET` 只读查询。
+   - **事务一致性**：普通业务写操作尽量在同一 SQLite `db.transaction` 内随主数据原子落库（主操作成功必留痕、主操作报错自动回滚）。
+   - **快照留存与脱敏红线**：写入时固化当时的 `actor_name`、`actor_role`、`actor_auth_mode` 与 `target_label` 可读快照，确保日后协管改名、移除或目标记录被删除后依然可读可追；`detail_json` 统一采用 `camelCase` 精简摘要，**严禁写入明文登录码、应急口令、Cookie/Token 等任何敏感凭据**。
+   - **Append-Only 不可篡改**：`admin_audit_logs` 严格只增不改不删，服务端不暴露任何编辑或删除审计记录的接口。
+
+2. **审计日志查询接口 `GET /api/admin/audit-logs`（`src/server/routes/adminAuditLogs.ts`）**
+   - 仅 `owner` 可访问（`requireOwner` 守卫，`editor` 请求一律返回 `403`）。
+   - 默认按 `created_at DESC` 倒序分页返回 `AdminAuditLogListResponse`，支持按 `actorUid`、`targetType`、`action`、起止时间 `from` / `to` 与关键词 `q`（匹配 `actorName` / `targetLabel` / `targetId`）组合筛选。
+
+#### 3.2.5 前台多方式登录视图、协管发码面板与独立「日志」UI
+
+- **未登录拦截与登录视图（`AdminLoginView.tsx`）**：访问 `/admin*` 时若 `GET /api/admin/me` 返回 `401`，在 SPA 内直接渲染符合亮/暗双主题 Token 规范的居中登录卡片：
+  - 主视角保持 B 站 APP 扫码框、实时扫码状态提示（待扫码 / 已扫码请在手机确认 / 已过期点击刷新）与透明安全说明（*「仅用于核验你的 B 站 UID 是否在管理员白名单内；核验完成后服务端当场销毁临时登录态，绝不保存任何账号凭据」*）；
+  - 底部并列提供两个默认折叠的辅助入口：**「使用一次性登录码登录」**（协管粘贴 `MIDORI-...` 登录码提交核销）与 **「主管理员应急口令登录」**。
+- **后台顶栏身份栏与导航裁剪（`AdminStudio.tsx`）**：
+  - 右上角展示当前登录管理员头像（复用 `UploaderAvatar`）、昵称、角色与登录方式徽标（`主管理` / `协管` / `一次性码` / `应急模式`）及「退出登录」按钮；
+  - `owner` 顶导完整展示包含「管理员」「日志」「设置」在内的全部管理视图；当 `user.role === "editor"` 时，**顶导自动隐藏「管理员」「日志」「设置」三个导航标签**。
 - **「管理员」子面板（`AdminUsersManager.tsx`，仅 `owner` 可见）**：
   - 支持输入协管 B 站数字 UID 或空间主页链接（复用后端 `fetchBilibiliUserProfile` 自动拉取昵称与头像落库，拉取失败时允许手动填写昵称兜底）并附备注；
-  - 列表清晰区分环境变量固化的 `owner`（显示锁形只读标记）与数据库动态管理的 `editor`，支持一键启用/禁用开关（复用 UI `Switch`）、编辑备注及二次确认移除弹窗（复用 `AlertDialog` / `AdminModal`，严禁 `window.confirm`）。
+  - 列表清晰区分环境变量固化的 `owner`（显示锁形只读标记）与数据库动态管理的 `editor`，支持一键启用/禁用开关（复用 UI `Switch`）、编辑备注及二次确认移除弹窗（复用 `AlertDialog` / `AdminModal`，严禁 `window.confirm`）；
+  - **协管一次性登录码操作**：**仅在 `editor` 行提供「生成登录码」按钮（`owner` 行严禁显示该入口）**；点击后在 `AdminModal` 中选择有效期（15 分钟 / 1 小时 / 24 小时，默认 15 分钟），生成后一次性展示明文码、有效期与一键复制按钮，并明确提示关闭后不再显示明文；若某位协管当前存在未用且未过期的有效登录码，行内展示低调过期提示与「吊销」按钮。
+- **独立「日志」视图（`AdminAuditLogsManager.tsx`，仅 `owner` 可见）**：
+  - 在 `AdminStudio.tsx` 顶导中作为 **`owner` 专属独立导航视图「日志」**；
+  - 提供按操作人、模块（`targetType`）/ 动作（`action`）、时间范围与关键词的轻量筛选栏；
+  - 列表展示操作时间、操作人（复用 `UploaderAvatar` + 昵称 + 角色与登录方式徽标）、动作标签、目标对象快照及可按需展开查看的 `detailJson` 精简变更详情（严守三层双主题 Token 与组件复用纪律）。
 
 ---
 
@@ -232,7 +362,7 @@ export interface AdminUser {
 | --- | --- | --- | --- |
 | `PORT` | 否 | `3080` | 容器内 Bun HTTP 服务监听端口 |
 | `DATA_DIR` | 否 | `./data`（容器内 `/app/data`） | SQLite 数据库文件与 `image-cache/` 持久化根目录 |
-| `SESSION_SECRET` | **是（生产）** | `<至少 32 位高熵随机字符串>` | 签发与校验 `midori_admin_session` 会话 Cookie 的 HMAC-SHA256 密钥（可用 `openssl rand -hex 32` 生成） |
+| `SESSION_SECRET` | **是（生产）** | `<至少 32 位高熵随机字符串>` | 签发与校验 `midori_admin_session` 会话 Cookie 及计算 `admin_login_codes.code_hash` 的 HMAC-SHA256 密钥（可用 `openssl rand -hex 32` 生成） |
 | `ADMIN_OWNER_UIDS` | **是（生产）** | `12345678,87654321` | 主管理员 B 站数字 UID 列表（逗号分隔），扫码命中即享最高 `owner` 权限且不可被后台降权 |
 | `ADMIN_FALLBACK_PASSWORD` | 建议配置 | `<高强度应急口令>` | 主管理员应急登录口令；留空则自动禁用 `/api/auth/emergency-login` 端点 |
 | `LIVE_INGEST_TOKEN` | **是** | `<高熵 Bearer Token>` | 保护 `/api/ingest/*` 跨仓库写入与巡检接口的共享密钥（与国内 VPS `bili-live-tracker` 保持一致） |
@@ -291,23 +421,23 @@ export interface AdminUser {
 
 ```text
 [波次 1：运行时底座 + SQLite 迁移 + 共享类型契约 + 19 单测迁 Bun]
-  │  (产出：src/server/* 骨架、bun:sqlite + 0006 admin_users 表、AdminUser 新契约、bun test 全绿)
+  │  (产出：src/server/* 骨架、bun:sqlite + 0006 新增 3 张表 [全库 15 张核心表]、认证/登录码/审计新契约、bun test 全绿)
   │
   ├──────────────────────┬──────────────────────┬──────────────────────┐
   ▼                      ▼                      ▼                      ▼
-[泳道 2A：后端鉴权]    [泳道 2B：管理端 UI]   [泳道 2C：图片缓存代理] [泳道 2D：容器与运维]
-B站扫码验UID + 即验即焚 扫码登录页 + 顶栏身份栏 /api/media/proxy + LRU  Dockerfile + compose
-应急口令 + 协管CRUD接口 协管白名单管理面板      CoverMedia等透明改写 +  Caddyfile模板 + 热备脚本
-实时吊销中间件 + 单测   权限显隐控制            anilist配置补齐 + 单测  .env.example
+[泳道 2A：鉴权与审计后端] [泳道 2B：管理端 UI]   [泳道 2C：图片缓存代理] [泳道 2D：容器与运维]
+B站扫码验UID + 即验即焚   扫码/一次性码登录页 +   /api/media/proxy + LRU  Dockerfile + compose
+协管一次性登录码 + 应急口令 顶栏身份栏 + 协管发码  CoverMedia等透明改写 +  Caddyfile模板 + 热备脚本
+协管CRUD + 写操作审计日志  独立日志视图 + 权限裁剪 anilist配置补齐 + 单测  .env.example
   │                      │                      │                      │
   └──────────────────────┴──────────┬───────────┴──────────────────────┘
                                     ▼
              (唯一合流点：主控/fixer 在 src/server/index.ts 统一挂载
-              authRoutes / mediaRoutes / adminUsersRoutes)
+              authRoutes / mediaRoutes / adminUsersRoutes / adminAuditLogsRoutes)
                                     │
                                     ▼
 [波次 3：全量验收与规格文档同步]
-  ├── 泳道 3E (writer)：同步更新 SPEC.md、AGENTS.md、README 及各现行 spec/*.md 分册
+  ├── 泳道 3E (writer)：同步更新 SPEC.md、AGENTS.md、README 及各现行 spec/*.md 分册（15 张表）
   └── 泳道 3F (tester)：bun run check + 前后台双主题实机浏览器验收 + Docker 镜像试构建与容器探活
 ```
 
@@ -316,12 +446,13 @@ B站扫码验UID + 即验即焚 扫码登录页 + 顶栏身份栏 /api/media/pro
 #### 波次 1：去 Cloudflare 底座、SQLite 事务改造与单测迁移（串行地基）
 - **核心任务**：
   1. 将 `src/worker/` 整体重命名为 `src/server/`，移除 `wrangler`、`@cloudflare/*`、`vitest`、`wrangler.jsonc`、`.dev.vars.example`，切换 `package.json`、`tsconfig*.json`、`vite.config.ts` 至纯 Bun + Vite 架构。
-  2. 实现 `src/server/db/index.ts`（`bun:sqlite` + WAL/FK/busy_timeout + 启动自动 `migrate`），在 `src/server/db/schema.ts` 新增第 13 张表 `admin_users` 并生成 `drizzle/0006_*.sql` 迁移。
+  2. 实现 `src/server/db/index.ts`（`bun:sqlite` + WAL/FK/busy_timeout + 启动自动 `migrate`），在 `src/server/db/schema.ts` 同批新增第 13–15 张核心表（`admin_users`、`admin_login_codes`、`admin_audit_logs`，全库共 **15 张**核心表）并生成 `drizzle/0006_*.sql` 迁移。
   3. 将 `src/server/services/admin.ts` 与 `src/server/services/ingestReadResolve.ts` 的 2 处 `db.batch(...)` 改为 `db.transaction(...)`；改造 `src/server/routes/health.ts`、静态托管回退与进程内 2 分钟直播轮询 `livePollScheduler.ts`。
-  4. 在 `src/shared/types.ts` 先行定稿 `AdminUser`、`AdminRole`、`AdminAuthMode`、`AdminUserRecordDto` 及 `WorkLookupConfig.providers.anilist.imageBaseUrl` 共享类型契约（供波次 2 各泳道零冲突并行引用）；保留临时开发态鉴权桩使既有单测平滑过渡。
+  4. 在 `src/shared/types.ts` 先行定稿 `AdminUser`、`AdminRole`、`AdminAuthMode`（含 `"one-time-code"`）、`AdminUserRecordDto`（含 `activeLoginCodeExpiresAt`）、`AdminLoginCodeIssueDto`、`AdminAuditTargetType`、`AdminAuditLogDto`、`AdminAuditLogListResponse` 及 `WorkLookupConfig.providers.anilist.imageBaseUrl` 全部共享类型契约（供波次 2 各泳道零冲突并行引用）；保留临时开发态鉴权桩使既有单测平滑过渡。
   5. 将 `tests/` 下全部 19 个测试文件及 `tests/helpers/` 迁移至 `bun test` + 内存 `bun:sqlite`。
 - **Checkpoint 1（准出标准）**：
   - 仓库内零 `@cloudflare/*` / `wrangler` 残留引用；
+  - `0000`–`0006` SQLite 迁移在内存库下完整创建 15 张核心表及对应外键/唯一索引；
   - `bun run typecheck` 零报错、19 个既有测试套件在 `bun test` 下 100% 通过、`bun run build` 成功产出 `dist/client`。
 
 ---
@@ -332,25 +463,28 @@ B站扫码验UID + 即验即焚 扫码登录页 + 顶栏身份栏 /api/media/pro
 
 | 并行泳道 | 建议执行角色 | 独占新建 / 修改文件范围 | 核心交付物 |
 | --- | --- | --- | --- |
-| **泳道 2A：B 站扫码鉴权与协管后端** | `fixer` | `src/server/middleware/auth.ts`（替代 `access.ts`）<br>`src/server/services/bilibiliAuth.ts`<br>`src/server/services/adminUsers.ts`<br>`src/server/routes/auth.ts`<br>`src/server/routes/adminUsers.ts`<br>`src/server/routes/admin.ts`（仅为 `/settings*` 加 `requireOwner` 守卫）<br>`tests/auth-and-admin-users.test.ts`（替代原 `access.test.ts`） | `/api/auth/bilibili/qr`、`/poll`（含 `nav` 二次核验 + `finally` 无条件调 `exit/v2` 即验即焚）、`/emergency-login`（常量时间比对 + IP 限流）、`/logout`；实时查库吊销中间件；仅 `owner` 可调的 `/api/admin/users*` CRUD 接口及完整单测 |
-| **泳道 2B：扫码登录页与后台协管 UI** | `designer`（辅以 `fixer` 接 `api/admin.ts`） | `src/web/api/admin.ts`（认证与协管 API 封装，更新 401 文案）<br>`src/web/pages/admin/AdminLoginView.tsx`<br>`src/web/pages/admin/AdminUsersManager.tsx`<br>`src/web/pages/admin/AdminStudio.tsx`<br>`src/web/contexts/AdminHeaderContext.tsx` | 未登录时的双主题 B 站扫码登录视图（含二维码本地生成、过期刷新、安全透明说明、折叠应急口令登录）；顶栏当前管理员头像/昵称/角色徽标/退出按钮；`editor` 角色导航裁剪；`owner` 专属「管理员」白名单管理子面板（严守 Design Tokens，零原生弹窗） |
+| **泳道 2A：扫码/一次性码鉴权、协管与审计后端** | `fixer` | `src/server/middleware/auth.ts`（替代 `access.ts`）<br>`src/server/services/bilibiliAuth.ts`<br>`src/server/services/adminUsers.ts`<br>`src/server/services/adminLoginCodes.ts`<br>`src/server/services/adminAudit.ts`<br>`src/server/routes/auth.ts`<br>`src/server/routes/adminUsers.ts`<br>`src/server/routes/adminAuditLogs.ts`<br>`src/server/routes/admin.ts` & `src/server/services/admin.ts`（为 `/settings*` 加 `requireOwner` 守卫，并为后台各写操作统一接入 `recordAdminAudit`）<br>`tests/auth-and-admin-users.test.ts`（替代原 `access.test.ts`） | `/api/auth/bilibili/qr`、`/poll`（含 `nav` 二次核验 + `finally` 无条件调 `exit/v2` 即验即焚）、`/one-time-login`（单 IP 限流 + SQLite 事务原子核销防重放 + 实时复核非 `owner` 且启用）、`/emergency-login`（常量时间比对 + IP 限流）、`/logout`；实时查库吊销中间件；仅 `owner` 可调的 `/api/admin/users*`（含仅限 `editor` 的登录码签发/旧码自动作废/吊销，严禁为 `owner` 生成）与 `/api/admin/audit-logs` 查询；`recordAdminAudit` 事务级写操作留痕（Append-Only，零明文凭据）及完整单测 |
+| **泳道 2B：登录页、协管发码与独立日志 UI** | `designer`（辅以 `fixer` 接 `api/admin.ts`） | `src/web/api/admin.ts`（认证、协管管理、一次性登录码与操作日志 API 封装，更新 401 文案）<br>`src/web/pages/admin/AdminLoginView.tsx`<br>`src/web/pages/admin/AdminUsersManager.tsx`<br>`src/web/pages/admin/AdminAuditLogsManager.tsx`<br>`src/web/pages/admin/AdminStudio.tsx`<br>`src/web/contexts/AdminHeaderContext.tsx` | 未登录时的双主题登录视图（主视角 B 站扫码 + 底部折叠「使用一次性登录码登录」与「主管理员应急口令登录」）；顶栏当前管理员头像/昵称/角色与登录方式徽标/退出按钮；`AdminStudio` 对 `editor` 自动隐藏「管理员」「日志」「设置」三个导航标签；`owner` 专属「管理员」面板（白名单管理 + 仅 `editor` 行可见的生成/复制一次性登录码弹窗与吊销，严禁对 `owner` 显示发码入口）；`owner` 专属独立「日志」视图（多维筛选 + 可展开 `detailJson` 详情，严守 Design Tokens，零原生弹窗） |
 | **泳道 2C：海外图片缓存代理与前端改写** | `fixer` | `src/shared/mediaProxy.ts`<br>`src/server/services/mediaProxy.ts`<br>`src/server/routes/media.ts`<br>`src/server/services/workArtwork.ts` & `siteSettings.ts`（补齐 `anilist.imageBaseUrl`）<br>`src/web/components/CoverMedia.tsx`<br>`src/web/pages/admin/WorkArtworkModal.tsx`<br>`src/web/pages/admin/WorkLookupPicker.tsx`<br>`tests/media-proxy.test.ts` & `tests/work-artwork.test.ts` | `GET /api/media/proxy`（4 白名单域名、重定向二次校验、禁私网 IP、防盗链、10MB 上限、`image/*` 校验、Single-Flight 去重、磁盘缓存 + `IMAGE_CACHE_MAX_MB` LRU 淘汰）；前端作品图透明改写（B 站图保持直连）及单测 |
 | **泳道 2D：Docker、Caddy 与备份套件** | `fixer` | `Dockerfile`<br>`.dockerignore`<br>`docker-compose.yml`<br>`.env.example`<br>`deploy/Caddyfile.example`<br>`deploy/backup-sqlite.sh` | `oven/bun:1-alpine` 多阶段最小化镜像、带 `256m`/`0.5` CPU 限额与外部 Caddy 网络接入的 `docker-compose.yml`、11 项环境变量模板、3 行 Caddy 接入示例与 SQLite 每日 `VACUUM INTO` 14 天滚动热备脚本（零真实 IP） |
 
-- **波次 2 合流动作**：在 `src/server/index.ts` 中挂载 `/api/auth/*`、`/api/media/*`、切换 `/api/admin/*` 至新 `auth` 中间件并挂载 `/api/admin/users*`。
+- **波次 2 合流动作**：在 `src/server/index.ts` 中挂载 `/api/auth/*`、`/api/media/*`、切换 `/api/admin/*` 至新 `auth` 中间件并挂载 `/api/admin/users*` 与 `/api/admin/audit-logs*`。
 - **Checkpoint 2（准出标准）**：
-  - `bun run typecheck` 与 `bun test`（含新增鉴权/协管单测与图片缓存代理安全边界单测）全部通过；
-  - 验证 `exit/v2` 注销在白名单通过与 403 拒绝两种分支下均 100% 触发；验证非白名单域名、重定向跳私网、超 10MB 响应、非 `image/*` 响应及跨站盗链 Referer 均被 `/api/media/proxy` 精准拦截。
+  - `bun run typecheck` 与 `bun test`（含鉴权/协管/一次性登录码/操作审计单测与图片缓存代理安全边界单测）全部通过；
+  - 验证 `exit/v2` 注销在白名单通过与 `403` 拒绝两种分支下均 100% 触发；
+  - 验证**禁止为站长/`owner` 签发登录码**（命中 `ADMIN_OWNER_UIDS`、`role === "owner"` 或当前登录 `owner` 自身 `uid` 一律返回 `403`）、重发新码自动吊销旧码、**一次性消费防并发重放**（二次或并发核销仅首笔成功）、超时过期/主动吊销/禁用协管（`is_active = 0`）拦截全部生效；
+  - 验证**后台写操作与认证事件留痕且不含明文凭据**（`detail_json` 严禁出现明文登录码、口令或 Cookie），且 `editor` 访问 `/api/admin/users*`、`/api/admin/audit-logs*`、`/api/admin/settings*` 一律返回 `403`；
+  - 验证非白名单域名、重定向跳私网、超 10MB 响应、非 `image/*` 响应及跨站盗链 Referer 均被 `/api/media/proxy` 精准拦截。
 
 ---
 
 #### 波次 3：文档同步、实机视觉复审与容器验收
 
 - **泳道 3E（文档同步，`writer`）**：
-  - 将 `SPEC.md`、`AGENTS.md`、`README.md`（如有）及 `spec/data-model.md`（更新至 13 张表）、`spec/product-and-admin.md`（更新扫码登录与协管面板）、`spec/automation-and-roadmap.md`（更新站点端架构描述）全面同步至纯自托管现状，并将本规划文档状态更新为 `Implemented`。
+  - 将 `SPEC.md`、`AGENTS.md`、`README.md`（如有）及 `spec/data-model.md`（更新至 **15 张核心表**）、`spec/product-and-admin.md`（更新扫码/一次性码登录、协管发码面板与 `owner` 独立操作日志视图）、`spec/automation-and-roadmap.md`（更新站点端架构描述）全面同步至纯自托管现状，并将本规划文档状态更新为 `Implemented`。
 - **泳道 3F（全量门禁与实机验收，`tester`）**：
   1. 执行 `bun run check`（`typecheck + test + build`）全绿通过；
-  2. 启动本地服务进行浏览器实机验收（覆盖亮/暗双主题与桌面/窄屏尺寸）：核查公开前台影音库/游戏库海外作品封面经 `/api/media/proxy` 正常渲染且 B 站封面保持直连、未登录访问 `/admin` 弹出扫码登录视图、应急口令登录与 `DEV_BYPASS_ACCESS` 正常切换、`owner` 添加/禁用协管 UI 交互无报错且禁用后实时拦截、`editor` 视角自动隐藏「管理员」与「设置」面板；
-  3. 执行本地 Docker 镜像试构建（`docker build`）并拉起临时容器验证：自动跑通 `0000`–`0006` SQLite 迁移、`GET /api/health` 返回 `200`、SPA 深层路由刷新正常回退 `index.html`、收到 `SIGTERM` 正常退出。
+  2. 启动本地服务进行浏览器实机验收（覆盖亮/暗双主题与桌面/窄屏尺寸）：核查公开前台影音库/游戏库海外作品封面经 `/api/media/proxy` 正常渲染且 B 站封面保持直连、未登录访问 `/admin` 弹出扫码登录视图（含折叠的「使用一次性登录码登录」与「主管理员应急口令登录」）、应急口令登录与 `DEV_BYPASS_ACCESS` 正常切换、`owner` 添加/禁用协管及**一次性登录码生成/禁止为 `owner` 生成/核销登录/防重放/禁用协管秒级失效**全链路无误、`editor` 视角自动隐藏「管理员」「日志」「设置」三个顶导标签、`owner` 独立「日志」视图核查操作人/时间/动作/目标快照与展开 `detailJson` 详情正常；
+  3. 执行本地 Docker 镜像试构建（`docker build`）并拉起临时容器验证：自动跑通 `0000`–`0006` SQLite 迁移（15 张核心表就绪）、`GET /api/health` 返回 `200`、SPA 深层路由刷新正常回退 `index.html`、收到 `SIGTERM` 正常退出。
 - **Checkpoint 3（最终交付准出）**：
   - 全量单测、类型检查、前端构建、双主题实机截图核验与 Docker 容器冒烟测试全部零缺陷通过；仓库内无任何真实服务器 IP、密钥或临时缓存文件残留，具备随时推送至香港轻量服务器一键 `docker compose up -d --build` 上线的交付条件。
