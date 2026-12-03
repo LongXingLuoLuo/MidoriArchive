@@ -19,11 +19,13 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import type {
-  ClipFilterConfig,
-  WorkArtworkProvider,
-  WorkCategory,
-  WorkLookupConfig,
+import {
+  CLIP_SCORING_DEFAULTS,
+  type ClipFilterConfig,
+  type ClipScoringConfig,
+  type WorkArtworkProvider,
+  type WorkCategory,
+  type WorkLookupConfig,
 } from "@/shared/types";
 import {
   getClipFilterSettings,
@@ -67,6 +69,12 @@ interface ClipFormState {
   minViews: string;
   maxPerWork: string;
   maxPerStream: string;
+  minRuleScoreForAi: string;
+  autoPublishMinScore: string;
+  officialCredit: string;
+  trackedClipperCredit: string;
+  repeatUploaderCredit: string;
+  repeatUploaderMinClips: string;
   excludeKeywords: string[];
 }
 
@@ -76,6 +84,12 @@ interface ClipFormErrors {
   minViews?: string;
   maxPerWork?: string;
   maxPerStream?: string;
+  minRuleScoreForAi?: string;
+  autoPublishMinScore?: string;
+  officialCredit?: string;
+  trackedClipperCredit?: string;
+  repeatUploaderCredit?: string;
+  repeatUploaderMinClips?: string;
   newKeyword?: string;
 }
 
@@ -100,6 +114,7 @@ function parseSettingsSection(raw: string | null): SettingsSection {
 }
 
 function clipConfigToForm(config: ClipFilterConfig): ClipFormState {
+  const scoring = config.scoring;
   return {
     minDurationSec:
       config.minDurationSec != null ? String(config.minDurationSec) : "",
@@ -109,6 +124,28 @@ function clipConfigToForm(config: ClipFilterConfig): ClipFormState {
     maxPerWork: config.maxPerWork != null ? String(config.maxPerWork) : "",
     maxPerStream:
       config.maxPerStream != null ? String(config.maxPerStream) : "",
+    minRuleScoreForAi:
+      scoring?.minRuleScoreForAi != null
+        ? String(scoring.minRuleScoreForAi)
+        : "",
+    autoPublishMinScore:
+      scoring?.autoPublishMinScore != null
+        ? String(scoring.autoPublishMinScore)
+        : "",
+    officialCredit:
+      scoring?.officialCredit != null ? String(scoring.officialCredit) : "",
+    trackedClipperCredit:
+      scoring?.trackedClipperCredit != null
+        ? String(scoring.trackedClipperCredit)
+        : "",
+    repeatUploaderCredit:
+      scoring?.repeatUploaderCredit != null
+        ? String(scoring.repeatUploaderCredit)
+        : "",
+    repeatUploaderMinClips:
+      scoring?.repeatUploaderMinClips != null
+        ? String(scoring.repeatUploaderMinClips)
+        : "",
     excludeKeywords: [...(config.excludeKeywords ?? [])],
   };
 }
@@ -123,7 +160,7 @@ function parseOptionalInt(
   if (!Number.isSafeInteger(n) || n < 0) {
     return { ok: false, error: `${label}需为非负整数` };
   }
-  return { ok: true, value: n };
+  return { ok: true, value: n === 0 ? 0 : n };
 }
 
 function isOptionalIntFieldDirty(
@@ -131,6 +168,28 @@ function isOptionalIntFieldDirty(
   saved: number | null | undefined,
 ): boolean {
   const parsed = parseOptionalInt(raw, "");
+  if (!parsed.ok) return true;
+  return parsed.value !== (saved ?? null);
+}
+
+function parseOptionalNumber(
+  raw: string,
+  label: string,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) {
+    return { ok: false, error: `${label}需为非负数字` };
+  }
+  return { ok: true, value: n === 0 ? 0 : n };
+}
+
+function isOptionalNumberFieldDirty(
+  raw: string,
+  saved: number | null | undefined,
+): boolean {
+  const parsed = parseOptionalNumber(raw, "");
   if (!parsed.ok) return true;
   return parsed.value !== (saved ?? null);
 }
@@ -270,6 +329,7 @@ export function SettingsManager() {
   const clipDirty = useMemo(() => {
     if (!clipMeta) return false;
     const saved = clipMeta.config;
+    const savedScoring = saved.scoring;
     if (isOptionalIntFieldDirty(clipForm.minDurationSec, saved.minDurationSec))
       return true;
     if (isOptionalIntFieldDirty(clipForm.maxDurationSec, saved.maxDurationSec))
@@ -278,6 +338,48 @@ export function SettingsManager() {
     if (isOptionalIntFieldDirty(clipForm.maxPerWork, saved.maxPerWork))
       return true;
     if (isOptionalIntFieldDirty(clipForm.maxPerStream, saved.maxPerStream))
+      return true;
+    if (
+      isOptionalNumberFieldDirty(
+        clipForm.minRuleScoreForAi,
+        savedScoring?.minRuleScoreForAi,
+      )
+    )
+      return true;
+    if (
+      isOptionalNumberFieldDirty(
+        clipForm.autoPublishMinScore,
+        savedScoring?.autoPublishMinScore,
+      )
+    )
+      return true;
+    if (
+      isOptionalNumberFieldDirty(
+        clipForm.officialCredit,
+        savedScoring?.officialCredit,
+      )
+    )
+      return true;
+    if (
+      isOptionalNumberFieldDirty(
+        clipForm.trackedClipperCredit,
+        savedScoring?.trackedClipperCredit,
+      )
+    )
+      return true;
+    if (
+      isOptionalNumberFieldDirty(
+        clipForm.repeatUploaderCredit,
+        savedScoring?.repeatUploaderCredit,
+      )
+    )
+      return true;
+    if (
+      isOptionalIntFieldDirty(
+        clipForm.repeatUploaderMinClips,
+        savedScoring?.repeatUploaderMinClips,
+      )
+    )
       return true;
     return !areStringArraysEqual(
       clipForm.excludeKeywords,
@@ -383,6 +485,47 @@ export function SettingsManager() {
     const maxPerStream = parseOptionalInt(clipForm.maxPerStream, "单场次上限");
     if (!maxPerStream.ok) errors.maxPerStream = maxPerStream.error;
 
+    const minRuleScoreForAi = parseOptionalNumber(
+      clipForm.minRuleScoreForAi,
+      "进入 AI 裁决最低规则分",
+    );
+    if (!minRuleScoreForAi.ok)
+      errors.minRuleScoreForAi = minRuleScoreForAi.error;
+
+    const autoPublishMinScore = parseOptionalNumber(
+      clipForm.autoPublishMinScore,
+      "自动上架总分线",
+    );
+    if (!autoPublishMinScore.ok)
+      errors.autoPublishMinScore = autoPublishMinScore.error;
+
+    const officialCredit = parseOptionalNumber(
+      clipForm.officialCredit,
+      "主播官号基础分",
+    );
+    if (!officialCredit.ok) errors.officialCredit = officialCredit.error;
+
+    const trackedClipperCredit = parseOptionalNumber(
+      clipForm.trackedClipperCredit,
+      "固定切片员基础分",
+    );
+    if (!trackedClipperCredit.ok)
+      errors.trackedClipperCredit = trackedClipperCredit.error;
+
+    const repeatUploaderCredit = parseOptionalNumber(
+      clipForm.repeatUploaderCredit,
+      "常客散投加分",
+    );
+    if (!repeatUploaderCredit.ok)
+      errors.repeatUploaderCredit = repeatUploaderCredit.error;
+
+    const repeatUploaderMinClips = parseOptionalInt(
+      clipForm.repeatUploaderMinClips,
+      "常客最少切片",
+    );
+    if (!repeatUploaderMinClips.ok)
+      errors.repeatUploaderMinClips = repeatUploaderMinClips.error;
+
     if (Object.keys(errors).length > 0) {
       setClipErrors(errors);
       return;
@@ -391,6 +534,26 @@ export function SettingsManager() {
     setClipErrors({});
     setSavingClip(true);
     try {
+      const scoring: ClipScoringConfig = {};
+      if (minRuleScoreForAi.ok && minRuleScoreForAi.value !== null) {
+        scoring.minRuleScoreForAi = minRuleScoreForAi.value;
+      }
+      if (autoPublishMinScore.ok && autoPublishMinScore.value !== null) {
+        scoring.autoPublishMinScore = autoPublishMinScore.value;
+      }
+      if (officialCredit.ok && officialCredit.value !== null) {
+        scoring.officialCredit = officialCredit.value;
+      }
+      if (trackedClipperCredit.ok && trackedClipperCredit.value !== null) {
+        scoring.trackedClipperCredit = trackedClipperCredit.value;
+      }
+      if (repeatUploaderCredit.ok && repeatUploaderCredit.value !== null) {
+        scoring.repeatUploaderCredit = repeatUploaderCredit.value;
+      }
+      if (repeatUploaderMinClips.ok && repeatUploaderMinClips.value !== null) {
+        scoring.repeatUploaderMinClips = repeatUploaderMinClips.value;
+      }
+
       const payload: ClipFilterConfig = {
         minDurationSec: minDur.ok ? minDur.value : null,
         maxDurationSec: maxDur.ok ? maxDur.value : null,
@@ -398,9 +561,7 @@ export function SettingsManager() {
         maxPerWork: maxPerWork.ok ? maxPerWork.value : null,
         maxPerStream: maxPerStream.ok ? maxPerStream.value : null,
         excludeKeywords: clipForm.excludeKeywords,
-        ...(clipMeta?.config.scoring
-          ? { scoring: clipMeta.config.scoring }
-          : {}),
+        ...(Object.keys(scoring).length > 0 ? { scoring } : {}),
       };
       const res = await saveClipFilterSettings(payload);
       setClipMeta(res);
@@ -666,7 +827,7 @@ export function SettingsManager() {
     clip: {
       title: "恢复默认切片过滤配置？",
       description:
-        "将清空 clip_filter_config 的全部时长、播放量上限与排除词，恢复无硬性门槛默认状态。",
+        "将清空 clip_filter_config 的全部时长、播放量上限、多因子打分阈值与排除词，恢复系统默认状态。",
     },
     lookup: {
       title: "恢复默认外部作品库检索配置？",
@@ -926,7 +1087,7 @@ export function SettingsManager() {
                     </Badge>
                   </div>
                   <p className="text-xs text-ink-muted">
-                    所有数值项均可选，留空表示不做硬性限制，不写死播放量门槛。
+                    时长与播放量等过滤项留空表示不做硬性限制；多因子打分阈值留空时采用系统默认分值。
                   </p>
                 </div>
                 {clipMeta?.updatedAt ? (
@@ -1128,6 +1289,245 @@ export function SettingsManager() {
                         {clipErrors.maxPerStream ? (
                           <p className="text-xs text-status-danger">
                             {clipErrors.maxPerStream}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 第三组：多因子打分与自动上架阈值 */}
+                  <div className="space-y-3 pt-4 border-t border-line/70">
+                    <div className="space-y-0.5">
+                      <h3 className="text-xs font-medium text-ink">
+                        多因子打分与自动上架阈值
+                      </h3>
+                      <p className="text-xs text-ink-muted">
+                        留空时采用系统默认分值；用于切片规则预筛、AI
+                        裁决准入与自动静默上架。
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor="clip-scoring-min-ai"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          进入 AI 裁决最低规则分
+                        </label>
+                        <Input
+                          id="clip-scoring-min-ai"
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={`默认 ${CLIP_SCORING_DEFAULTS.minRuleScoreForAi}`}
+                          aria-invalid={Boolean(clipErrors.minRuleScoreForAi)}
+                          value={clipForm.minRuleScoreForAi}
+                          onChange={(e) => {
+                            setClipForm((prev) => ({
+                              ...prev,
+                              minRuleScoreForAi: e.target.value,
+                            }));
+                            if (clipErrors.minRuleScoreForAi) {
+                              setClipErrors((prev) => ({
+                                ...prev,
+                                minRuleScoreForAi: undefined,
+                              }));
+                            }
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                        {clipErrors.minRuleScoreForAi ? (
+                          <p className="text-xs text-status-danger">
+                            {clipErrors.minRuleScoreForAi}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor="clip-scoring-auto-publish"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          自动上架总分线
+                        </label>
+                        <Input
+                          id="clip-scoring-auto-publish"
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={`默认 ${CLIP_SCORING_DEFAULTS.autoPublishMinScore}`}
+                          aria-invalid={Boolean(clipErrors.autoPublishMinScore)}
+                          value={clipForm.autoPublishMinScore}
+                          onChange={(e) => {
+                            setClipForm((prev) => ({
+                              ...prev,
+                              autoPublishMinScore: e.target.value,
+                            }));
+                            if (clipErrors.autoPublishMinScore) {
+                              setClipErrors((prev) => ({
+                                ...prev,
+                                autoPublishMinScore: undefined,
+                              }));
+                            }
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                        {clipErrors.autoPublishMinScore ? (
+                          <p className="text-xs text-status-danger">
+                            {clipErrors.autoPublishMinScore}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor="clip-scoring-official"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          主播官号基础分
+                        </label>
+                        <Input
+                          id="clip-scoring-official"
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={`默认 ${CLIP_SCORING_DEFAULTS.officialCredit}`}
+                          aria-invalid={Boolean(clipErrors.officialCredit)}
+                          value={clipForm.officialCredit}
+                          onChange={(e) => {
+                            setClipForm((prev) => ({
+                              ...prev,
+                              officialCredit: e.target.value,
+                            }));
+                            if (clipErrors.officialCredit) {
+                              setClipErrors((prev) => ({
+                                ...prev,
+                                officialCredit: undefined,
+                              }));
+                            }
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                        {clipErrors.officialCredit ? (
+                          <p className="text-xs text-status-danger">
+                            {clipErrors.officialCredit}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor="clip-scoring-clipper"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          固定切片员基础分
+                        </label>
+                        <Input
+                          id="clip-scoring-clipper"
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={`默认 ${CLIP_SCORING_DEFAULTS.trackedClipperCredit}`}
+                          aria-invalid={Boolean(
+                            clipErrors.trackedClipperCredit,
+                          )}
+                          value={clipForm.trackedClipperCredit}
+                          onChange={(e) => {
+                            setClipForm((prev) => ({
+                              ...prev,
+                              trackedClipperCredit: e.target.value,
+                            }));
+                            if (clipErrors.trackedClipperCredit) {
+                              setClipErrors((prev) => ({
+                                ...prev,
+                                trackedClipperCredit: undefined,
+                              }));
+                            }
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                        {clipErrors.trackedClipperCredit ? (
+                          <p className="text-xs text-status-danger">
+                            {clipErrors.trackedClipperCredit}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor="clip-scoring-repeat-credit"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          常客散投加分
+                        </label>
+                        <Input
+                          id="clip-scoring-repeat-credit"
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={`默认 ${CLIP_SCORING_DEFAULTS.repeatUploaderCredit}`}
+                          aria-invalid={Boolean(
+                            clipErrors.repeatUploaderCredit,
+                          )}
+                          value={clipForm.repeatUploaderCredit}
+                          onChange={(e) => {
+                            setClipForm((prev) => ({
+                              ...prev,
+                              repeatUploaderCredit: e.target.value,
+                            }));
+                            if (clipErrors.repeatUploaderCredit) {
+                              setClipErrors((prev) => ({
+                                ...prev,
+                                repeatUploaderCredit: undefined,
+                              }));
+                            }
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                        {clipErrors.repeatUploaderCredit ? (
+                          <p className="text-xs text-status-danger">
+                            {clipErrors.repeatUploaderCredit}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor="clip-scoring-repeat-min"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          常客最少切片（条）
+                        </label>
+                        <Input
+                          id="clip-scoring-repeat-min"
+                          type="number"
+                          min={0}
+                          step={1}
+                          placeholder={`默认 ${CLIP_SCORING_DEFAULTS.repeatUploaderMinClips}`}
+                          aria-invalid={Boolean(
+                            clipErrors.repeatUploaderMinClips,
+                          )}
+                          value={clipForm.repeatUploaderMinClips}
+                          onChange={(e) => {
+                            setClipForm((prev) => ({
+                              ...prev,
+                              repeatUploaderMinClips: e.target.value,
+                            }));
+                            if (clipErrors.repeatUploaderMinClips) {
+                              setClipErrors((prev) => ({
+                                ...prev,
+                                repeatUploaderMinClips: undefined,
+                              }));
+                            }
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                        {clipErrors.repeatUploaderMinClips ? (
+                          <p className="text-xs text-status-danger">
+                            {clipErrors.repeatUploaderMinClips}
                           </p>
                         ) : null}
                       </div>

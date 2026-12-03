@@ -4,6 +4,7 @@ import type { ClipFilterConfig, WorkLookupConfig } from "../../shared/types";
 import { siteConfig } from "../../config/site.config";
 import type { DbClient } from "../db";
 import { siteSettings } from "../db/schema";
+import { CLIP_SCORING_DEFAULTS } from "../../shared/types";
 
 export const WORK_LOOKUP_CONFIG_KEY = "work_lookup_config";
 export const DEFAULT_WORK_LOOKUP_CONFIG: WorkLookupConfig = {
@@ -91,7 +92,7 @@ const optionalThreshold = z.number().int().nonnegative().nullable().optional();
 export const EFFECTIVE_CLIP_FILTER_DEFAULTS = {
   minDurationSec: 20, maxDurationSec: 2700, minViews: null as number | null, maxPerWork: 12, maxPerStream: 8,
   excludeKeywords: ["MMD", "手书", "AI翻唱", "鬼畜", "描改", "模型展示", "生贺企划", "切片征集", "二创混剪"],
-  scoring: { minRuleScoreForAi: 25, autoPublishMinScore: 55, officialCredit: 35, trackedClipperCredit: 30, repeatUploaderCredit: 15, repeatUploaderMinClips: 2 },
+  scoring: { ...CLIP_SCORING_DEFAULTS },
 };
 const clipScoringConfigSchema = z.object({
   minRuleScoreForAi: z.number().nonnegative().optional(),

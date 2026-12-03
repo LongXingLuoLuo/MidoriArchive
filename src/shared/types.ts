@@ -34,6 +34,10 @@ export type ChapterNoteItem = { page: number; startSec: number; title: string };
 export type TimelineParseResult = { items: ChapterNoteItem[]; warnings: Array<{ line: number; raw: string; reason: string }> };
 export type ChapterNotes = { authorName: string; authorUid?: string | null; items: ChapterNoteItem[] };
 export interface ClipScoringConfig { minRuleScoreForAi?: number; autoPublishMinScore?: number; officialCredit?: number; trackedClipperCredit?: number; repeatUploaderCredit?: number; repeatUploaderMinClips?: number }
+export const CLIP_SCORING_DEFAULTS: Required<ClipScoringConfig> = {
+  minRuleScoreForAi: 25, autoPublishMinScore: 55, officialCredit: 35,
+  trackedClipperCredit: 30, repeatUploaderCredit: 15, repeatUploaderMinClips: 2,
+};
 export interface ClipFilterConfig { minDurationSec?: number | null; maxDurationSec?: number | null; minViews?: number | null; maxPerWork?: number | null; maxPerStream?: number | null; excludeKeywords?: string[]; scoring?: ClipScoringConfig }
 export type WorkLookupProvider = "bangumi" | "steam" | "tmdb";
 export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi";
