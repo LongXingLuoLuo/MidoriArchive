@@ -41,7 +41,7 @@ authRoutes.post("/emergency-login", async c => {
   if (!getSessionSecret(env)) return c.json({ ok: false, error: "服务配置不可用" }, 500);
   clearAuthRateLimit("emergency-password", ip);
   const user: AdminUser = { uid: null, name: "主管理员（应急）", avatarUrl: null, role: "owner", authMode: "emergency-password" }, db = getRequestDb(c);
-  if (db) recordAdminAudit(db, { actor: user, action: "auth.emergency_login", targetType: "auth" });
+  if (db) recordAdminAudit(db, { actor: user, action: "auth.emergency_login", targetType: "auth", targetId: user.uid, targetLabel: user.name });
   c.header("Set-Cookie", createSessionCookieHeader({ uid: null, authMode: "emergency-password" }, env, isSecureRequest(c))); return c.json({ ok: true, user });
 });
 authRoutes.post("/logout", c => { c.header("Set-Cookie", clearSessionCookieHeader(isSecureRequest(c))); return c.json({ ok: true }); });

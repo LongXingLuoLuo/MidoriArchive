@@ -10,8 +10,8 @@ function sanitize(value: unknown): unknown {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !secretKey.test(key)).map(([key, item]) => [key, sanitize(item)]));
   return value;
 }
-export function recordAdminAudit(db: DbClient | DbTransaction, input: { actor: AdminUser; action: string; targetType: AdminAuditTargetType; targetId?: string | null; targetLabel?: string | null; detail?: Record<string, unknown> | null }): void {
-  db.insert(adminAuditLogs).values({ id: randomUUID(), actorUid: input.actor.uid, actorName: input.actor.name, actorRole: input.actor.role, actorAuthMode: input.actor.authMode, action: input.action, targetType: input.targetType, targetId: input.targetId ?? null, targetLabel: input.targetLabel ?? null, detailJson: input.detail ? JSON.stringify(sanitize(input.detail)) : null, createdAt: new Date().toISOString() }).run();
+export function recordAdminAudit(db: DbClient | DbTransaction, input: { actor: AdminUser; action: string; targetType: AdminAuditTargetType; targetId?: string | null; targetLabel: string; detail?: Record<string, unknown> | null }): void {
+  db.insert(adminAuditLogs).values({ id: randomUUID(), actorUid: input.actor.uid, actorName: input.actor.name, actorRole: input.actor.role, actorAuthMode: input.actor.authMode, action: input.action, targetType: input.targetType, targetId: input.targetId ?? null, targetLabel: input.targetLabel, detailJson: input.detail ? JSON.stringify(sanitize(input.detail)) : null, createdAt: new Date().toISOString() }).run();
 }
 export async function listAdminAuditLogs(db: DbClient, params: { actorUid?: string; targetType?: AdminAuditTargetType; action?: string; from?: string; to?: string; q?: string; page?: number; pageSize?: number }): Promise<AdminAuditLogListResponse> {
   const page = Math.max(1, Math.trunc(params.page ?? 1) || 1), pageSize = Math.min(100, Math.max(1, Math.trunc(params.pageSize ?? 30) || 30));

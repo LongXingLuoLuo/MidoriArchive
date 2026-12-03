@@ -124,8 +124,10 @@ it("supports rate-limited emergency login and logout without logging secrets", a
   expect((await request("GET", "/api/admin/me", undefined, login.cookie!)).status).toBe(200);
   const logout = await request("POST", "/api/auth/logout");
   expect(logout.cookie).toContain("Max-Age=0");
-  const logs = JSON.stringify(connection.db.select().from(adminAuditLogs).all());
+  const rows = connection.db.select().from(adminAuditLogs).all();
+  const logs = JSON.stringify(rows);
   expect(logs).toContain("auth.emergency_login"); expect(logs).not.toContain(env.ADMIN_FALLBACK_PASSWORD); expect(logs).not.toContain(login.cookie!);
+  expect(rows.find(x => x.action === "auth.emergency_login")).toMatchObject({ targetId: null, targetLabel: "主管理员（应急）" });
 });
 
 it("enforces owner-only settings, users and logs while auditing editor catalog writes", async () => {
@@ -169,4 +171,98 @@ it("records only successfully created works in batch audit snapshots", async () 
   expect(allLogs.data.items.some((log: { targetLabel: string; detailJson: unknown }) =>
     log.targetLabel === "未创建作品" && JSON.stringify(log.detailJson) === JSON.stringify({ createdIds: [], createdWorks: [], existingCount: 1 }),
   )).toBe(true);
+});
+
+it("records readable targetLabel across settings, emergency login, streams, videos, clips, and blocklist audits", async () => {
+  env.ADMIN_FALLBACK_PASSWORD = "emergency-secret";
+  setBilibiliFetcherForTest((async (input) => {
+    const url = String(input);
+    if (url.includes("/view?bvid=BV1xx411c7mD")) {
+      return Response.json({
+        code: 0,
+        data: {
+          bvid: "BV1xx411c7mD",
+          title: "周五完整录播",
+          pic: "https://example.test/cover.jpg",
+          owner: { name: "录播组", mid: 10086, face: "https://example.test/face.jpg" },
+          pubdate: 1735689600,
+          pages: [{ page: 1, part: "P1", duration: 3600 }],
+        },
+      });
+    }
+    return Response.json({ code: -404 });
+  }) as typeof fetch);
+
+  // Settings update & reset
+  expect((await request("PUT", "/api/admin/settings/work-lookup", { enrichTmdbTvEpisodes: false }, owner())).status).toBe(200);
+  expect((await request("DELETE", "/api/admin/settings/work-lookup", undefined, owner())).status).toBe(200);
+  expect((await request("PUT", "/api/admin/settings/stream-quick-tags", ["看番", "杂谈"], owner())).status).toBe(200);
+  expect((await request("DELETE", "/api/admin/settings/stream-quick-tags", undefined, owner())).status).toBe(200);
+  expect((await request("PUT", "/api/admin/settings/clip-filter", { minDurationSec: 30 }, owner())).status).toBe(200);
+  expect((await request("DELETE", "/api/admin/settings/clip-filter", undefined, owner())).status).toBe(200);
+
+  // Emergency login
+  expect((await request("POST", "/api/auth/emergency-login", { password: env.ADMIN_FALLBACK_PASSWORD })).status).toBe(200);
+
+  // Work & Streams (create, patch without title, status patch, batch status, work link/unlink, batch-danmakus no-op)
+  const work = await request("POST", "/api/admin/works", { title: "孤独摇滚", category: "anime" }, owner());
+  expect(work.status).toBe(201);
+  const s1 = await request("POST", "/api/admin/streams", { title: "周五看番夜", streamDate: "2026-01-02", externalLiveId: "live-1" }, owner());
+  const s2 = await request("POST", "/api/admin/streams", { title: "周六游戏回", streamDate: "2026-01-03" }, owner());
+  expect(s1.status).toBe(201);
+  expect(s2.status).toBe(201);
+  expect((await request("PATCH", `/api/admin/streams/${s1.data.item.id}`, { quickTags: ["看番"] }, owner())).status).toBe(200);
+  expect((await request("PATCH", `/api/admin/streams/${s1.data.item.id}/status`, { status: "published" }, owner())).status).toBe(200);
+  expect((await request("POST", "/api/admin/streams/batch-status", { ids: [s1.data.item.id, s2.data.item.id], status: "archived" }, owner())).status).toBe(200);
+  expect((await request("PUT", `/api/admin/streams/${s1.data.item.id}/works/${work.data.item.id}`, { episodeEnd: 3 }, owner())).status).toBe(200);
+  expect((await request("DELETE", `/api/admin/streams/${s1.data.item.id}/works/${work.data.item.id}`, undefined, owner())).status).toBe(200);
+  expect((await request("POST", "/api/admin/streams/batch-danmakus", {
+    items: [{ title: "周五看番夜", streamDate: "2026-01-02", externalLiveId: "live-1" }],
+  }, owner())).status).toBe(200);
+
+  // Stream video create & update (without title)
+  const video = await request("POST", `/api/admin/streams/${s1.data.item.id}/videos`, { bvid: "BV1xx411c7mD" }, owner());
+  expect(video.status).toBe(201);
+  expect((await request("PATCH", `/api/admin/streams/${s1.data.item.id}/videos/${video.data.item.id}`, { availability: "broken" }, owner())).status).toBe(200);
+
+  // Clip create & partial update (without title)
+  const clip = await request("POST", "/api/admin/clips", {
+    bvid: "BV1yy411c7mD",
+    streamId: s1.data.item.id,
+    title: "名场面切片",
+    uploaderName: "切片君",
+  }, owner());
+  expect(clip.status).toBe(201);
+  expect((await request("PATCH", `/api/admin/clips/${clip.data.item.id}`, { availability: "broken" }, owner())).status).toBe(200);
+
+  // Blocklist add / update / remove fallback to targetValue when targetName is null
+  expect((await request("POST", "/api/admin/blocklist", { targetType: "uid", targetValue: "987654", reason: "test" }, owner())).status).toBe(200);
+  expect((await request("PATCH", "/api/admin/blocklist/uid/987654", { reason: "updated" }, owner())).status).toBe(200);
+  expect((await request("DELETE", "/api/admin/blocklist/uid/987654", undefined, owner())).status).toBe(200);
+
+  const logs = connection.db.select().from(adminAuditLogs).all();
+  expect(logs.every(log => typeof log.targetLabel === "string" && log.targetLabel.trim().length > 0)).toBe(true);
+
+  const hasLog = (action: string, targetLabel: string, targetId?: string | null) =>
+    logs.some(log => log.action === action && log.targetLabel === targetLabel && (targetId === undefined || log.targetId === targetId));
+
+  expect(hasLog("settings.update", "作品检索配置", "work-lookup")).toBe(true);
+  expect(hasLog("settings.reset", "作品检索配置", "work-lookup")).toBe(true);
+  expect(hasLog("settings.update", "场次快捷标签", "stream-quick-tags")).toBe(true);
+  expect(hasLog("settings.reset", "场次快捷标签", "stream-quick-tags")).toBe(true);
+  expect(hasLog("settings.update", "切片过滤配置", "clip-filter")).toBe(true);
+  expect(hasLog("settings.reset", "切片过滤配置", "clip-filter")).toBe(true);
+  expect(hasLog("auth.emergency_login", "主管理员（应急）", null)).toBe(true);
+  expect(hasLog("stream.update", "周五看番夜", s1.data.item.id)).toBe(true);
+  expect(hasLog("stream.publish", "周五看番夜", s1.data.item.id)).toBe(true);
+  expect(hasLog("stream.archive", "周五看番夜", s1.data.item.id)).toBe(true);
+  expect(hasLog("stream.archive", "周六游戏回", s2.data.item.id)).toBe(true);
+  expect(hasLog("stream.work_upsert", "周五看番夜 · 孤独摇滚", s1.data.item.id)).toBe(true);
+  expect(hasLog("stream.work_delete", "周五看番夜 · 孤独摇滚", s1.data.item.id)).toBe(true);
+  expect(hasLog("stream.import", "未导入新场次", null)).toBe(true);
+  expect(hasLog("video.update", "周五完整录播", video.data.item.id)).toBe(true);
+  expect(hasLog("clip.update", "名场面切片", clip.data.item.id)).toBe(true);
+  expect(hasLog("blocklist.add", "987654", "987654")).toBe(true);
+  expect(hasLog("blocklist.update", "987654", "987654")).toBe(true);
+  expect(hasLog("blocklist.remove", "987654", "987654")).toBe(true);
 });

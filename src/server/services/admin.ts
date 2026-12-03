@@ -138,7 +138,7 @@ export async function addBlocklistEntry(db: DbClient, input: { targetType: Block
     tx.delete(clips).where(eq(clips.bvid, value)).run();
   }
   const entry = tx.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value))).get()!;
-  if (actor) recordAdminAudit(tx, { actor, action: "blocklist.add", targetType: "blocklist", targetId: value, targetLabel: targetName, detail: { targetType: input.targetType, reason: input.reason ?? null } });
+  if (actor) recordAdminAudit(tx, { actor, action: "blocklist.add", targetType: "blocklist", targetId: value, targetLabel: targetName || value, detail: { targetType: input.targetType, reason: input.reason ?? null } });
   return { entry: toBlocklistEntryDto(entry), cleaned: { trackedUpsDisabled: tracked.filter(x => x.isActive || x.showInThanks).length,
     contributorsRemoved: people.length, videosRemoved: videos.length, clipsRemoved: clipMatches.length, chapterNotesCleared: notes.length } };
   });
