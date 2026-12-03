@@ -1,6 +1,6 @@
 # 前台交互、后台审核收件箱与粉丝协助契约
 
-> 本文档定义 MidoriArchive 面向粉丝的「影音与游戏分域」极简 4 入口前台体验、「审核收件箱」单人维护后台，以及预留的粉丝协助接口边界。
+> 本文档定义 MidoriArchive 面向粉丝的「影音与游戏分域」极简 4 入口前台体验、基于自建身份鉴权与两级权限的「审核收件箱」维护后台，以及预留的粉丝协助接口边界。
 
 ---
 
@@ -12,7 +12,7 @@
 [ MidoriArchive ]    影音（/）  ·  游戏（/games）  ·  直播记录（/streams）  ·  关于（/about）     [ 搜索当前库 ] [ 主题 ] [ 管理 ]
 ```
 
-> **全站外链铁律**：前台所有视频点击一律以 `target="_blank" rel="noopener noreferrer"` 新开标签页跳转 B 站原稿件，不提供任何站内 `iframe` 播放器；所有图片统一携带 `referrerPolicy="no-referrer"`。
+> **全站外链与图片分流铁律**：前台所有视频点击一律以 `target="_blank" rel="noopener noreferrer"` 新开标签页跳转 B 站原稿件，不提供任何站内 `iframe` 播放器；所有图片统一携带 `referrerPolicy="no-referrer"`，其中 B 站图直连 B 站国内 CDN，海外 4 白名单作品图经同域 `/api/media/proxy` 磁盘缓存代理加载。
 
 ### 1.1 影音页（`/`）与游戏页（`/games`）—— 分域双主页与作品弹窗联动
 
@@ -67,44 +67,67 @@
 
 ## 2. 后台工作台：「审核收件箱」为主（`/admin`）
 
-后台受 Cloudflare Access JWT 保护，聚焦**「1 人扫一眼点几下即可发布」**的低负担闭环。
+后台聚焦**「1 人扫一眼点几下即可发布，同时支持多位同好安全协管与操作留痕」**的低负担闭环。
 
-### 2.1 主工作台：审核收件箱（Inbox）
+### 2.1 自建身份鉴权与两级角色权限
+
+后台采用纯自建认证中间件（`src/server/middleware/auth.ts`）与本地 HMAC-SHA256 签名 `HttpOnly` 会话 Cookie（`midori_admin_session`，30 天有效；除验签外，每次 `/api/admin/*` 请求对白名单会话实时查库校验启用态，实现协管权限秒级吊销）：
+
+- **三种登录方式（未登录访问 `/admin*` 时由 `AdminLoginView.tsx` 居中呈现）**：
+  1. **主方式：B 站客户端扫码验 UID（即验即焚）**（`POST /api/auth/bilibili/qr` + `GET /api/auth/bilibili/poll`）：前端本地生成二维码并展示实时扫码状态；用户确认后后端通过 `nav` 二次核验权威 UID，并**在 `finally` 块无条件调用 B 站 `exit/v2` 当场注销临时登录态**，绝不存储任何 B 站 Cookie 或 Token。
+  2. **协管辅助：限时一次性登录码**（`POST /api/auth/one-time-login`）：底部默认折叠入口；协管输入主管理员签发的 `MIDORI-...` 一次性码，后端在 SQLite 事务内原子核销防重放并实时复核非 `owner` 且处于启用态（带单 IP 失败限流），**严禁为 `owner` 签发或核销**。
+  3. **主管理员兜底：应急口令登录**（`POST /api/auth/emergency-login`）：底部默认折叠入口；通过环境变量 `ADMIN_FALLBACK_PASSWORD` 常量时间摘要比对校验（留空则返回 `503` 关闭，带单 IP 失败限流），签发 `owner` 应急会话。本地开发态另支持 `NODE_ENV !== "production"` 且 `DEV_BYPASS_ACCESS=true` 免登录直通（生产环境强制忽略）。
+- **两级角色与顶导裁剪（`LayoutShell.tsx` + `AdminStudio.tsx`）**：
+  - **顶栏身份栏**：登录态下顶栏右侧展示当前管理员头像（`UploaderAvatar`）、昵称、角色与登录方式徽标及「退出登录」按钮。
+  - **`owner`（主管理员）**：由环境变量 `ADMIN_OWNER_UIDS` 最高优先级保底锁定（不可在后台停用或移除），拥有全部后台视图与接口权限。
+  - **`editor`（协管）**：拥有审核收件箱、作品、跟踪 UP、贡献者与黑名单 5 项日常运营权限；**顶导自动隐藏「管理员」「日志」「设置」三个导航标签**，直接访问 `/admin/users`、`/admin/audit-logs`、`/admin/settings` 时前端拦截渲染 403 提示页，对应服务端路由均由 `requireOwner` 守卫返回 `403`。
+
+### 2.2 主工作台：审核收件箱（Inbox，`/admin`）
 
 - **状态筛选与按月分组档案队列**：
   - **筛选与批量处理**：提供状态分段切换（`draft` / `published` / `archived`，仅展示非零队列数 `statusCounts`，待审草稿高亮提示，`0` 值静默）、关键词即时搜索、快捷标签筛选与多选批量操作。
   - **按月分组队列**：点击条目打开场次编辑，缺作品或录播时提供快捷补录入口；按数据就绪度区分操作权重——就绪草稿支持一键直接「发布」，未就绪空壳草稿及归档、删除收归次级操作菜单。
-- **弹窗 ①：「从直播记录导入场次」（已实现，查 D1 `live_sessions`）**：
-  - 直接查询本站 D1 `live_sessions` 台账，支持日期区间（`dateFrom` / `dateTo`）、标题与 `titleHistory` 历史曾用标题搜索、「只看未导入」过滤及多选批量导入（已导入场次按 `external_live_id` 自动防重）。
+- **弹窗 ①：「从直播记录导入场次」（查 SQLite `live_sessions`）**：
+  - 直接查询本站 SQLite `live_sessions` 台账，支持日期区间（`dateFrom` / `dateTo`）、标题与 `titleHistory` 历史曾用标题搜索、「只看未导入」过滤及多选批量导入（已导入场次按 `external_live_id` 自动防重）。
   - 支持**「刷新直播状态」**（`refresh=1` / `POST /api/admin/live-sessions/poll`）即时向 B 站拉取最新房间状态；底部默认折叠**「手动创建一场」**兜底表单（仅录入日期、开播时刻与时长等基础场次信息）。
-- **弹窗 ②：「编辑场次」双栏工作窗（已实现）**：
+- **弹窗 ②：「编辑场次」双栏工作窗与 AI 草稿提示**：
   - **左栏（场次信息与关联作品）**：时间/时长默认只读摘要、按需展开修改；直接编辑标题；快捷标签支持随时行内输入新建并自动同步常用快捷标签库（`stream_quick_tags`）；统一检索库内或外部权威库一步关联作品（影音作品显示可选 `episode_end` + `progress_note`，游戏作品自动隐藏集数仅保留 `progress_note`）。
+  - **AI 草稿提示（消费 `streams.ai_draft_json`）**：在场次编辑窗内展示 AI 归纳的当晚一句话摘要 `summary`、高亮标记本场自动新建的 `autoCreatedWorkIds`（方便快速核对、换源或清理误建条目），并列出外部库未高置信命中的候选词 `unresolvedNewWorks`，支持点击带入作品搜索框手动建档关联。
   - **右栏（「录播源 | 相关切片」双 Tab）**：双 Tab 顶部均支持一次批量粘贴多条 B 站链接 / BV 号自动解析入库。
     - **录播源 Tab**：支持单条/多段录播 `partIndex`（`1–99`）与 `partLabel` 分段编辑、一键自动编段与缺段预填、针对各关联作品配置 `L0–L4` 落点（含 `L0` 显式无关排除）及课代表时间轴解析微调。
     - **相关切片 Tab**：支持直接绑定/切换归属作品、切换 `active` / `broken` 状态及移除或彻底删除切片。
   - **连续翻场与连刷**：底栏提供上一场 / 下一场连续翻场导航，草稿态支持**「发布并下一场」**连刷清空收件箱。
-- **[S3 规划中] AI 草稿提示与采集任务状态面板**：
-  - 收件箱与场次编辑读取 `streams.ai_draft_json`：展示 AI 当晚摘要 `summary`、高亮标记本场自动新建的 `autoCreatedWorkIds`（方便一键换源或清理误建条目），并提示未命中外部库的 `unresolvedNewWorks` 供人工确认。
-  - 新增轻量 **`ingest_jobs` 状态区**：展示最近 `archive-sync` 同步批次状态、LLM Token 消耗、未匹配散投/固定录播（`unmatchedArchives` 一键认领）及 Cookie/风控告警。
+- **弹窗 ③：「自动采集状态」（`IngestStatusDialog.tsx`，查 `GET /api/admin/ingest-jobs`）**：
+  - 展示最近采集与存活巡检批次状态（`running` / `succeeded` / `partial` / `failed` / `aborted_risk_control`）、Cookie 健康度、LLM Token 消耗与调用次数、服务端统计指标及风控/异常告警。
+  - 展示未能唯一消歧的未匹配录播列表（`unmatchedArchives`），支持一键复制 BV 号、通过候选推荐场次选择器直接**「认领挂载」**预填至目标场次，对已挂载条目自动标绿并支持点击直达对应场次。
 
-### 2.2 轻量辅助管理（5 个子面板）
+### 2.3 辅助管理子面板（7 个子面板：4 个日常运营 + 3 个 `owner` 专属）
 
 1. **作品管理（`/admin/works`）**
    - 切换 **「影音」与「游戏」分域视图**；支持 Bangumi / TMDB / Steam 外部检索一步建档（自动写入横竖双图与总集数）及冷门作品折叠手填新建。
-   - **维护能力**：分域行内修改状态、影音集数或游戏 `progress_summary`；独立弹窗支持**「管理切片」**、**「换图」**（多源横竖双图选择）、**「换源」**；外部源托管作品提供独立**「改分类」弹窗**（跨域切换 `watch ↔ game` 时自动校验状态并清空互斥字段），纯手填作品提供完整编辑弹窗。
+   - **维护能力**：分域行内修改状态、影音集数或游戏 `progress_summary`；独立弹窗支持**「管理切片」**、**「换图」**（多源横竖双图选择，海外白名单图经 `/api/media/proxy` 预览）、**「换源」**；外部源托管作品提供独立**「改分类」弹窗**（跨域切换 `watch ↔ game` 时自动校验状态并清空互斥字段），纯手填作品提供完整编辑弹窗。
 2. **跟踪 UP 名单（`/admin/tracked-ups`）**
    - 维护 `uid`、`name`、`avatar_url`、`role`（`archiver` | `clipper`）、`is_active`（巡检开关）与 `show_in_thanks`（致谢开关），贴入 UID / 空间链接自动拉取并支持一键刷新昵称头像。
 3. **贡献者与特别鸣谢（`/admin/contributors`）**
    - 登记专栏作者、课代表、测试、设计、开发等同好，支持填 B 站 UID 自动拉取头像昵称或纯手填；支持搜索与按角色本地筛选、点击编辑、行内切换角色与编辑贡献说明、一键复制 UID 及一键同步 B 站头像/昵称。
 4. **黑名单与一键清理（`/admin/blocklist`）**
-   - 按 `UID` 或 `BVID` 一键拉黑（经二次确认后触发 D1 batch 联动清理，保留作品与场次档案壳子）；保存目标昵称或视频标题快照并支持从 B 站同步更新；支持类型与关键词筛选、一键复制目标值、原因行内编辑和解除误拉黑，新增时单框自动识别 `UID` / `BVID`。
-5. **基础动态配置（`/admin/settings`）**
-   - 在线配置 `stream_quick_tags`、`clip_filter_config` 与 `work_lookup_config`。**[S3 规划中]** `clip_filter_config` 扩展 `scoring` 多因子打分权重与门槛字段（`minRuleScoreForAi`、`autoPublishMinScore`、`officialCredit`、`trackedClipperCredit`、`repeatUploaderCredit`、`repeatUploaderMinClips`）。
-6. **操作日志与审计展示契约（`/admin/audit-logs`，`owner` 专属）**
-   - **可读目标快照**：所有写操作（含批量创建）均须在 `targetLabel` / `detailJson` 留存人类可读的目标名称或摘要，严禁仅存 ID 或仅记计数；批量操作全量命中既有记录时应显式标注（如「未创建作品」）。
-   - **中文动作展示**：所有动作必须有统一的中文映射；原始英文代码仅作为辅助诊断信息（`title` 或详情），严禁在主列表并排裸露英文代码。
-   - **旧记录诚实兜底**：历史日志缺失名称时，应客观提示“旧记录未保存名称”，严禁凭空补造或直接渲染原始 JSON。
-   - **逻辑与视图解耦**：审计展示元数据（标签映射、解析函数）须与 UI 视图组件分离，以避免因 UI 组件依赖（如 Portal/Dialog）导致的测试干扰或运行时副作用；动作解析契约由独立模块维护，严禁在视图层直接硬编码逻辑。
+   - 按 `UID` 或 `BVID` 一键拉黑（经二次确认后触发 SQLite 原子事务 `db.transaction` 联动清理，保留作品与场次档案壳子）；保存目标昵称或视频标题快照并支持从 B 站同步更新；支持类型与关键词筛选、一键复制目标值、原因行内编辑和解除误拉黑，新增时单框自动识别 `UID` / `BVID`。
+5. **管理员与协管白名单（`/admin/users`，`owner` 专属）**
+   - 对应 `AdminUsersManager.tsx` 与 `/api/admin/users*`：输入 B 站数字 UID 或空间链接自动拉取昵称与头像加入白名单（拉取失败时可展开手填兜底昵称），支持填写内部备注与一键复制 UID。
+   - 列表清晰区分环境变量 `ADMIN_OWNER_UIDS` 固化的 `owner`（锁形只读标记，不可在后台停用、移除或发码）与数据库管理的 `editor`（支持启用/停用开关秒级吊销存量会话、编辑备注、二次确认移出白名单）。
+   - **协管一次性登录码**：**仅在启用态 `editor` 行提供「生成登录码」按钮**（`owner` 行严禁显示）；弹窗支持选择 15 分钟 / 1 小时 / 24 小时有效期（默认 15 分钟），生成后仅一次性展示明文码与复制按钮（重发新码自动作废旧码，关闭弹窗后不再展示明文）；存在未用有效码时行内显示过期时间与一键「吊销」按钮。
+6. **操作日志（`/admin/audit-logs`，`owner` 专属）**
+   - 对应 `AdminAuditLogsManager.tsx`、`auditLogDisplay.ts` 与 `GET /api/admin/audit-logs`：支持按关键词（操作人 / 目标快照 / ID）、模块（`targetType`）、动作（`action`）、操作人（`actorUid`）与时间范围（`DateRangePicker`）组合筛选及分页查阅；列表展示时间、操作人（头像 + 昵称 + 角色与登录方式徽标）、中文动作徽标、模块与目标可读快照，并支持按需展开与复制 `detailJson` 精简变更详情。
+   - **审计展示与写入契约**：
+     - **可读目标快照**：所有写操作（含批量创建）均须由审计服务（`src/server/services/adminAudit.ts`）强制写入非空 `targetLabel` 并在 `detailJson` 留存人类可读摘要，严禁仅存 ID 或仅记计数；批量操作全量命中既有记录时显式标注（如「未创建作品」）。
+     - **中文动作展示**：所有动作均有统一的中文映射；原始英文代码仅作为辅助诊断信息（`title` 属性或详情），严禁在主列表并排裸露英文代码。
+     - **旧记录诚实兜底**：历史日志缺失名称时客观提示（如“旧记录未保存作品名称”），严禁凭空补造或直接渲染原始 JSON。
+     - **逻辑与视图解耦**：审计动作元数据映射与目标解析函数独立维护于 `src/web/pages/admin/auditLogDisplay.ts`，与 UI 视图组件解耦，严禁在视图层硬编码解析逻辑。
+7. **系统设置（`/admin/settings`，`owner` 专属）**
+   - 对应 `SettingsManager.tsx` 与 `/api/admin/settings/*`（仅 `owner` 可读写与重置）：
+     - **`stream_quick_tags`**：在线管理全局直播常用快捷标签。
+     - **`clip_filter_config`**：配置切片时长/播放量/单作品与单场上限、排除词，以及已落地的 `scoring` 多因子打分权重与门槛（`minRuleScoreForAi`、`autoPublishMinScore`、`officialCredit`、`trackedClipperCredit`、`repeatUploaderCredit`、`repeatUploaderMinClips`）。
+     - **`work_lookup_config`**：配置 Bangumi / Steam / TMDB / AniList 四源启用开关、自定义 `apiBaseUrl` 与 `imageBaseUrl`（含 `anilist.imageBaseUrl`）、分分类检索优先级、TMDB 剧集总集数补全及排序权重。
 
 ---
 
@@ -122,5 +145,5 @@
 | `correction` | 纠正作品关联、落点分 P 或场次信息偏差 | `{ field: string, suggestedValue: string, reason?: string }` | 管理员在收件箱对照修改目标记录并标记已处理 |
 
 ### 3.2 开启前置条件与收件箱合流
-- **防刷防线**：Cloudflare Turnstile 前端验证 + Worker 服务端验签（`TURNSTILE_SECRET_KEY`）+ 加盐 `ip_hash`（`IP_HASH_SALT`）滑动窗口限流 + `blocklist` 前置拦截。
+- **防刷防线**：Cloudflare Turnstile 前端验证 + 服务端验签（`TURNSTILE_SECRET_KEY`）+ 加盐 `ip_hash`（`IP_HASH_SALT`）滑动窗口限流 + `blocklist` 前置拦截。
 - **收件箱合流**：提交仅写入 `suggestions`（`status = 'pending'`），绝不直写线上主表；后台直接在审核收件箱内一键「采纳」或「驳回」。

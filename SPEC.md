@@ -17,7 +17,7 @@
 1. **纯 B 站外链，零音视频托管**
    - 绝不下载、存储、转码、代理或分发任何音视频流。
    - 全站**只收录 B 站公开稿件外链**，一律新标签页直跳 B 站原稿件（`https://www.bilibili.com/video/{bvid}...`），**不做站内 `iframe` 嵌入试看**。
-   - 缓存的 B 站视频封面与外部海报统一使用 `https://` 并附带 `referrerPolicy="no-referrer"`；数据库只存无 `@` 参数的原图，B 站 BFS 静态图在渲染层按容器档位走 AVIF/WebP 响应式加载与原图兜底（详见 [`spec/design-system.md`](./spec/design-system.md) 与 [`spec/data-model.md`](./spec/data-model.md)）。
+   - 数据库仍只存无 `@` 参数的原始 `https://` 图片地址。B 站视频封面与 UP 主头像继续由浏览器直连并附带 `referrerPolicy="no-referrer"`，在渲染层按容器档位走 AVIF/WebP 响应式加载与原图兜底；海外权威作品图（`image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co`）前端渲染透明经同域 `/api/media/proxy` 磁盘缓存代理加速加载（详见 [`spec/design-system.md`](./spec/design-system.md) 与 [`spec/data-model.md`](./spec/data-model.md)）。
 2. **版权缺源保留档案**
    - 当某场直播或某部看剧录播因版权下架、撞车或无人录播而缺失/失效时，**依然保留作品（`works`）与直播场次（`streams`）档案记录**。
    - 前台诚实标注「暂缺录播 / 原稿已失效」，若存在幸存的相关直播切片（`clips`）则正常展示，维持完整的看剧与直播历史脉络。
@@ -51,28 +51,33 @@
 
 | 层级 | 技术选型 | 关键说明 |
 | --- | --- | --- |
-| 运行与托管 | **Cloudflare Workers + Static Assets** | 单一部署单元（`wrangler.jsonc`），前后端同域零 CORS；配置 `*/2 * * * *` 2 分钟 Worker Cron 兜底轮询 B 站直播间写入 `live_sessions`。 |
-| 数据库 | **Cloudflare D1 (SQLite) + Drizzle ORM** | **12 张极简核心表**（含实时直播台账 `live_sessions`）+ `camelCase` JSON 内聚字段；支持 `L0–L4` 落点与同 UP 多段录播（multipart）分组及缺段检测。 |
-| 后端框架 | **Hono + Zod** | 轻量边缘 API 与统一 Schema 校验，海外直连 Bangumi / TMDB / Steam 检索作品与双图。 |
+| 运行与托管 | **Bun 1.x + Hono + Docker + Caddy** | 单容器同时托管 `dist/client` 静态资源与 API，由 Caddy 反向代理提供 HTTPS，前后端同域零 CORS；进程内置每 2 分钟直播间兜底轮询定时器，支持优雅停机。 |
+| 数据库 | **SQLite (`bun:sqlite` WAL) + Drizzle ORM** | **15 张核心表**（含实时直播台账 `live_sessions` 及鉴权审计 3 表 `admin_users`、`admin_login_codes`、`admin_audit_logs`）+ `camelCase` JSON 内聚字段；服务启动自动执行 `drizzle/` 迁移；支持 `L0–L4` 落点与同 UP 多段录播（multipart）分组及缺段检测。 |
+| 后端框架 | **Hono + Zod** | 轻量同域 API、海外图片磁盘缓存代理与统一 Schema 校验，直连 Bangumi / TMDB / Steam 检索作品与双图。 |
 | 前端与样式 | **React 19 + Vite + React Router 7 + Tailwind v4** | 三层 CSS Design Tokens（`primitive.css` → `semantic.css` → `component.css`），亮色 / 暗色双主题 `<html data-theme="...">` 切换，共享 `ui` / `domain` / `admin` 组件层。 |
-| 鉴权与安全 | **Cloudflare Access + `Bearer <LIVE_INGEST_TOKEN>`** | Access JWT 服务端验签保护 `/admin*` 与 `/api/admin/*`；`Authorization: Bearer <LIVE_INGEST_TOKEN>` 保护 `/api/ingest/*`。 |
-| 自动采集 | **同级独立项目 `bili-live-tracker`（国内 VPS）** | 核心模块 45s 追踪直播推 `/api/ingest/live-webhook`（已上线）；扩展模块 `archive-sync`（S3 规划中，每 3 小时运行）负责小号扫码、WBI 抓固定+散投录播/切片/热评课代表、OpenAI 兼容便宜中转站 LLM、多因子打分与存量 BV 巡检，**不再依赖 Danmakus**。 |
+| 鉴权与安全 | **B 站扫码验 UID + 协管一次性登录码 + 主管理员应急口令 + 本地 HMAC 签名会话 + `Bearer <LIVE_INGEST_TOKEN>`** | B 站官方扫码验 UID（即验即焚）、协管限时一次性登录码与主管理员应急口令登录；本地 HMAC 签名 Cookie 会话配合 `owner`/`editor` 两级权限与写操作全量审计日志保护 `/api/admin/*`；`Authorization: Bearer <LIVE_INGEST_TOKEN>` 保护 `/api/ingest/*`。 |
+| 自动采集 | **同级独立项目 `bili-live-tracker`（国内 VPS）** | 核心模块 45s 追踪直播推 `/api/ingest/live-webhook`（已上线）；本仓 S3 阶段的 5 个 `/api/ingest/*` 服务端接口已全部落地，等待扩展模块 `archive-sync` 联调（负责小号扫码、WBI 抓固定+散投录播/切片/热评课代表、OpenAI 兼容中转站 LLM、多因子打分与存量 BV 巡检，**不再依赖 Danmakus**）。 |
 
 ### 部署与 API 路由拓扑
 
 ```text
-浏览器 ──► Cloudflare Edge (Static Assets + Worker/Hono + D1 + 2min Cron 兜底轮询)
+浏览器 ──► Caddy (HTTPS 反向代理) ──► Bun + Hono 单容器 (dist/client + API + bun:sqlite WAL + 2min 轮询)
              ├── / (?work=<slug>) , /games (?work=<slug>)       ──► 分域双主页 + 作品详情弹窗联动
              ├── /works/:slug , /streams (?stream=<id>) , /about ──► 作品独立详情页 / 直播记录(含详情弹窗) / 关于页
              ├── /dev/components                                ──► [仅 DEV] 领域与 UI 组件实时画廊
-             ├── /api/health                                    ──► 运行与 D1 健康检查
+             ├── /api/health                                    ──► 服务运行态与 SQLite 健康检查
              ├── /api/public/*                                  ──► 公开只读接口（watch/game 分域筛选，自动过滤黑名单）
+             ├── /api/media/proxy                               ──► 海外 4 白名单域名作品图同域磁盘缓存代理
+             ├── /api/auth/*                                    ──► B 站扫码验 UID / 协管一次性登录码 / 应急口令 / 退出登录
              ├── /api/suggestions/*                             ──► [S4 预留] 粉丝协助补全与纠错接口（暂未挂载）
-             └── /admin* , /api/admin/*                         ──► Cloudflare Access 保护（收件箱/直播导入/作品/切片/设置）
+             └── /admin* (/admin/users, /admin/audit-logs, ...) , /api/admin/*
+                                                                ──► 本地 HMAC 会话 + owner/editor 两级权限 + 写操作审计
+                                                                    （收件箱/直播导入/作品/切片/跟踪UP/贡献者/黑名单/管理员/审计日志/设置）
 
 国内 VPS: bili-live-tracker
-  ├── 45s 直播追踪 [已实现] ──[Bearer LIVE_INGEST_TOKEN]──► POST /api/ingest/live-webhook (写 live_sessions)
-  └── 3h archive-sync [S3 规划中] ──[Bearer LIVE_INGEST_TOKEN]──► /api/ingest/{context, works/resolve, sync, availability*}
+  ├── 45s 直播追踪 [已上线]   ──[Bearer LIVE_INGEST_TOKEN]──► POST /api/ingest/live-webhook (写 live_sessions)
+  └── 3h archive-sync [本仓接口已落地，待联调]
+                              ──[Bearer LIVE_INGEST_TOKEN]──► /api/ingest/{context, works/resolve, sync, availability-targets, availability}
 ```
 
 ---
@@ -81,7 +86,8 @@
 
 | 分册路径 | 核心内容 |
 | --- | --- |
-| [`spec/data-model.md`](./spec/data-model.md) | 12 张核心表实体关系（含 `live_sessions`）、`watch`/`game` 双域 5 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
+| [`spec/data-model.md`](./spec/data-model.md) | 15 张核心表实体关系（含 `live_sessions` 及 `admin_users`、`admin_login_codes`、`admin_audit_logs`）、`watch`/`game` 双域 5 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
 | [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 4 入口、作品详情弹窗/独立页双态与双 Tab（`RecordingCard` + `ClipCollectionPanel`）、直播详情双 Tab、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿与任务面板）及粉丝协助预留契约。 |
-| [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 基座、`ui`/`domain`/`admin` 共享组件层与 `/dev/components`、反馈与容器对照表、交互 4 铁律、三层 Token 亮/暗双主题纪律及 B 站图片压缩容错规范。 |
-| [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库架构分工、已落地的直播追踪底座（Webhook + 2min Cron + 历史抢救），以及 S3 阶段 `MidoriArchive` 侧 4 项服务端交付契约。 |
+| [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 基座、`ui`/`domain`/`admin` 共享组件层与 `/dev/components`、反馈与容器对照表、交互 4 铁律、三层 Token 亮/暗双主题纪律，以及 B 站图片压缩与海外作品图代理容错规范。 |
+| [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库架构分工、已落地的直播追踪底座（Webhook + 2min 兜底轮询 + 历史抢救），以及 S3 阶段 `MidoriArchive` 侧服务端接口交付契约。 |
+| [`spec/self-hosted-migration-plan.md`](./spec/self-hosted-migration-plan.md) | 纯自托管架构（Bun + SQLite WAL + Docker + Caddy）、多协管鉴权审计、海外作品图缓存代理与运维备份设计归档。 |

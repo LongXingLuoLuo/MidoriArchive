@@ -1,6 +1,6 @@
 # MidoriArchive 纯自托管迁移规划（Bun + SQLite + Docker + Caddy）
 
-> **文档状态**：`已拍板待实施（Planned）—— 本规划落地完成（波次 3）后，再同步更新 SPEC.md、AGENTS.md 及各现行 spec/*.md 分册`
+> **文档状态**：`已落地（Implemented）—— 核心架构、鉴权审计、海外图片缓存代理与部署套件已落地，现行规范已同步至 SPEC.md、AGENTS.md 及各现行 spec/*.md 分册`
 >
 > 本文档定义 `MidoriArchive` 从 Cloudflare Workers + D1 边缘无服务器架构迁至香港直连轻量服务器纯自托管架构（Bun 1.x + Hono + `bun:sqlite` WAL + Docker + Caddy）的完整技术方案、安全护栏与三波次并行交付路线。
 
