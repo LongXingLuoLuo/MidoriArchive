@@ -51,7 +51,21 @@ export interface WorkLookupRankingConfig { hasEpisodesWeight: number; hasRelease
 export interface WorkLookupConfig { providers: Record<WorkArtworkProvider, WorkProviderConfig>; categoryProviders: Record<WorkCategory | "all", WorkLookupProvider[]>; enrichTmdbTvEpisodes: boolean; ranking: WorkLookupRankingConfig }
 export interface WorkArtworkOption { url: string; provider: WorkArtworkProvider; label: string; width: number | null; height: number | null }
 export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; warnings: string[] }
-export interface AdminUser { email: string; authMode: "cloudflare-access" | "dev-bypass" }
+export type AdminRole = "owner" | "editor";
+export type AdminAuthMode = "bilibili-qr" | "one-time-code" | "emergency-password" | "dev-bypass";
+export interface AdminUser { uid: string | null; name: string; avatarUrl: string | null; role: AdminRole; authMode: AdminAuthMode }
+export interface AdminUserRecordDto {
+  uid: string; name: string; avatarUrl: string | null; role: AdminRole; isActive: boolean; isEnvOwner: boolean;
+  note: string | null; lastLoginAt: string | null; activeLoginCodeExpiresAt: string | null; createdAt: string; updatedAt: string;
+}
+export interface AdminLoginCodeIssueDto { targetUid: string; code: string; expiresAt: string }
+export type AdminAuditTargetType = "stream" | "work" | "video" | "clip" | "tracked_up" | "contributor" | "blocklist" | "admin_user" | "settings" | "auth";
+export interface AdminAuditLogDto {
+  id: string; actorUid: string | null; actorName: string; actorRole: AdminRole; actorAuthMode: AdminAuthMode;
+  action: string; targetType: AdminAuditTargetType; targetId: string | null; targetLabel: string | null;
+  detailJson: Record<string, unknown> | null; createdAt: string;
+}
+export interface AdminAuditLogListResponse { items: AdminAuditLogDto[]; total: number; page: number; pageSize: number }
 export interface VideoSourcePage { page: number; part: string; durationSec: number }
 export interface BilibiliVideoLookupResult { bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null; pages: VideoSourcePage[] }
 export interface WorkDto { id: string; slug: string; category: WorkCategory; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; progressSummary: string | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; createdAt: string; updatedAt: string }
@@ -76,5 +90,5 @@ export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | n
 export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }
 export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; targetName: string | null; reason: string | null; createdAt: string }
 export interface PublicAboutDto { site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] }; trackedUps: TrackedUpDto[]; contributors: ContributorDto[] }
-export interface HealthResponse { ok: boolean; service: string; phase: string; timestamp: string; d1: { connected: boolean; latencyMs?: number; error?: string } }
+export interface HealthResponse { ok: boolean; service: string; phase: string; runtime: "bun"; db: "ok" | "error"; latencyMs?: number; error?: string; timestamp: string }
 export interface PublicMetaResponse { name: string; subtitle: string; streamerName: string; timezone: string; phase: string; defaultTheme: ThemeId }

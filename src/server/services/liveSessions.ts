@@ -1,10 +1,9 @@
 import { and, desc, eq, gte } from "drizzle-orm";
 import { siteConfig } from "../../config/site.config";
 import type { LiveSessionDto } from "../../shared/types";
-import type { createDb } from "../db";
+import type { DbClient } from "../db";
 import { liveSessions, streams } from "../db/schema";
 
-type Database = ReturnType<typeof createDb>;
 type History = NonNullable<LiveSessionDto["titleHistory"]>;
 export type RoomSnapshot = { liveStatus: number; streamerUid: string; roomId: string; title: string; area: string | null; parentArea: string | null; coverUrl: string | null; liveTimeMs: number | null; source?: string };
 let testFetcher: typeof fetch | undefined;
@@ -30,7 +29,7 @@ export async function fetchBilibiliRoomStatus(roomId: string = siteConfig.stream
   const str = (x: unknown) => typeof x === "string" && x ? x : null;
   return { liveStatus: Number(d.live_status), streamerUid: String(d.uid), roomId: String(d.room_id), title: str(d.title) ?? "", area: str(d.area_name), parentArea: str(d.parent_area_name), coverUrl: str(d.user_cover) ?? str(d.keyframe), liveTimeMs: biliTime(d.live_time) };
 }
-export async function reconcileRoomSnapshot(database: Database, snapshot: RoomSnapshot, nowMs = Date.now()) {
+export async function reconcileRoomSnapshot(database: DbClient, snapshot: RoomSnapshot, nowMs = Date.now()) {
   const stamp = new Date(nowMs).toISOString();
   if (snapshot.liveStatus === 1) {
     const startMs = snapshot.liveTimeMs ?? nowMs;
@@ -63,7 +62,7 @@ export async function reconcileRoomSnapshot(database: Database, snapshot: RoomSn
   }
   return { action: rows.length ? "finished" : "none", ...(rows[0] ? { liveId: rows[0].liveId } : {}) };
 }
-export async function pollBilibiliLiveStatus(database: Database, options?: { roomId?: string; streamerUid?: string; nowMs?: number }): Promise<{ ok: boolean; liveStatus?: number; action: string; liveId?: string; error?: string }> {
+export async function pollBilibiliLiveStatus(database: DbClient, options?: { roomId?: string; streamerUid?: string; nowMs?: number }): Promise<{ ok: boolean; liveStatus?: number; action: string; liveId?: string; error?: string }> {
   try {
     const snapshot = await fetchBilibiliRoomStatus(options?.roomId);
     if (snapshot.streamerUid !== (options?.streamerUid ?? siteConfig.streamerUid)) throw new Error("Bilibili room UID mismatch");
@@ -74,7 +73,7 @@ function timestamp(value: unknown): number | null {
   const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Date.parse(value) : NaN;
   return Number.isFinite(n) && Math.abs(n) <= 8640000000000000 ? n : null;
 }
-export async function upsertLiveSessions(database: Database, records: unknown) {
+export async function upsertLiveSessions(database: DbClient, records: unknown) {
   const input = records as { items?: unknown; lives?: unknown; data?: { lives?: unknown } };
   const list = Array.isArray(records) ? records : input?.items ?? input?.data?.lives ?? input?.lives;
   let imported = 0, updated = 0, skipped = 0;
@@ -97,7 +96,7 @@ export async function upsertLiveSessions(database: Database, records: unknown) {
   }
   return { imported, updated, skipped };
 }
-export async function queryAdminLiveSessions(database: Database, params: { date?: string; dateFrom?: string; dateTo?: string; q?: string; limit?: number; streamerUid?: string; includeShort?: boolean } = {}): Promise<LiveSessionDto[]> {
+export async function queryAdminLiveSessions(database: DbClient, params: { date?: string; dateFrom?: string; dateTo?: string; q?: string; limit?: number; streamerUid?: string; includeShort?: boolean } = {}): Promise<LiveSessionDto[]> {
   const conditions = [eq(liveSessions.isFinish, 1), eq(liveSessions.streamerUid, params.streamerUid ?? siteConfig.streamerUid)];
   if (!params.includeShort) conditions.push(gte(liveSessions.durationSec, 300));
   const rows = await database.select().from(liveSessions).where(and(...conditions)).orderBy(desc(liveSessions.startMs));

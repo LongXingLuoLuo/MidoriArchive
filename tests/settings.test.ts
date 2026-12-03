@@ -1,12 +1,12 @@
-import { afterEach, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { setWorkLookupFetcherForTest } from "../src/worker/services/workLookup";
-import { setWorkArtworkFetcherForTest } from "../src/worker/services/workArtwork";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { setWorkLookupFetcherForTest } from "../src/server/services/workLookup";
+import { setWorkArtworkFetcherForTest } from "../src/server/services/workArtwork";
+import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => { setWorkLookupFetcherForTest(); setWorkArtworkFetcherForTest(); });
 it("validates and persists settings, applies proxy configuration to both APIs, and resets", async () => {
-  const db = createTestD1(); const calls: string[] = [];
+  const db = createTestDb(); const calls: string[] = [];
   try {
     const fetcher = (async (input: RequestInfo | URL) => {
       const url = String(input); calls.push(url);
@@ -14,7 +14,7 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
       return Response.json({ list: [] });
     }) as typeof fetch;
     setWorkLookupFetcherForTest(fetcher); setWorkArtworkFetcherForTest(fetcher);
-    const env = { DB: db.d1, DEV_BYPASS_ACCESS: "true" };
+    const env = { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" };
     const request = async (method: string, path: string, value?: unknown) => {
       const response = await app.request(`/api/admin${path}`, { method, ...(value === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(value) }) }, env);
       return { status: response.status, data: await response.json() as any };
@@ -54,5 +54,5 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
       expect((await request("DELETE", path)).data).toMatchObject({ customized: false, updatedAt: null });
       expect((await request("GET", path)).data.customized).toBe(false);
     }
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });

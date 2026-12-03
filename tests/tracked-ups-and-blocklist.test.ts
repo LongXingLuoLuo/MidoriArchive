@@ -1,13 +1,13 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { app } from "../src/worker/index";
-import { setBilibiliFetcherForTest } from "../src/worker/services/bilibili";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, expect, it, mock } from "bun:test";
+import { app } from "../src/server/index";
+import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
+import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setBilibiliFetcherForTest());
 function setup() {
-  const db = createTestD1();
+  const db = createTestDb();
   const req = async (method: string, path: string, body?: unknown, status = 200) => {
-    const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+    const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
     const data = await r.json() as any; expect(r.status, JSON.stringify(data)).toBe(status); return data;
   };
   return { db, req };
@@ -25,7 +25,7 @@ it("creates, synchronizes, switches and deletes tracked UPs", async () => {
     expect((await req("GET", "/tracked-ups")).items).toHaveLength(1);
     await req("DELETE", "/tracked-ups/123");
     expect((await req("GET", "/tracked-ups")).items).toHaveLength(0);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("blocking a UID cleans linked content but preserves works and streams", async () => {
   const { db, req } = setup();
@@ -50,7 +50,7 @@ it("blocking a UID cleans linked content but preserves works and streams", async
     expect((await req("GET", `/works/${w.id}`)).item.id).toBe(w.id);
     await req("POST", "/tracked-ups", { uid: "123", role: "archiver" }, 409);
     await req("POST", `/streams/${s.id}/videos`, { bvid: "BV1234567893" }, 409);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("blocking and unblocking a BV removes videos and clips and controls re-addition", async () => {
   const { db, req } = setup();
@@ -59,7 +59,7 @@ it("blocking and unblocking a BV removes videos and clips and controls re-additi
     const s = (await req("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
     await req("POST", `/streams/${s.id}/videos`, { bvid: "BV1234567890" }, 201);
     db.sqlite.exec("INSERT INTO clips(id,bvid,title,uploader_name,created_at,updated_at) VALUES ('c','BV1234567890','C','U','t','t')");
-    const fetcher = vi.fn(async () => { throw new Error("unexpected network"); });
+    const fetcher = mock(async () => { throw new Error("unexpected network"); });
     setBilibiliFetcherForTest(fetcher as typeof fetch);
     const blocked = await req("POST", "/blocklist", { targetType: "bvid", targetValue: "BV1234567890" });
     expect(blocked.item.targetName).toBe("V");
@@ -71,24 +71,24 @@ it("blocking and unblocking a BV removes videos and clips and controls re-additi
     await req("DELETE", "/blocklist/bvid/BV1234567890");
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "V", owner: { name: "Up", mid: 123 } } })) as typeof fetch);
     await req("POST", `/streams/${s.id}/videos`, { bvid: "BV1234567890" }, 201);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("uses local UID names without fetching and preserves existing snapshots", async () => {
   const { db, req } = setup();
   try {
-    const fetcher = vi.fn(async () => { throw new Error("unexpected network"); });
+    const fetcher = mock(async () => { throw new Error("unexpected network"); });
     setBilibiliFetcherForTest(fetcher as typeof fetch);
     db.sqlite.exec("INSERT INTO tracked_ups(uid,name,role,is_active,show_in_thanks,created_at,updated_at) VALUES ('123','Local','archiver',1,1,'t','t')");
     expect((await req("POST", "/blocklist", { targetType: "uid", targetValue: "123" })).item.targetName).toBe("Local");
     db.sqlite.exec("DELETE FROM tracked_ups WHERE uid='123'");
     expect((await req("POST", "/blocklist", { targetType: "uid", targetValue: "123" })).item.targetName).toBe("Local");
     expect(fetcher).not.toHaveBeenCalled();
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("fetches missing names after cleanup and silently handles lookup failures", async () => {
   const { db, req } = setup();
   try {
-    const fetcher = vi.fn(async (url: string | URL | Request) => String(url).includes("/card?")
+    const fetcher = mock(async (url: string | URL | Request) => String(url).includes("/card?")
       ? Response.json({ code: 0, data: { card: { name: "Remote" } } })
       : Response.json({ code: 0, data: { title: "Video", owner: { name: "Uploader" } } }));
     setBilibiliFetcherForTest(fetcher as typeof fetch);
@@ -99,7 +99,7 @@ it("fetches missing names after cleanup and silently handles lookup failures", a
     const result = await req("POST", "/blocklist", { targetType: "uid", targetValue: "456" });
     expect(result.item.targetName).toBeNull();
     expect((await req("GET", "/blocklist")).items).toEqual(expect.arrayContaining([expect.objectContaining({ targetValue: "456" })]));
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("synchronizes UID and video names and reports lookup and validation errors", async () => {
   const { db, req } = setup();
@@ -117,7 +117,7 @@ it("synchronizes UID and video names and reports lookup and validation errors", 
     await req("POST", "/blocklist/uid/123/sync", undefined, 404);
     setBilibiliFetcherForTest((async () => new Response(null, { status: 502 })) as typeof fetch);
     await req("POST", "/blocklist/bvid/BV1234567890/sync", undefined, 502);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("updates and clears blocklist reasons without repeating cleanup", async () => {
   const { db, req } = setup();
@@ -143,7 +143,7 @@ it("updates and clears blocklist reasons without repeating cleanup", async () =>
     await req("PATCH", "/blocklist/uid/not-a-uid", { reason: "x" }, 400);
     await req("PATCH", "/blocklist/bvid/invalid", { reason: "x" }, 400);
     await req("PATCH", "/blocklist/uid/123", { reason: "x", extra: true }, 400);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("lists blocklist entries newest first", async () => {
   const { db, req } = setup();
@@ -151,5 +151,5 @@ it("lists blocklist entries newest first", async () => {
     db.sqlite.exec("INSERT INTO blocklist(target_type,target_value,reason,created_at) VALUES ('uid','1',NULL,'2026-01-01T00:00:00.000Z'),('bvid','BV1234567890',NULL,'2026-03-01T00:00:00.000Z'),('uid','2',NULL,'2026-02-01T00:00:00.000Z')");
     expect((await req("GET", "/blocklist")).items.map((item: { targetValue: string }) => item.targetValue)).toEqual(["BV1234567890", "2", "1"]);
     expect((await req("GET", "/blocklist?targetType=uid")).items.map((item: { targetValue: string }) => item.targetValue)).toEqual(["2", "1"]);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });

@@ -168,12 +168,17 @@ export async function applyAvailabilityUpdates(db: DbClient, input: { idempotenc
   const updatedClips = validUpdates.filter(update => update.kind === "clip").length;
   const brokenCount = validUpdates.filter(update => update.availability === "broken").length;
   const activeCount = validUpdates.filter(update => update.availability === "active").length;
-  const statements = validUpdates.map(update => update.kind === "video"
-    ? db.update(streamVideos).set({ availability: update.availability, lastCheckedAt: update.checkedAt, updatedAt: now }).where(and(eq(streamVideos.bvid, update.bvid), or(isNull(streamVideos.lastCheckedAt), lte(streamVideos.lastCheckedAt, update.checkedAt))))
-    : db.update(clips).set({ availability: update.availability, lastCheckedAt: update.checkedAt, updatedAt: now }).where(and(eq(clips.bvid, update.bvid), or(isNull(clips.lastCheckedAt), lte(clips.lastCheckedAt, update.checkedAt)))));
   const summaryJson = JSON.stringify({ totalUpdates: validUpdates.length, updatedVideos, updatedClips, brokenCount, activeCount });
-  const job = db.insert(ingestJobs).values({ id: crypto.randomUUID(), idempotencyKey: `availability:${input.idempotencyKey}`, jobType: "availability_check", status: "succeeded", summaryJson, createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({ target: ingestJobs.idempotencyKey, set: { jobType: "availability_check", status: "succeeded", summaryJson, updatedAt: now } });
-  await db.batch([job, ...statements]);
+  db.transaction((tx) => {
+    tx.insert(ingestJobs).values({ id: crypto.randomUUID(), idempotencyKey: `availability:${input.idempotencyKey}`, jobType: "availability_check", status: "succeeded", summaryJson, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({ target: ingestJobs.idempotencyKey, set: { jobType: "availability_check", status: "succeeded", summaryJson, updatedAt: now } }).run();
+    for (const update of validUpdates) {
+      if (update.kind === "video") {
+        tx.update(streamVideos).set({ availability: update.availability, lastCheckedAt: update.checkedAt, updatedAt: now }).where(and(eq(streamVideos.bvid, update.bvid), or(isNull(streamVideos.lastCheckedAt), lte(streamVideos.lastCheckedAt, update.checkedAt)))).run();
+      } else {
+        tx.update(clips).set({ availability: update.availability, lastCheckedAt: update.checkedAt, updatedAt: now }).where(and(eq(clips.bvid, update.bvid), or(isNull(clips.lastCheckedAt), lte(clips.lastCheckedAt, update.checkedAt)))).run();
+      }
+    }
+  });
   return { updatedVideos, updatedClips };
 }

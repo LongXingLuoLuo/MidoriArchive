@@ -1,56 +1,37 @@
 import { createElement, Fragment, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, mock } from "bun:test";
 import type { PublicStreamDetailDto, PublicWorkDetailDto, PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkAnchor, WorkDto } from "../src/shared/types";
-import { CoverMedia } from "../src/web/components/CoverMedia";
-import { CoverBadge } from "../src/web/components/domain/CoverBadge";
-import { ClipRow, ClipRowSkeleton } from "../src/web/components/domain/ClipCard";
-import { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } from "../src/web/components/domain/BiliUser";
-import { AdminPageHeader } from "../src/web/components/admin/AdminPageHeader";
-import { AdminStateView } from "../src/web/components/admin/AdminStateView";
-import { AdminConfirmDialog } from "../src/web/components/admin/AdminConfirmDialog";
-import { AdminWorkCard } from "../src/web/components/admin/AdminWorkCard";
-import { InboxStreamRow } from "../src/web/components/admin/InboxStreamRow";
-import { InboxClipRow } from "../src/web/components/admin/InboxClipRow";
-import { InboxVideoRow } from "../src/web/components/admin/InboxVideoRow";
-import { StateView } from "../src/web/components/domain/StateView";
-import { StreamRowSkeleton, WatchlistRowSkeleton } from "../src/web/components/domain/Skeletons";
-import { StreamDetailDialog } from "../src/web/components/domain/StreamDetailDialog";
-import { WorkDetailHeaderSummary, WorkDetailStreamsAndClips } from "../src/web/components/domain/WorkDetailSections";
-import { inferEpisodeEndFromRange } from "../src/web/pages/admin/adminUtils";
-import { WorkDetailPage } from "../src/web/pages/WorkDetailPage";
-import {
-  BrokenRecordingsDisclosure,
-  ClipCard,
-  ClipCollectionPanel,
-  RecordingCard,
-  RecordingCardSkeleton,
-  RecordingJumpButton,
-  RecordingMissingNotice,
-  RecordingSourceRow,
-  WatchlistRow,
-  WorkCard,
-  WorkDetailDialog,
-  WorkCompactRow,
-  type ClipCardData,
-  type RecordingSourceData,
-  type WorkCardData,
-} from "../src/web/components/domain";
-
-const { dialogSsr } = vi.hoisted(() => ({ dialogSsr: { inlinePortal: false } }));
-vi.mock("@radix-ui/react-dialog", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@radix-ui/react-dialog")>();
-  return {
-    ...actual,
-    // Inline the portal only for content assertions; leave ordinary SSR behavior intact.
-    Portal: (props: ComponentProps<typeof actual.Portal>) => dialogSsr.inlinePortal
-      ? createElement(Fragment, null, props.children)
-      : createElement(actual.Portal, props),
-  };
-});
-
-import { UploaderAvatar } from "../src/web/components/UploaderAvatar";
+import type { ClipCardData, RecordingSourceData, WorkCardData } from "../src/web/components/domain";
+const dialogSsr = { inlinePortal: false };
+const actualDialog = await import("@radix-ui/react-dialog");
+const ActualPortal = actualDialog.Portal;
+mock.module("@radix-ui/react-dialog", () => ({
+  ...actualDialog,
+  Portal: (props: ComponentProps<typeof actualDialog.Portal>) => dialogSsr.inlinePortal
+    ? createElement(Fragment, null, props.children)
+    : createElement(ActualPortal, props),
+}));
+const { CoverMedia } = await import("../src/web/components/CoverMedia");
+const { CoverBadge } = await import("../src/web/components/domain/CoverBadge");
+const { ClipRow, ClipRowSkeleton } = await import("../src/web/components/domain/ClipCard");
+const { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } = await import("../src/web/components/domain/BiliUser");
+const { AdminPageHeader } = await import("../src/web/components/admin/AdminPageHeader");
+const { AdminStateView } = await import("../src/web/components/admin/AdminStateView");
+const { AdminConfirmDialog } = await import("../src/web/components/admin/AdminConfirmDialog");
+const { AdminWorkCard } = await import("../src/web/components/admin/AdminWorkCard");
+const { InboxStreamRow } = await import("../src/web/components/admin/InboxStreamRow");
+const { InboxClipRow } = await import("../src/web/components/admin/InboxClipRow");
+const { InboxVideoRow } = await import("../src/web/components/admin/InboxVideoRow");
+const { StateView } = await import("../src/web/components/domain/StateView");
+const { StreamRowSkeleton, WatchlistRowSkeleton } = await import("../src/web/components/domain/Skeletons");
+const { StreamDetailDialog } = await import("../src/web/components/domain/StreamDetailDialog");
+const { WorkDetailHeaderSummary, WorkDetailStreamsAndClips } = await import("../src/web/components/domain/WorkDetailSections");
+const { inferEpisodeEndFromRange } = await import("../src/web/pages/admin/adminUtils");
+const { WorkDetailPage } = await import("../src/web/pages/WorkDetailPage");
+const { BrokenRecordingsDisclosure, ClipCard, ClipCollectionPanel, RecordingCard, RecordingCardSkeleton, RecordingJumpButton, RecordingMissingNotice, RecordingSourceRow, WatchlistRow, WorkCard, WorkDetailDialog, WorkCompactRow } = await import("../src/web/components/domain");
+const { UploaderAvatar } = await import("../src/web/components/UploaderAvatar");
 
 const render = (element: ReactElement) =>
   renderToStaticMarkup(createElement(MemoryRouter, null, element));

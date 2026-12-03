@@ -24,7 +24,7 @@ const candidate = (provider: WorkLookupCandidate["provider"], externalRef: strin
   releaseDate, totalEpisodes, coverUrl, posterUrl, existingWorkId: null,
 });
 
-async function json(fetcher: Fetcher, url: string, headers?: HeadersInit): Promise<Item> {
+async function json(fetcher: Fetcher, url: string, headers?: NonNullable<Parameters<Fetcher>[1]>["headers"]): Promise<Item> {
   const response = await fetcher(url, { headers, signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return await response.json() as Item;

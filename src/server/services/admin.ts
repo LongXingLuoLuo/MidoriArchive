@@ -110,32 +110,33 @@ export async function addBlocklistEntry(db: DbClient, input: { targetType: Block
   const value = normalizeBlockTarget(input.targetType, input.targetValue);
   if (!value) throw new Error("Invalid blocklist target");
   const timestamp = new Date().toISOString();
-  // D1 does not expose interactive transactions. Execute a single atomic D1 batch.
-  const matchingVideos = await db.select().from(streamVideos);
-  const matchingClips = await db.select().from(clips);
-  const tracked = input.targetType === "uid" ? await db.select().from(trackedUps).where(eq(trackedUps.uid, value)) : [];
-  const people = input.targetType === "uid" ? await db.select().from(contributors).where(eq(contributors.uid, value)) : [];
+  return db.transaction((tx) => {
+  const matchingVideos = tx.select().from(streamVideos).all();
+  const matchingClips = tx.select().from(clips).all();
+  const tracked = input.targetType === "uid" ? tx.select().from(trackedUps).where(eq(trackedUps.uid, value)).all() : [];
+  const people = input.targetType === "uid" ? tx.select().from(contributors).where(eq(contributors.uid, value)).all() : [];
   const videos = matchingVideos.filter(v => input.targetType === "uid" ? v.uploaderUid === value : v.bvid === value);
   const clipMatches = matchingClips.filter(v => input.targetType === "uid" ? v.uploaderUid === value : v.bvid === value);
   const notes = input.targetType === "uid" ? matchingVideos.filter(v => v.uploaderUid !== value && parse<ChapterNotes | null>(v.chapterNotesJson, null)?.authorUid === value) : [];
-  const [existing] = await db.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value)));
+  const existing = tx.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value))).get();
   const localName = input.targetType === "uid"
     ? [tracked[0]?.name, people[0]?.name, videos[0]?.uploaderName, clipMatches[0]?.uploaderName, ...notes.map(v => parse<ChapterNotes | null>(v.chapterNotesJson, null)?.authorName)]
     : [videos[0]?.title, clipMatches[0]?.title];
   const targetName = input.targetName?.trim() || localName.find(name => name?.trim())?.trim() || existing?.targetName || null;
-  const statements = [
-    db.insert(blocklist).values({ targetType: input.targetType, targetValue: value, targetName, reason: input.reason ?? null, createdAt: timestamp })
-      .onConflictDoUpdate({ target: [blocklist.targetType, blocklist.targetValue], set: { targetName, reason: input.reason ?? null } }),
-    ...(input.targetType === "uid" ? [
-      db.update(trackedUps).set({ isActive: 0, showInThanks: 0, updatedAt: timestamp }).where(eq(trackedUps.uid, value)),
-      db.delete(contributors).where(eq(contributors.uid, value)),
-      db.delete(streamVideos).where(eq(streamVideos.uploaderUid, value)),
-      db.delete(clips).where(eq(clips.uploaderUid, value)),
-      ...notes.map(v => db.update(streamVideos).set({ chapterNotesJson: null, updatedAt: timestamp }).where(eq(streamVideos.id, v.id))),
-    ] : [db.delete(streamVideos).where(eq(streamVideos.bvid, value)), db.delete(clips).where(eq(clips.bvid, value))]),
-  ];
-  await db.batch(statements as [typeof statements[number], ...typeof statements]);
-  const [entry] = await db.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value)));
+  tx.insert(blocklist).values({ targetType: input.targetType, targetValue: value, targetName, reason: input.reason ?? null, createdAt: timestamp })
+    .onConflictDoUpdate({ target: [blocklist.targetType, blocklist.targetValue], set: { targetName, reason: input.reason ?? null } }).run();
+  if (input.targetType === "uid") {
+    tx.update(trackedUps).set({ isActive: 0, showInThanks: 0, updatedAt: timestamp }).where(eq(trackedUps.uid, value)).run();
+    tx.delete(contributors).where(eq(contributors.uid, value)).run();
+    tx.delete(streamVideos).where(eq(streamVideos.uploaderUid, value)).run();
+    tx.delete(clips).where(eq(clips.uploaderUid, value)).run();
+    for (const v of notes) tx.update(streamVideos).set({ chapterNotesJson: null, updatedAt: timestamp }).where(eq(streamVideos.id, v.id)).run();
+  } else {
+    tx.delete(streamVideos).where(eq(streamVideos.bvid, value)).run();
+    tx.delete(clips).where(eq(clips.bvid, value)).run();
+  }
+  const entry = tx.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value))).get()!;
   return { entry: toBlocklistEntryDto(entry), cleaned: { trackedUpsDisabled: tracked.filter(x => x.isActive || x.showInThanks).length,
     contributorsRemoved: people.length, videosRemoved: videos.length, clipsRemoved: clipMatches.length, chapterNotesCleared: notes.length } };
+  });
 }

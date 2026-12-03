@@ -1,8 +1,8 @@
 import type { SQLInputValue } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { app } from "../src/worker/index";
-import { setWorkLookupFetcherForTest } from "../src/worker/services/workLookup";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
+import { app } from "../src/server/index";
+import { setWorkLookupFetcherForTest } from "../src/server/services/workLookup";
+import { createTestDb } from "./helpers/testDb";
 
 const token = "tracker-test-token";
 const authorization = `Bearer ${token}`;
@@ -28,16 +28,16 @@ const payload = (idempotencyKey: string, streams: StreamInput[] = [], clips: Cli
   idempotencyKey, jobType: "cron_sync", streams, clips, summary: { status: "succeeded" },
 });
 
-let test: ReturnType<typeof createTestD1>;
+let test: ReturnType<typeof createTestDb>;
 beforeEach(() => {
-  test = createTestD1();
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(now));
+  test = createTestDb();
+  
+  setSystemTime(new Date(now));
 });
 afterEach(() => {
   setWorkLookupFetcherForTest();
-  vi.useRealTimers();
-  test.sqlite.close();
+  setSystemTime();
+  test.close();
 });
 
 async function request(method: string, path: string, body?: unknown, auth: {
@@ -48,7 +48,7 @@ async function request(method: string, path: string, body?: unknown, auth: {
   if (body !== undefined) headers.set("Content-Type", "application/json");
   const response = await app.request(path, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-  }, { DB: test.d1, LIVE_INGEST_TOKEN: auth.token, DEV_BYPASS_ACCESS: "true" });
+  }, { db: test.db, sqlite: test.sqlite, LIVE_INGEST_TOKEN: auth.token, DEV_BYPASS_ACCESS: "true" });
   return { status: response.status, data: await response.json() };
 }
 
@@ -226,7 +226,7 @@ describe("GET /api/ingest/context", () => {
     });
   });
 
-  it("loads links and videos for 105 recent streams within D1's 100-bind limit per statement", async () => {
+  it("loads links and videos for 105 recent streams", async () => {
     seedWork();
     const insertLink = test.sqlite.prepare("INSERT INTO stream_works (stream_id, work_id, created_at, updated_at) VALUES (?, 'watch', ?, ?)");
     const insertVideo = test.sqlite.prepare(`INSERT INTO stream_videos
@@ -240,24 +240,9 @@ describe("GET /api/ingest/context", () => {
       return { externalLiveId, workIds: ["watch"], videoBvids: [bvid] };
     });
 
-    // node:sqlite would accept more parameters than D1. Emulate the limit at the binding boundary.
-    const prepare = test.d1.prepare.bind(test.d1);
-    const spy = vi.spyOn(test.d1, "prepare").mockImplementation(sql => {
-      const statement = prepare(sql);
-      const bind = statement.bind.bind(statement);
-      statement.bind = (...params) => {
-        if (params.length > 100) throw new Error(`D1 bind limit exceeded: ${params.length}`);
-        return bind(...params);
-      };
-      return statement;
-    });
-    try {
-      const { recentStreams } = await context("?recentDays=2");
-      expect(recentStreams).toHaveLength(105);
-      expect(recentStreams).toEqual(expect.arrayContaining(expected.map(item => expect.objectContaining(item))));
-    } finally {
-      spy.mockRestore();
-    }
+    const { recentStreams } = await context("?recentDays=2");
+    expect(recentStreams).toHaveLength(105);
+    expect(recentStreams).toEqual(expect.arrayContaining(expected.map(item => expect.objectContaining(item))));
   });
 });
 
@@ -418,7 +403,7 @@ describe("POST /api/ingest/sync", () => {
     const originalWorks = rows("SELECT * FROM works ORDER BY id");
     const originalVideo = storedVideo(1);
     expect(storedVideo(2)).toMatchObject({ chapter_notes_json: null, work_anchors_json: "{}" });
-    vi.setSystemTime(new Date("2026-04-15T05:00:00.000Z"));
+    setSystemTime(new Date("2026-04-15T05:00:00.000Z"));
     const result = await sync(payload("publish-2", [{
       ...stream(), title: "禁止覆盖", quickTags: ["新标签"], aiDraft: { summary: "禁止覆盖 AI 草稿" },
       works: [{ workId: "watch", episodeEnd: 10 }, { workId: "another-work", episodeEnd: 8 }],
@@ -501,7 +486,7 @@ describe("POST /api/ingest/sync", () => {
     const first = await sync(body);
     const before = dbSnapshot();
     for (const table of tables) expect(before[table], table).toHaveLength(1);
-    vi.setSystemTime(new Date("2026-04-15T05:00:00.000Z"));
+    setSystemTime(new Date("2026-04-15T05:00:00.000Z"));
     expect((await sync(body)).jobId).toBe(first.jobId);
     expect(dbSnapshot()).toEqual(before);
   });
@@ -550,7 +535,7 @@ describe("ingest availability endpoints", () => {
       expect(storedClip(2)).toMatchObject({ id: beforeClip.id, stream_id: beforeStream.id, availability, last_checked_at: checkedAt });
       expect(storedStream()).toEqual(beforeStream);
     };
-    vi.setSystemTime(new Date("2026-04-15T05:00:00.000Z"));
+    setSystemTime(new Date("2026-04-15T05:00:00.000Z"));
     await update(idempotencyKey, "broken", "2026-04-15T04:55:00.000Z");
     expect(rows("SELECT * FROM ingest_jobs ORDER BY job_type")).toEqual([
       expect.objectContaining({ id: expect.any(String), job_type: "availability_check", status: "succeeded" }),
@@ -578,7 +563,7 @@ describe("ingest availability endpoints", () => {
       availability: "active", last_checked_at: "2026-04-15T05:01:00.000Z",
     })));
 
-    vi.setSystemTime(new Date("2026-04-15T06:00:00.000Z"));
+    setSystemTime(new Date("2026-04-15T06:00:00.000Z"));
     await ok("POST", path, { idempotencyKey: "stale", updates: updates("2026-04-15T12:59:00+08:00", "broken") });
     expect([storedVideo(1), storedClip(2)]).toEqual(current);
 

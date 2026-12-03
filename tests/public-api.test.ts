@@ -1,9 +1,9 @@
-import { expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { createTestD1 } from "./helpers/d1Mock";
+import { expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { createTestDb } from "./helpers/testDb";
 
 it("aggregates stream activity independently of date and month filters", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     db.sqlite.exec(`
       INSERT INTO streams(id,title,status,stream_date,start_time,duration_sec,quick_tags_json,search_text,created_at,updated_at) VALUES
@@ -18,7 +18,7 @@ it("aggregates stream activity independently of date and month filters", async (
         ('v-other','other','BV0000000012','Broken video','u','broken','a','t');
     `);
     const get = async (query = "") => {
-      const response = await app.request(`/api/public/streams${query}`, {}, { DB: db.d1 });
+      const response = await app.request(`/api/public/streams${query}`, {}, { db: db.db, sqlite: db.sqlite });
       expect(response.status).toBe(200);
       return await response.json() as any;
     };
@@ -44,11 +44,11 @@ it("aggregates stream activity independently of date and month filters", async (
     expect((await get("?hasActiveVideo=true")).activityDays).toEqual(active.activityDays);
     expect((await get("?q=music&quickTag=歌回")).activityDays).toEqual(activityDays.slice(0, 2));
     expect((await get("?date=invalid")).activityDays).toEqual(activityDays);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("publishes only safe archives, statistics, anchors and calendar results", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     for (const [i, category] of ["game", "movie", "series", "anime", "other"].entries()) {
       db.sqlite.prepare("INSERT INTO works(id,slug,title,category,search_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?)")
@@ -75,7 +75,7 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
       INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_name,uploader_uid,created_at,updated_at) VALUES
       ('hidden-video','p','BV0000000007','blocked uid','u','42','t','t');`);
     const get = async (path: string) => {
-      const r = await app.request(`/api/public${path}`, {}, { DB: db.d1 });
+      const r = await app.request(`/api/public${path}`, {}, { db: db.db, sqlite: db.sqlite });
       return { status: r.status, body: await r.json() as any };
     };
     const list = (await get("/works?category=game")).body;
@@ -109,11 +109,11 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
     const calendar = (await get("/streams?month=2026-01&quickTag=歌回")).body;
     expect(calendar.total).toBe(1);
     expect(calendar.calendarDays).toMatchObject([{ date: "2026-01-01", streamCount: 1, hasActiveVideo: true, streamIds: ["p"] }]);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("selects the relevant multipart anchor and excludes fully unrelated streams from work recording counts", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     db.sqlite.exec(`
       INSERT INTO works(id,slug,title,category,search_text,created_at,updated_at) VALUES
@@ -130,7 +130,7 @@ it("selects the relevant multipart anchor and excludes fully unrelated streams f
         ('p1','multipart','BV0000000001','Part 1','Up','42',1,'{"relevant":{"level":0},"excluded":{"level":0}}','d','t');
     `);
     const get = async (path: string) => {
-      const r = await app.request(`/api/public${path}`, {}, { DB: db.d1 });
+      const r = await app.request(`/api/public${path}`, {}, { db: db.db, sqlite: db.sqlite });
       expect(r.status).toBe(200);
       return await r.json() as any;
     };
@@ -157,5 +157,5 @@ it("selects the relevant multipart anchor and excludes fully unrelated streams f
       expect.objectContaining({ slug: "excluded", streamCount: 1, activeVideoStreamCount: 0 }),
     ]));
     expect((await get("/works?hasActiveVideo=1")).items.map((item: { slug: string }) => item.slug)).toEqual(["relevant"]);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });

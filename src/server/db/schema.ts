@@ -50,3 +50,20 @@ export const suggestions = sqliteTable("suggestions", {
   payloadJson: text("payload_json").notNull(), status: text("status").notNull().default("pending"), ipHash: text("ip_hash").notNull(), reviewNote: text("review_note"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, t => [index("idx_suggestions_status_created").on(t.status, t.createdAt), index("idx_suggestions_ip_created").on(t.ipHash, t.createdAt)]);
 export const ingestJobs = sqliteTable("ingest_jobs", { id: text("id").primaryKey(), jobType: text("job_type").notNull(), idempotencyKey: text("idempotency_key").notNull().unique(), status: text("status").notNull(), summaryJson: text("summary_json"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull() });
+
+export const adminUsers = sqliteTable("admin_users", {
+  uid: text("uid").primaryKey(), name: text("name").notNull(), avatarUrl: text("avatar_url"),
+  role: text("role").notNull().default("editor"), isActive: integer("is_active").notNull().default(1),
+  note: text("note"), lastLoginAt: text("last_login_at"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
+});
+export const adminLoginCodes = sqliteTable("admin_login_codes", {
+  id: text("id").primaryKey(), targetUid: text("target_uid").notNull().references(() => adminUsers.uid, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull().unique(), issuedByUid: text("issued_by_uid"), issuedByName: text("issued_by_name").notNull(),
+  expiresAt: text("expires_at").notNull(), usedAt: text("used_at"), revokedAt: text("revoked_at"), createdAt: text("created_at").notNull(),
+}, t => [index("idx_admin_login_codes_target_created").on(t.targetUid, t.createdAt)]);
+export const adminAuditLogs = sqliteTable("admin_audit_logs", {
+  id: text("id").primaryKey(), actorUid: text("actor_uid"), actorName: text("actor_name").notNull(),
+  actorRole: text("actor_role").notNull(), actorAuthMode: text("actor_auth_mode").notNull(), action: text("action").notNull(),
+  targetType: text("target_type").notNull(), targetId: text("target_id"), targetLabel: text("target_label"),
+  detailJson: text("detail_json"), createdAt: text("created_at").notNull(),
+}, t => [index("idx_admin_audit_logs_created").on(t.createdAt), index("idx_admin_audit_logs_actor_created").on(t.actorUid, t.createdAt), index("idx_admin_audit_logs_target").on(t.targetType, t.targetId, t.createdAt)]);

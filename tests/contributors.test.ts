@@ -1,16 +1,16 @@
-import { afterEach, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { setBilibiliFetcherForTest } from "../src/worker/services/bilibili";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
+import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setBilibiliFetcherForTest());
 it("manages contributors, profile sync, fallback, and public about", async () => {
-  const database = createTestD1();
+  const database = createTestDb();
   try {
     let risk = false; let name = "昵称";
     setBilibiliFetcherForTest((async () => risk ? Response.json({ code: -352 }) :
       Response.json({ code: 0, data: { card: { name, face: "http://example.com/avatar.jpg" } } })) as typeof fetch);
-    const env = { DB: database.d1, DEV_BYPASS_ACCESS: "true" };
+    const env = { db: database.db, sqlite: database.sqlite, DEV_BYPASS_ACCESS: "true" };
     const request = async (method: string, path: string, data?: unknown) => {
       const response = await app.request(`/api/admin${path}`, { method, ...(data === undefined ? {} : {
         headers: { "content-type": "application/json" }, body: JSON.stringify(data),
@@ -31,14 +31,14 @@ it("manages contributors, profile sync, fallback, and public about", async () =>
     expect((await request("PATCH", `/contributors/${manual.json.item.id}`, { name: "" })).status).toBe(400);
     await request("POST", "/tracked-ups", { uid: "789", role: "archiver" });
     await request("POST", "/tracked-ups", { uid: "790", role: "clipper", showInThanks: false });
-    const publicResponse = await app.request("/api/public/about", {}, { DB: database.d1 });
+    const publicResponse = await app.request("/api/public/about", {}, { db: database.db, sqlite: database.sqlite });
     const about = await publicResponse.json() as any;
     expect(publicResponse.status).toBe(200); expect(about.site.purpose).toBeTruthy();
     expect(about.contributors).toHaveLength(3); expect(about.trackedUps).toHaveLength(1);
     expect(about.trackedUps[0]).toMatchObject({ uid: "789", avatarUrl: "https://example.com/avatar.jpg" });
     expect((await request("POST", "/blocklist", { targetType: "uid", targetValue: "789" })).status).toBe(200);
-    expect((await (await app.request("/api/public/about", {}, { DB: database.d1 })).json() as any).trackedUps).toEqual([]);
+    expect((await (await app.request("/api/public/about", {}, { db: database.db, sqlite: database.sqlite })).json() as any).trackedUps).toEqual([]);
     expect((await (await app.request("/api/public/about", {}, {})).json() as any).contributors).toEqual([]);
     expect((await request("DELETE", `/contributors/${manual.json.item.id}`)).status).toBe(200);
-  } finally { database.sqlite.close(); }
+  } finally { database.close(); }
 });

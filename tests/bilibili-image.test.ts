@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { AVATAR_IMAGE_PRESETS, COVER_IMAGE_PRESETS, buildBilibiliImageSourceSet, buildBilibiliImageUrl, isBilibiliBfsImageUrl, stripBilibiliImageParams } from "../src/shared/bilibiliImage";
 
 const image = "https://i0.hdslb.com/bfs/archive/a.jpg";

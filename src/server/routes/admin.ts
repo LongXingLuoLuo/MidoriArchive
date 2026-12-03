@@ -5,10 +5,10 @@ import { normalizeBvid } from "../../shared/bilibili";
 import { parseIngestJobSummary } from "../../shared/ingest";
 import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, type WorkCategory } from "../../shared/types";
-import { createDb } from "../db";
+import type { DbClient } from "../db";
 import { blocklist, clips, contributors, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus } from "../../shared/types";
-import type { AppEnv } from "../env";
+import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
 import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
@@ -17,7 +17,7 @@ import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfi
 import { pollBilibiliLiveStatus, queryAdminLiveSessions, upsertLiveSessions } from "../services/liveSessions";
 
 export const adminRoutes = new Hono<AppEnv>();
-const db = (c: Context<AppEnv>) => createDb(c.env.DB!);
+const db = (c: Context<AppEnv>) => getRequestDb(c)!;
 const now = () => new Date().toISOString();
 const nonempty = z.string().trim().min(1);
 const uid = nonempty.regex(/^\d+$/);
@@ -76,7 +76,7 @@ adminRoutes.get("/ingest-jobs", async c => {
     createdAt: row.createdAt, updatedAt: row.updatedAt,
   })), claimedVideos });
 });
-async function checkBlocked(database: ReturnType<typeof createDb>, data: { uid?: string | null; bvid?: string | null }) {
+async function checkBlocked(database: DbClient, data: { uid?: string | null; bvid?: string | null }) {
   if (await isBlocked(database, data)) throw new ApiError(409, "Target is blocked");
 }
 adminRoutes.onError((error, c) => {
@@ -85,7 +85,7 @@ adminRoutes.onError((error, c) => {
   if (isUniqueConstraintError(error)) return c.json({ ok: false, error: "Unique constraint conflict" }, 409);
   return c.json({ ok: false, error: "Internal Server Error" }, 500);
 });
-adminRoutes.use("*", async (c, next) => { if (!c.env?.DB) return c.json({ ok: false, error: "D1 database binding is not configured" }, 503); await next(); });
+adminRoutes.use("*", async (c, next) => { if (!getRequestDb(c)) return c.json({ ok: false, error: "Database is not configured" }, 503); await next(); });
 
 adminRoutes.get("/settings/work-lookup", async c => c.json({ ok: true, ...await getWorkLookupConfig(db(c)) }));
 adminRoutes.put("/settings/work-lookup", async c => c.json({ ok: true, ...await saveWorkLookupConfig(db(c), await body(c, workLookupConfigPatchSchema)) }));
@@ -111,11 +111,11 @@ adminRoutes.get("/works", async c => {
 adminRoutes.get("/works/lookup", async c => {
   const query = c.req.query("q")?.trim(); if (!query) invalid("Query is required");
   const parsed = z.enum([...WORK_CATEGORY_VALUES, "all"]).safeParse(c.req.query("category")?.trim() || "all"); if (!parsed.success) invalid("Invalid work category");
-  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: c.env.TMDB_API_TOKEN, config: (await getWorkLookupConfig(db(c))).config });
+  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: getRuntimeEnv(c).TMDB_API_TOKEN, config: (await getWorkLookupConfig(db(c))).config });
   const rows = await db(c).select({ id: works.id, externalRef: works.externalRef }).from(works);
-  return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef === item.externalRef)?.id ?? null })), tmdbConfigured: !!c.env.TMDB_API_TOKEN?.trim(), warnings: result.warnings });
+  return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef === item.externalRef)?.id ?? null })), tmdbConfigured: !!getRuntimeEnv(c).TMDB_API_TOKEN?.trim(), warnings: result.warnings });
 });
-async function createWork(database: ReturnType<typeof createDb>, data: z.infer<typeof workSchema>) {
+async function createWork(database: DbClient, data: z.infer<typeof workSchema>) {
   if (!isWorkStatusAllowed(data.category, data.status ?? "in_progress")) invalid("该分类不支持当前状态，请同时调整状态");
   const { aliases = [], slug, ...rest } = data; const id = crypto.randomUUID(); const timestamp = now();
   await database.insert(works).values({ ...rest, ...(data.category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), externalRef: rest.externalRef?.trim() || null, slug: slug ?? await ensureUniqueSlug(database, works, data.title),
@@ -136,7 +136,7 @@ adminRoutes.post("/works", async c => c.json({ ok: true, item: await createWork(
 adminRoutes.get("/works/:id/artwork", async c => {
   const work = await getWorkDto(db(c), c.req.param("id")); if (!work) missing();
   return c.json({ ok: true, item: await lookupWorkArtwork({ title: work.title, aliases: work.aliases, category: work.category, externalRef: work.externalRef,
-    query: c.req.query("q")?.trim() || undefined, tmdbToken: c.env.TMDB_API_TOKEN, config: (await getWorkLookupConfig(db(c))).config }) });
+    query: c.req.query("q")?.trim() || undefined, tmdbToken: getRuntimeEnv(c).TMDB_API_TOKEN, config: (await getWorkLookupConfig(db(c))).config }) });
 });
 adminRoutes.get("/works/:id", async c => { const item = await getWorkDto(db(c), c.req.param("id")); if (!item) missing(); return c.json({ ok: true, item }); });
 adminRoutes.patch("/works/:id", async c => {
@@ -157,7 +157,7 @@ adminRoutes.delete("/works/:id", async c => {
   return c.json({ ok: true, id });
 });
 
-async function linkWork(database: ReturnType<typeof createDb>, streamId: string, workId: string, data: z.infer<typeof linkSchema>) {
+async function linkWork(database: DbClient, streamId: string, workId: string, data: z.infer<typeof linkSchema>) {
   const [work] = await database.select().from(works).where(eq(works.id, workId)); if (!work) invalid("Unknown work ID");
   const { syncCurrentEpisode, ...link } = data; const timestamp = now();
   if (work.category === "game") link.episodeEnd = null;
@@ -171,17 +171,17 @@ async function linkWork(database: ReturnType<typeof createDb>, streamId: string,
     await database.update(works).set({ currentEpisode: link.episodeEnd, updatedAt: timestamp }).where(and(eq(works.id, workId), ne(works.category, "game")));
   await rebuildStreamSearchText(database, streamId);
 }
-async function videoMetadata(database: ReturnType<typeof createDb>, bvidInput: string) {
+async function videoMetadata(database: DbClient, bvidInput: string) {
   const bvid = normalizeBvid(bvidInput); if (!bvid) invalid("Invalid Bilibili BV ID");
   await checkBlocked(database, { bvid }); const metadata = await fetchBilibiliVideoMetadata(bvid);
   await checkBlocked(database, { bvid, uid: metadata.uploaderUid }); return { ...metadata, bvid };
 }
 const toClipDto = (row: typeof clips.$inferSelect): ClipDto => ({ ...row, availability: row.availability as ClipDto["availability"] });
-async function validateClipLinks(database: ReturnType<typeof createDb>, data: { workId?: string | null; streamId?: string | null }) {
+async function validateClipLinks(database: DbClient, data: { workId?: string | null; streamId?: string | null }) {
   if (data.workId && !(await database.select({ id: works.id }).from(works).where(eq(works.id, data.workId)))[0]) invalid("Unknown work ID");
   if (data.streamId && !(await database.select({ id: streams.id }).from(streams).where(eq(streams.id, data.streamId)))[0]) invalid("Unknown stream ID");
 }
-async function getClip(database: ReturnType<typeof createDb>, id: string) {
+async function getClip(database: DbClient, id: string) {
   const [row] = await database.select().from(clips).where(eq(clips.id, id)); if (!row) missing(); return row;
 }
 adminRoutes.get("/clips", async c => {
@@ -222,7 +222,7 @@ adminRoutes.delete("/clips/:id", async c => {
   const database = db(c), id = c.req.param("id"); await getClip(database, id);
   await database.delete(clips).where(eq(clips.id, id)); return c.json({ ok: true, id });
 });
-async function insertVideo(database: ReturnType<typeof createDb>, streamId: string, data: z.infer<typeof videoSchema>, metadata: Awaited<ReturnType<typeof videoMetadata>>) {
+async function insertVideo(database: DbClient, streamId: string, data: z.infer<typeof videoSchema>, metadata: Awaited<ReturnType<typeof videoMetadata>>) {
   await checkBlocked(database, { uid: data.chapterNotes?.authorUid });
   const id = crypto.randomUUID(), timestamp = now();
   await database.insert(streamVideos).values({ id, streamId, bvid: metadata.bvid, title: metadata.title, uploaderName: metadata.uploaderName,
@@ -347,7 +347,7 @@ adminRoutes.post("/streams/:streamId/videos", async c => {
   const data = await body(c, videoSchema); const database = db(c), id = c.req.param("streamId"); if (!await getStreamDetail(database, id)) missing();
   return c.json({ ok: true, item: await insertVideo(database, id, data, await videoMetadata(database, data.bvid)) }, 201);
 });
-async function getVideo(database: ReturnType<typeof createDb>, streamId: string, id: string) {
+async function getVideo(database: DbClient, streamId: string, id: string) {
   const [row] = await database.select().from(streamVideos).where(and(eq(streamVideos.streamId, streamId), eq(streamVideos.id, id)));
   if (!row) missing(); return row;
 }

@@ -1,33 +1,33 @@
-import { afterEach, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { setBilibiliFetcherForTest } from "../src/worker/services/bilibili";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
+import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setBilibiliFetcherForTest());
 it("clears linked episode progress permanently when changing category to game", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     const req = async (method: string, path: string, body?: unknown, status = 200) => {
-      const response = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const response = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const result = await response.json() as any; expect(response.status, JSON.stringify(result)).toBe(status); return result;
     };
     const work = (await req("POST", "/works", { title: "Round trip", category: "anime" }, 201)).item;
     const stream = (await req("POST", "/streams", { title: "Stream", streamDate: "2026-01-01", status: "published" }, 201)).item;
     await req("PUT", `/streams/${stream.id}/works/${work.id}`, { episodeEnd: 5 });
-    const publicWork = async () => (await (await app.request(`/api/public/works/${work.slug}`, {}, { DB: db.d1 })).json() as any).item;
+    const publicWork = async () => (await (await app.request(`/api/public/works/${work.slug}`, {}, { db: db.db, sqlite: db.sqlite })).json() as any).item;
     expect((await publicWork()).streams[0].episodeEnd).toBe(5);
     await req("PATCH", `/works/${work.id}`, { category: "game", status: "tried" });
     expect(db.sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id=?").get(work.id)?.episode_end).toBeNull();
     expect((await publicWork()).streams[0].episodeEnd).toBeNull();
     await req("PATCH", `/works/${work.id}`, { category: "anime", status: "completed" });
     expect((await publicWork()).streams[0].episodeEnd).toBeNull();
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("enforces domain status and progress rules", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     const req = async (method: string, path: string, body?: unknown, expected = 200) => {
-      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const result = await r.json() as any; expect(r.status, JSON.stringify(result)).toBe(expected); return result;
     };
     const game = (await req("POST", "/works", { title: "Game", category: "game", currentEpisode: 9, totalEpisodes: 10, progressSummary: "  第三章  " }, 201)).item;
@@ -50,14 +50,14 @@ it("enforces domain status and progress rules", async () => {
     expect((await req("GET", "/works?group=watch")).items).toHaveLength(1);
     expect((await req("GET", "/works?group=game")).items).toHaveLength(1);
     expect((await req("PATCH", `/works/${game.id}`, { category: "movie", status: "completed" })).item.progressSummary).toBeNull();
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 it("manages five work categories, statuses, independent progress and active stream counts", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "Video", pubdate: 1, owner: { name: "Up", mid: 1 }, pages: [] } })) as typeof fetch);
     const req = async (method: string, path: string, body?: unknown) => {
-      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const data = await r.json() as any; expect(r.status, JSON.stringify(data)).toBe(method === "POST" ? 201 : 200); return data;
     };
     const works = [];
@@ -69,15 +69,15 @@ it("manages five work categories, statuses, independent progress and active stre
     expect((await req("GET", "/works?hasActiveVideo=1")).items.map((x: any) => x.id)).toEqual([works[0].id]);
     await req("DELETE", `/works/${works[1].id}`);
     expect((await req("GET", "/works")).items).toHaveLength(4);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("creates draft inbox details, links progress, edits four anchor levels and publishes", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "Video", pubdate: 1, owner: { name: "Up", mid: 1 }, pages: [] } })) as typeof fetch);
     const req = async (method: string, path: string, body?: unknown, status = 200) => {
-      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const r = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const data = await r.json() as any; expect(r.status, JSON.stringify(data)).toBe(status); return data;
     };
     const w = (await req("POST", "/works", { title: "Work", category: "series" }, 201)).item;
@@ -105,17 +105,17 @@ it("creates draft inbox details, links progress, edits four anchor levels and pu
     expect(publishedList.items).toHaveLength(0);
     expect(publishedList.statusCounts).toEqual({ draft: 1, published: 2, archived: 1 });
     expect((await req("GET", "/streams?status=published")).items).toHaveLength(2);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("creates and updates recording parts and persists explicit work exclusions", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "Video", pubdate: 1, owner: { name: "Up", mid: 1 }, pages: [] } })) as typeof fetch);
     const req = async (method: string, path: string, status: number, body?: unknown) => {
       const r = await app.request(`/api/admin${path}`, {
         method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-      }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const data = await r.json() as any;
       expect(r.status, JSON.stringify(data)).toBe(status);
       return data;
@@ -154,5 +154,5 @@ it("creates and updates recording parts and persists explicit work exclusions", 
     const full = { partIndex: null, partLabel: null };
     expect((await req("PATCH", path, 200, full)).item).toMatchObject({ ...full, workAnchors });
     expect(await getVideo()).toMatchObject([{ id: video.id, ...full, workAnchors }]);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });

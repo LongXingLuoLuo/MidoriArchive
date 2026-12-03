@@ -1,13 +1,13 @@
-import { afterEach, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { setWorkLookupFetcherForTest } from "../src/worker/services/workLookup";
-import { lookupExternalWorks } from "../src/worker/services/workLookup";
-import { createTestD1 } from "./helpers/d1Mock";
-import { mergeWorkLookupConfig } from "../src/worker/services/siteSettings";
+import { afterEach, expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { setWorkLookupFetcherForTest } from "../src/server/services/workLookup";
+import { lookupExternalWorks } from "../src/server/services/workLookup";
+import { createTestDb } from "./helpers/testDb";
+import { mergeWorkLookupConfig } from "../src/server/services/siteSettings";
 
 afterEach(() => setWorkLookupFetcherForTest());
 it("aggregates providers, handles fallback, and marks existing references", async () => {
-  const test = createTestD1();
+  const test = createTestDb();
   try {
     const calls: string[] = [];
     setWorkLookupFetcherForTest((async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -21,7 +21,7 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
       ] });
       throw new Error("unexpected");
     }) as typeof fetch);
-    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
+    const env = { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
     const create = await app.request("/api/admin/works", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: "Saved", category: "game", externalRef: "bgm:42" }) }, env);
     const saved = await create.json() as any;
@@ -51,7 +51,7 @@ it("aggregates providers, handles fallback, and marks existing references", asyn
     const partial = await lookup("q=test&category=game");
     expect(partial.ok).toBe(true); expect(partial.warnings).toHaveLength(1);
     expect(calls.some((x) => x.includes("type=4"))).toBe(true);
-  } finally { test.sqlite.close(); }
+  } finally { test.close(); }
 });
 
 it("uses batched Steam hashed assets and shares the landscape with matching Bangumi games", async () => {
@@ -202,20 +202,20 @@ it("returns more than eight results for a specific Bangumi category", async () =
 });
 
 it("defaults missing and empty category to all and rejects invalid categories", async () => {
-  const test = createTestD1();
+  const test = createTestDb();
   try {
     const calls: string[] = [];
     setWorkLookupFetcherForTest((async (input: RequestInfo | URL) => {
       calls.push(String(input)); return Response.json(String(input).includes("storesearch") ? { items: [] } : { list: [] });
     }) as typeof fetch);
-    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    const env = { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" };
     for (const suffix of ["", "&category=", "&category=all"]) {
       const response = await app.request(`/api/admin/works/lookup?q=test${suffix}`, {}, env);
       expect(response.status).toBe(200);
     }
     expect(calls.filter((url) => url.includes("storesearch"))).toHaveLength(3);
     expect((await app.request("/api/admin/works/lookup?q=test&category=bad", {}, env)).status).toBe(400);
-  } finally { test.sqlite.close(); }
+  } finally { test.close(); }
 });
 
 it("ranks relevant and complete works above unrelated noise", async () => {

@@ -1,11 +1,11 @@
-import { expect, it } from "vitest";
-import { createTestD1 } from "./helpers/d1Mock";
+import { expect, it } from "bun:test";
+import { createTestDb } from "./helpers/testDb";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "bun:sqlite";
 
 it("cleans historical game episodes while migrating", () => {
-  const sqlite = new DatabaseSync(":memory:");
+  const sqlite = new Database(":memory:");
   try {
     const directory = join(process.cwd(), "drizzle");
     const execute = (name: string) => {
@@ -27,19 +27,19 @@ it("cleans historical game episodes while migrating", () => {
 });
 
 it("loads the S1 schema without legacy tables", () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     const names = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name);
-    for (const name of ["works", "streams", "stream_works", "stream_videos", "clips", "tracked_ups", "contributors", "blocklist", "site_settings", "suggestions", "ingest_jobs"]) expect(names).toContain(name);
+    for (const name of ["works", "streams", "stream_works", "stream_videos", "clips", "tracked_ups", "contributors", "blocklist", "site_settings", "suggestions", "ingest_jobs", "live_sessions", "admin_users", "admin_login_codes", "admin_audit_logs"]) expect(names).toContain(name);
     for (const name of ["tags", "stream_tags", "stream_categories", "segments", "uploaders", "video_sources", "submissions"]) expect(names).not.toContain(name);
     expect(db.sqlite.prepare("PRAGMA table_info(works)").all()).toContainEqual(expect.objectContaining({ name: "progress_summary", notnull: 0 }));
     expect(db.sqlite.prepare("PRAGMA table_info(clips)").all()).toContainEqual(expect.objectContaining({ name: "last_checked_at", notnull: 0 }));
     expect(db.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it.each(["streams", "works"])("enforces cascade and set-null when deleting %s", (table) => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     db.sqlite.exec(`
       INSERT INTO works(id,slug,category,title,created_at,updated_at) VALUES ('w','slug','game','W','t','t');
@@ -52,11 +52,11 @@ it.each(["streams", "works"])("enforces cascade and set-null when deleting %s", 
     expect(db.sqlite.prepare("SELECT * FROM stream_works").all()).toHaveLength(0);
     expect(db.sqlite.prepare("SELECT * FROM stream_videos").all()).toHaveLength(table === "streams" ? 0 : 1);
     expect(db.sqlite.prepare(`SELECT ${table === "streams" ? "stream_id" : "work_id"} AS id FROM clips`).get()?.id).toBeNull();
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("enforces S1 unique keys", () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     db.sqlite.exec(`
       INSERT INTO works(id,slug,category,title,external_ref,created_at,updated_at) VALUES ('w','slug','game','W','ref','t','t');
@@ -72,5 +72,20 @@ it("enforces S1 unique keys", () => {
       "INSERT INTO clips(id,bvid,title,uploader_name,created_at,updated_at) VALUES ('x','BV1234567890','C','U','t','t')",
       "INSERT INTO blocklist(target_type,target_value,created_at) VALUES ('uid','123','t')",
     ]) expect(() => db.sqlite.exec(sql)).toThrow(/UNIQUE/);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
+});
+
+it("enforces login code uniqueness and cascades user deletion", () => {
+  const test = createTestDb();
+  try {
+    test.sqlite.exec(`INSERT INTO admin_users(uid,name,created_at,updated_at) VALUES ('u','User','t','t');
+      INSERT INTO admin_login_codes(id,target_uid,code_hash,issued_by_name,expires_at,created_at)
+      VALUES ('c','u','hash','Admin','t','t');`);
+    expect(() => test.sqlite.exec(`INSERT INTO admin_login_codes(id,target_uid,code_hash,issued_by_name,expires_at,created_at)
+      VALUES ('c2','u','hash','Admin','t','t')`)).toThrow(/UNIQUE/);
+    expect(test.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    test.sqlite.exec("DELETE FROM admin_users WHERE uid='u'");
+    expect(test.sqlite.prepare("SELECT * FROM admin_login_codes").all()).toEqual([]);
+    expect(test.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally { test.close(); }
 });

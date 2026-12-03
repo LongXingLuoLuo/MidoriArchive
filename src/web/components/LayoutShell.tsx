@@ -341,8 +341,8 @@ function LayoutShellInner() {
             {isAdminRoute ? (
               adminUser ? (
                 <div
-                  title={`${adminUser.authMode === "dev-bypass" ? "本地开发模式" : "Cloudflare Access"} · ${adminUser.email}`}
-                  aria-label={`当前管理员：${adminUser.email}`}
+                  title={`${{ "dev-bypass": "本地开发模式", "bilibili-qr": "B 站扫码登录", "one-time-code": "一次性登录码", "emergency-password": "应急口令登录" }[adminUser.authMode]} · ${adminUser.name}`}
+                  aria-label={`当前管理员：${adminUser.name}`}
                   className="inline-flex items-center gap-1.5 h-8 max-w-[11rem] px-1.5 sm:px-2 rounded-md text-xs text-ink-secondary select-none shrink-0"
                 >
                   <span
@@ -355,7 +355,7 @@ function LayoutShellInner() {
                     )}
                   />
                   <span className="hidden xl:inline truncate">
-                    {adminUser.email}
+                    {adminUser.name}
                   </span>
                 </div>
               ) : null

@@ -1,13 +1,13 @@
-import { afterEach, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { lookupWorkArtwork, setWorkArtworkFetcherForTest } from "../src/worker/services/workArtwork";
-import { mergeWorkLookupConfig } from "../src/worker/services/siteSettings";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { lookupWorkArtwork, setWorkArtworkFetcherForTest } from "../src/server/services/workArtwork";
+import { mergeWorkLookupConfig } from "../src/server/services/siteSettings";
+import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setWorkArtworkFetcherForTest());
 
 it("returns independent artwork candidates, supports custom search and preserves metadata on image edits", async () => {
-  const db = createTestD1(); const calls: string[] = [];
+  const db = createTestDb(); const calls: string[] = [];
   try {
     setWorkArtworkFetcherForTest((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input); calls.push(url);
@@ -23,7 +23,7 @@ it("returns independent artwork candidates, supports custom search and preserves
       if (init?.method === "HEAD") return new Response(null, { status: 200 });
       throw new Error(`unexpected ${url}`);
     }) as typeof fetch);
-    const env = { DB: db.d1, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
+    const env = { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
     const request = async (method: string, path: string, data?: unknown) => {
       const response = await app.request(`/api/admin${path}`, { method, ...(data === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(data) }) }, env);
       return { response, data: await response.json() as any };
@@ -46,7 +46,7 @@ it("returns independent artwork candidates, supports custom search and preserves
     const patched = await request("PATCH", `/works/${id}`, { coverUrl: "new-cover", posterUrl: "new-poster" });
     expect(patched.data.item).toMatchObject({ title: "Anime 第一季", totalEpisodes: 12, coverUrl: "new-cover", posterUrl: "new-poster" });
     expect((await request("GET", "/works/missing/artwork")).response.status).toBe(404);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("returns all hashed Steam assets using the configured image proxy in one batch", async () => {
@@ -87,14 +87,14 @@ it.each(["500", "network"])("falls back to fixed Steam assets on %s", async (fai
 });
 
 it("probes Steam artwork and tolerates failing individual providers", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     setWorkArtworkFetcherForTest((async (input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "HEAD") return new Response(null, { status: String(input).includes("header.jpg") ? 404 : 200 });
       if (String(input).includes("themoviedb")) throw new Error("offline");
       throw new Error("unexpected");
     }) as typeof fetch);
-    const env = { DB: db.d1, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
+    const env = { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true", TMDB_API_TOKEN: "token" };
     const created = await app.request("/api/admin/works", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: "Game", category: "game", externalRef: "steam:123" }) }, env);
     const id = ((await created.json()) as any).item.id;
@@ -103,5 +103,5 @@ it("probes Steam artwork and tolerates failing individual providers", async () =
     expect(response.status).toBe(200); expect(result.item.warnings).toHaveLength(1);
     expect(result.item.landscapes).toHaveLength(2); expect(result.item.portraits).toHaveLength(2);
     expect(result.item.portraits[0]).toMatchObject({ width: 1200, height: 1800, provider: "steam" });
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });

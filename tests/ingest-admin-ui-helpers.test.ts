@@ -1,13 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { parseIngestJobSummary, parseStreamAiDraft, partitionClaimCandidateStreams } from "../src/shared/ingest";
-import { app } from "../src/worker/index";
-import { createTestD1 } from "./helpers/d1Mock";
+import { app } from "../src/server/index";
+import { createTestDb } from "./helpers/testDb";
 
 describe("ingest admin jobs", () => {
-  const test = createTestD1();
-  afterEach(() => { test.sqlite.exec("DELETE FROM ingest_jobs; DELETE FROM stream_videos; DELETE FROM streams"); });
+  let test: ReturnType<typeof createTestDb>;
+  beforeEach(() => { test = createTestDb(); });
+  afterEach(() => { test.close(); });
   it("requires access, sorts, limits and validates query", async () => {
-    const get = (query = "", bypass = true) => app.request(`/api/admin/ingest-jobs${query}`, {}, { DB: test.d1, ...(bypass ? { DEV_BYPASS_ACCESS: "true" } : {}) });
+    const get = (query = "", bypass = true) => app.request(`/api/admin/ingest-jobs${query}`, {}, { db: test.db, sqlite: test.sqlite, ...(bypass ? { DEV_BYPASS_ACCESS: "true" } : {}) });
     expect((await get("", false)).status).toBe(401);
     const insert = test.sqlite.prepare("INSERT INTO ingest_jobs (id, job_type, idempotency_key, status, summary_json, created_at, updated_at) VALUES (?, 'cron_sync', ?, 'succeeded', NULL, ?, ?)");
     insert.run("a", "a", "2026-01-01", "2026-01-01");
@@ -27,10 +28,10 @@ describe("ingest admin jobs", () => {
     video.run("v2", "new", "2026-01-02");
     test.sqlite.prepare("INSERT INTO ingest_jobs (id, job_type, idempotency_key, status, summary_json, created_at, updated_at) VALUES ('j', 'cron_sync', 'j', 'succeeded', ?, '2026-01-01', '2026-01-01')")
       .run(JSON.stringify({ unmatchedArchives: [{ bvid: "BV1234567890" }, { bvid: "BVabcdefghij" }] }));
-    const response = await app.request("/api/admin/ingest-jobs", {}, { DB: test.d1, DEV_BYPASS_ACCESS: "true" });
+    const response = await app.request("/api/admin/ingest-jobs", {}, { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ claimedVideos: { BV1234567890: { streamId: "new", streamTitle: "New", streamDate: "2026-01-02" } } });
-    const body = await (await app.request("/api/admin/ingest-jobs", {}, { DB: test.d1, DEV_BYPASS_ACCESS: "true" })).json() as { claimedVideos: Record<string, unknown> };
+    const body = await (await app.request("/api/admin/ingest-jobs", {}, { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" })).json() as { claimedVideos: Record<string, unknown> };
     expect(body.claimedVideos).not.toHaveProperty("BVabcdefghij");
   });
 });

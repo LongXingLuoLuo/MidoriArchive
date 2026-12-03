@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { parseTimelineText } from "../src/shared/timelineParser";
 import { buildBilibiliUrl, formatSeconds, normalizeBvid } from "../src/shared/bilibili";
 import { buildStreamSearchText, buildWorkSearchText } from "../src/shared/searchText";

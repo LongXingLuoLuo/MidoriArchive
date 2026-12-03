@@ -1,9 +1,9 @@
-import { expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { createTestD1 } from "./helpers/d1Mock";
+import { expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { createTestDb } from "./helpers/testDb";
 
 it("filters dates and titles, marks saved lives, and rejects duplicate bindings", async () => {
-  const test = createTestD1();
+  const test = createTestDb();
   try {
     const lives = [
         { liveId: "next", title: "游戏", isFinish: true, startDate: "2026-01-03T12:00:00Z", stopDate: "2026-01-03T13:00:00Z" },
@@ -11,7 +11,7 @@ it("filters dates and titles, marks saved lives, and rejects duplicate bindings"
         { liveId: "prev", title: "聊天", isFinish: true, startDate: "2026-01-01T12:00:00Z", stopDate: "2026-01-01T13:00:00Z" },
         { liveId: "old", title: "游戏", isFinish: true, startDate: "2025-12-30T12:00:00Z", stopDate: "2025-12-30T13:00:00Z" },
       ];
-    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    const env = { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" };
     const imported = await app.request("/api/admin/live-sessions/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lives }) }, env);
     expect(imported.status).toBe(200);
     const post = () => app.request("/api/admin/streams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "存档", streamDate: "2026-01-02", externalLiveId: "same" }) }, env);
@@ -26,13 +26,13 @@ it("filters dates and titles, marks saved lives, and rejects duplicate bindings"
     expect(list.items[1].existingStreamId).toBeNull();
     expect((await get("date=2026-01-02&q=游戏&limit=1")).items.map((x: any) => x.liveId)).toEqual(["same"]);
     expect((await get("q=2026-01-01")).items[0].liveId).toBe("prev");
-  } finally { test.sqlite.close(); }
+  } finally { test.close(); }
 });
 
 it("imports multiple Danmakus lives as drafts and skips existing and repeated IDs", async () => {
-  const test = createTestD1();
+  const test = createTestDb();
   try {
-    const env = { DB: test.d1, DEV_BYPASS_ACCESS: "true" };
+    const env = { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" };
     const items = [
       { externalLiveId: "one", title: "第一场", streamDate: "2026-01-01", startTime: "12:30", durationSec: 3600 },
       { externalLiveId: "two", title: "第二场", streamDate: "2026-01-02" },
@@ -54,5 +54,5 @@ it("imports multiple Danmakus lives as drafts and skips existing and repeated ID
     const third = await post(items);
     expect(third.status).toBe(200);
     expect(await third.json()).toEqual({ ok: true, created: [], skippedLiveIds: ["one", "two", "one"] });
-  } finally { test.sqlite.close(); }
+  } finally { test.close(); }
 });

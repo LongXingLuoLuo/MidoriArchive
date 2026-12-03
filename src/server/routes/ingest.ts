@@ -2,8 +2,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { siteConfig } from "../../config/site.config";
 import { WORK_CATEGORY_VALUES } from "../../shared/types";
-import { createDb } from "../db";
-import type { AppEnv } from "../env";
+import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
 import { isUniqueConstraintError } from "../services/admin";
 import { applyAvailabilityUpdates, getAvailabilityTargets, getIngestContext, resolveIngestWorks } from "../services/ingestReadResolve";
 import { applyIngestSync } from "../services/ingestSync";
@@ -29,10 +28,10 @@ ingestRoutes.onError((err, c) => {
 });
 
 ingestRoutes.use("*", async (c, next) => {
-  const token = c.env?.LIVE_INGEST_TOKEN;
+  const token = getRuntimeEnv(c).LIVE_INGEST_TOKEN;
   if (!token) return c.json({ ok: false, error: "Webhook token is not configured" }, 503);
   if (c.req.header("Authorization") !== `Bearer ${token}`) return c.json({ ok: false, error: "Unauthorized" }, 401);
-  if (!c.env.DB) return c.json({ ok: false, error: "D1 database binding is not configured" }, 503);
+  if (!getRequestDb(c)) return c.json({ ok: false, error: "Database is not configured" }, 503);
   await next();
 });
 
@@ -105,28 +104,28 @@ const availabilitySchema = z.object({
 ingestRoutes.get("/context", async c => {
   const value = c.req.query("recentDays");
   if (value !== undefined && (!/^[1-9]\d*$/.test(value) || Number(value) > 365)) return c.json({ ok: false, error: "Invalid recentDays" }, 400);
-  const result = await getIngestContext(createDb(c.env.DB!), { recentDays: value === undefined ? 30 : Number(value) });
+  const result = await getIngestContext(getRequestDb(c)!, { recentDays: value === undefined ? 30 : Number(value) });
   return c.json({ ok: true, ...result });
 });
 ingestRoutes.post("/works/resolve", async c => {
   const data = await body(c, resolveSchema);
-  const result = await resolveIngestWorks(createDb(c.env.DB!), { candidates: data.candidates, tmdbToken: c.env.TMDB_API_TOKEN });
+  const result = await resolveIngestWorks(getRequestDb(c)!, { candidates: data.candidates, tmdbToken: getRuntimeEnv(c).TMDB_API_TOKEN });
   return c.json({ ok: true, ...result });
 });
 ingestRoutes.post("/sync", async c => {
   const data = await body(c, syncSchema);
-  const result = await applyIngestSync(createDb(c.env.DB!), data);
+  const result = await applyIngestSync(getRequestDb(c)!, data);
   return c.json({ ok: true, ...result });
 });
 ingestRoutes.get("/availability-targets", async c => {
   const value = c.req.query("limit");
   if (value !== undefined && (!/^[1-9]\d*$/.test(value) || Number(value) > 200)) return c.json({ ok: false, error: "Invalid limit" }, 400);
-  const result = await getAvailabilityTargets(createDb(c.env.DB!), { limit: value === undefined ? 40 : Number(value) });
+  const result = await getAvailabilityTargets(getRequestDb(c)!, { limit: value === undefined ? 40 : Number(value) });
   return c.json({ ok: true, ...result });
 });
 ingestRoutes.post("/availability", async c => {
   const data = await body(c, availabilitySchema);
-  const result = await applyAvailabilityUpdates(createDb(c.env.DB!), data);
+  const result = await applyAvailabilityUpdates(getRequestDb(c)!, data);
   return c.json({ ok: true, ...result });
 });
 
@@ -141,6 +140,6 @@ ingestRoutes.post("/live-webhook", async c => {
   const timestamp = recorder && p.EventTimestamp ? Date.parse(p.EventTimestamp) : event === "live_end" && typeof d.stopMs === "number" ? d.stopMs : Date.now();
   if (!Number.isFinite(timestamp)) return c.json({ ok: false, error: "Invalid timestamp" }, 400);
   const text = (v: unknown) => typeof v === "string" && v ? v : null;
-  const result = await reconcileRoomSnapshot(createDb(c.env.DB!), { liveStatus: event === "live_end" ? 0 : 1, streamerUid: String(d.streamerUid ?? siteConfig.streamerUid), roomId: String(d.RoomId ?? d.roomId ?? siteConfig.streamerRoomId), title: text(d.Title ?? d.title) ?? "", area: text(d.AreaNameChild ?? d.area), parentArea: text(d.AreaNameParent ?? d.parentArea), coverUrl: text(d.coverUrl), liveTimeMs: typeof d.startMs === "number" && Number.isFinite(d.startMs) ? d.startMs : recorder && event === "live_start" ? timestamp : null, source: "webhook" }, timestamp);
+  const result = await reconcileRoomSnapshot(getRequestDb(c)!, { liveStatus: event === "live_end" ? 0 : 1, streamerUid: String(d.streamerUid ?? siteConfig.streamerUid), roomId: String(d.RoomId ?? d.roomId ?? siteConfig.streamerRoomId), title: text(d.Title ?? d.title) ?? "", area: text(d.AreaNameChild ?? d.area), parentArea: text(d.AreaNameParent ?? d.parentArea), coverUrl: text(d.coverUrl), liveTimeMs: typeof d.startMs === "number" && Number.isFinite(d.startMs) ? d.startMs : recorder && event === "live_start" ? timestamp : null, source: "webhook" }, timestamp);
   return c.json({ ok: true, ...result });
 });

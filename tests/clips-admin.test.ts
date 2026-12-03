@@ -1,12 +1,12 @@
-import { afterEach, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { setBilibiliFetcherForTest } from "../src/worker/services/bilibili";
-import { createTestD1 } from "./helpers/d1Mock";
+import { afterEach, expect, it } from "bun:test";
+import { app } from "../src/server/index";
+import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
+import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setBilibiliFetcherForTest());
 
 it("creates, merges, lists, updates and deletes admin clips", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: {
       title: "Clip", pubdate: 1, owner: { name: "Up", mid: 42 },
@@ -15,7 +15,7 @@ it("creates, merges, lists, updates and deletes admin clips", async () => {
     const req = async (method: string, path: string, body?: unknown, status = 200) => {
       const response = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : {
         headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-      }) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const data = await response.json() as any;
       expect(response.status, JSON.stringify(data)).toBe(status);
       return data;
@@ -26,7 +26,7 @@ it("creates, merges, lists, updates and deletes admin clips", async () => {
     const created = await req("POST", "/clips", { bvid: "https://www.bilibili.com/video/BV1234567890?x=1", workId: work.id }, 201);
     expect(created).toMatchObject({ merged: false, item: { bvid: "BV1234567890", workId: work.id, durationSec: 20 } });
     expect((await req("GET", `/clips?workId=${work.id}`)).items).toMatchObject([{ id: created.item.id }]);
-    const publicResponse = await app.request(`/api/public/works/${work.slug}`, {}, { DB: db.d1 });
+    const publicResponse = await app.request(`/api/public/works/${work.slug}`, {}, { db: db.db, sqlite: db.sqlite });
     expect(publicResponse.status).toBe(200);
     expect((await publicResponse.json() as any).item.clips).toMatchObject([{ id: created.item.id }]);
     const merged = await req("POST", "/clips", { bvid: "BV1234567890", streamId: stream.id, title: "Manual", uploaderName: "Up" });
@@ -37,14 +37,14 @@ it("creates, merges, lists, updates and deletes admin clips", async () => {
     await req("PATCH", `/clips/${created.item.id}`, { workId: "missing" }, 400);
     await req("DELETE", `/clips/${created.item.id}`);
     await req("DELETE", `/clips/${created.item.id}`, undefined, 404);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
 
 it("validates associations and blocks both BVID and uploader UID", async () => {
-  const db = createTestD1();
+  const db = createTestDb();
   try {
     const req = async (body: unknown, status: number) => {
-      const response = await app.request("/api/admin/clips", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { DB: db.d1, DEV_BYPASS_ACCESS: "true" });
+      const response = await app.request("/api/admin/clips", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
       const data = await response.json() as any;
       expect(response.status, JSON.stringify(data)).toBe(status);
       return data;
@@ -59,5 +59,5 @@ it("validates associations and blocks both BVID and uploader UID", async () => {
     await req({ bvid: "BV1234567891", workId: "w", title: "Clip", uploaderName: "Up", uploaderUid: "42" }, 409);
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "Clip", owner: { name: "Up", mid: 42 }, pages: [] } })) as typeof fetch);
     await req({ bvid: "BV1234567891", workId: "w" }, 409);
-  } finally { db.sqlite.close(); }
+  } finally { db.close(); }
 });
