@@ -392,9 +392,14 @@ export interface AdminAuditLogListResponse {
 #### 3.5.2 Cloudflare 灰云 DNS 与现有 Caddy 零停机接入
 
 1. **Cloudflare DNS 配置红线**：
-   - 在 Cloudflare 域名控制台添加 `A` 记录指向 `<香港服务器 IP>`，**代理状态必须切换为「仅限 DNS（灰云）」**，严禁开启橙云 CDN 代理，确保国内访客三网直连香港轻量机并让 Caddy 直接完成 ACME TLS 证书挑战。
-2. **`deploy/Caddyfile.example` 3 行接入模板**（追加至香港机现有 Caddyfile，**严禁改动既有 `piik-piik-1` 配置块**）：
+   - 在 Cloudflare 域名控制台为 `<你的域名>`（以及如需跳转则补 `www.<你的域名>`）添加 `A` 记录指向 `<香港服务器 IP>`，**代理状态必须切换为「仅限 DNS（灰云）」**，严禁开启橙云 CDN 代理，确保国内访客三网直连香港轻量机并让 Caddy 直接完成 ACME TLS 证书挑战。
+   - 若现有 Caddy 仅监听 IPv4（`0.0.0.0:80/443`）或未实测 IPv6 回国线路，**默认仅配置 `A` 记录，不添加 `AAAA` 记录**，避免客户端与 ACME 证书校验优先走 IPv6 导致失败或绕路。
+2. **`deploy/Caddyfile.example` 接入模板**（追加至香港机现有 Caddyfile，**严禁改动既有 `piik-piik-1` 配置块**）：
    ```caddyfile
+   www.<你的域名> {
+       redir https://<你的域名>{uri} 308
+   }
+
    <你的域名> {
        encode zstd gzip
        reverse_proxy midori-archive:3080
@@ -408,7 +413,7 @@ export interface AdminAuditLogListResponse {
 
 #### 3.5.3 SQLite 在线热备脚本（`deploy/backup-sqlite.sh`）
 
-- 利用 SQLite 原生 `VACUUM INTO` 命令在不停服、不锁死线上 WAL 读写的前提下，生成完整一致的单文件快照 `${DATA_DIR}/backups/midori-$(date +%Y%m%d-%H%M%S).sqlite`（自动压缩或保留原库），并自动清理超过 **14 天**的历史备份文件。
+- 优先通过 `docker exec midori-archive bun -e ...` 复用容器内现成的 `bun:sqlite` 执行 SQLite 原生 `VACUUM INTO` 命令（**零宿主机 `sqlite3` CLI 依赖**），在不停服、不锁死线上 WAL 读写的前提下，生成完整一致的单文件快照 `${DATA_DIR}/backups/midori-$(date +%Y%m%d-%H%M%S).sqlite`，并自动清理超过 **14 天**的历史备份文件。
 - 宿主机 `crontab` 每日凌晨低峰期定时执行一次；如需将旧 D1 测试/存量数据迁入，使用 `wrangler d1 export` 导出纯数据 SQL 导入新库即可平滑衔接。
 
 ---
@@ -466,7 +471,7 @@ B站扫码验UID + 即验即焚   扫码/一次性码登录页 +   /api/media/pr
 | **泳道 2A：扫码/一次性码鉴权、协管与审计后端** | `fixer` | `src/server/middleware/auth.ts`（替代 `access.ts`）<br>`src/server/services/bilibiliAuth.ts`<br>`src/server/services/adminUsers.ts`<br>`src/server/services/adminLoginCodes.ts`<br>`src/server/services/adminAudit.ts`<br>`src/server/routes/auth.ts`<br>`src/server/routes/adminUsers.ts`<br>`src/server/routes/adminAuditLogs.ts`<br>`src/server/routes/admin.ts` & `src/server/services/admin.ts`（为 `/settings*` 加 `requireOwner` 守卫，并为后台各写操作统一接入 `recordAdminAudit`）<br>`tests/auth-and-admin-users.test.ts`（替代原 `access.test.ts`） | `/api/auth/bilibili/qr`、`/poll`（含 `nav` 二次核验 + `finally` 无条件调 `exit/v2` 即验即焚）、`/one-time-login`（单 IP 限流 + SQLite 事务原子核销防重放 + 实时复核非 `owner` 且启用）、`/emergency-login`（常量时间比对 + IP 限流）、`/logout`；实时查库吊销中间件；仅 `owner` 可调的 `/api/admin/users*`（含仅限 `editor` 的登录码签发/旧码自动作废/吊销，严禁为 `owner` 生成）与 `/api/admin/audit-logs` 查询；`recordAdminAudit` 事务级写操作留痕（Append-Only，零明文凭据）及完整单测 |
 | **泳道 2B：登录页、协管发码与独立日志 UI** | `designer`（辅以 `fixer` 接 `api/admin.ts`） | `src/web/api/admin.ts`（认证、协管管理、一次性登录码与操作日志 API 封装，更新 401 文案）<br>`src/web/pages/admin/AdminLoginView.tsx`<br>`src/web/pages/admin/AdminUsersManager.tsx`<br>`src/web/pages/admin/AdminAuditLogsManager.tsx`<br>`src/web/pages/admin/AdminStudio.tsx`<br>`src/web/contexts/AdminHeaderContext.tsx` | 未登录时的双主题登录视图（主视角 B 站扫码 + 底部折叠「使用一次性登录码登录」与「主管理员应急口令登录」）；顶栏当前管理员头像/昵称/角色与登录方式徽标/退出按钮；`AdminStudio` 对 `editor` 自动隐藏「管理员」「日志」「设置」三个导航标签；`owner` 专属「管理员」面板（白名单管理 + 仅 `editor` 行可见的生成/复制一次性登录码弹窗与吊销，严禁对 `owner` 显示发码入口）；`owner` 专属独立「日志」视图（多维筛选 + 可展开 `detailJson` 详情，严守 Design Tokens，零原生弹窗） |
 | **泳道 2C：海外图片缓存代理与前端改写** | `fixer` | `src/shared/mediaProxy.ts`<br>`src/server/services/mediaProxy.ts`<br>`src/server/routes/media.ts`<br>`src/server/services/workArtwork.ts` & `siteSettings.ts`（补齐 `anilist.imageBaseUrl`）<br>`src/web/components/CoverMedia.tsx`<br>`src/web/pages/admin/WorkArtworkModal.tsx`<br>`src/web/pages/admin/WorkLookupPicker.tsx`<br>`tests/media-proxy.test.ts` & `tests/work-artwork.test.ts` | `GET /api/media/proxy`（4 白名单域名、重定向二次校验、禁私网 IP、防盗链、10MB 上限、`image/*` 校验、Single-Flight 去重、磁盘缓存 + `IMAGE_CACHE_MAX_MB` LRU 淘汰）；前端作品图透明改写（B 站图保持直连）及单测 |
-| **泳道 2D：Docker、Caddy 与备份套件** | `fixer` | `Dockerfile`<br>`.dockerignore`<br>`docker-compose.yml`<br>`.env.example`<br>`deploy/Caddyfile.example`<br>`deploy/backup-sqlite.sh` | `oven/bun:1-alpine` 多阶段最小化镜像、带 `256m`/`0.5` CPU 限额与外部 Caddy 网络接入的 `docker-compose.yml`、11 项环境变量模板、3 行 Caddy 接入示例与 SQLite 每日 `VACUUM INTO` 14 天滚动热备脚本（零真实 IP） |
+| **泳道 2D：Docker、Caddy 与备份套件** | `fixer` | `Dockerfile`<br>`.dockerignore`<br>`docker-compose.yml`<br>`.env.example`<br>`deploy/Caddyfile.example`<br>`deploy/backup-sqlite.sh` | `oven/bun:1-alpine` 多阶段最小化镜像、带 `256m`/`0.5` CPU 限额与外部 Caddy 网络接入的 `docker-compose.yml`、11 项环境变量模板、Caddy 接入示例（含 `www` 跳转）与零宿主机 `sqlite3` 依赖的每日 `VACUUM INTO` 14 天滚动热备脚本（零真实 IP） |
 
 - **波次 2 合流动作**：在 `src/server/index.ts` 中挂载 `/api/auth/*`、`/api/media/*`、切换 `/api/admin/*` 至新 `auth` 中间件并挂载 `/api/admin/users*` 与 `/api/admin/audit-logs*`。
 - **Checkpoint 2（准出标准）**：
