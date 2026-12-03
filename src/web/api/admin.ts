@@ -218,6 +218,14 @@ export interface WorkLookupConfigPatch {
   ranking?: Partial<WorkLookupConfig["ranking"]>;
 }
 
+import type { ClaimedIngestVideoDto, IngestJobDto } from "../../shared/types";
+
+export async function listIngestJobs(limit = 20, signal?: AbortSignal): Promise<{ items: IngestJobDto[]; claimedVideos: Record<string, ClaimedIngestVideoDto> }> {
+  const data = await requestJson<{ ok: true; items: IngestJobDto[]; claimedVideos?: Record<string, ClaimedIngestVideoDto> }>(
+    `/api/admin/ingest-jobs?limit=${encodeURIComponent(String(limit))}`, { method: "GET", signal });
+  return { items: data.items, claimedVideos: data.claimedVideos ?? {} };
+}
+
 interface ApiErrorPayload {
   ok?: false;
   error?: string;

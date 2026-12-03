@@ -7,10 +7,12 @@ import {
   type FormEvent,
 } from "react";
 import {
+  Activity,
   AlertTriangle,
   Archive,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -29,11 +31,20 @@ import {
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
 import {
+  getIngestJobStatusMeta,
+  getUnresolvedWorkReasonLabel,
+  parseIngestJobSummary,
+  parseStreamAiDraft,
+} from "@/shared/ingest";
+import {
   isGameCategory,
   type AdminStreamStatusCounts,
+  type ClaimedIngestVideoDto,
   type ClipDto,
   type DanmakusLiveDto,
+  type IngestJobDto,
   type StreamDetailDto,
+  type StreamSummaryDto,
   type StreamStatus,
   type StreamVideoDto,
   type StreamWorkDto,
@@ -58,9 +69,12 @@ import {
   deleteAdminClip,
   deleteStream,
   deleteStreamVideo,
+  deleteWork,
   getStream,
   getStreamQuickTags,
   listDanmakusLives,
+  listIngestJobs,
+  listStreams,
   listStreamsWithDetailAndCounts,
   listWorks,
   removeStreamWork,
@@ -117,6 +131,8 @@ import {
 import { CoverMedia } from "@/web/components/CoverMedia";
 import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
+import { IngestStatusDialog } from "@/web/pages/admin/IngestStatusDialog";
+import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
   WorkLookupPicker,
   type SingleStreamProgressInput,
@@ -1033,6 +1049,7 @@ function getWorkSuggestionSubInfo(work: WorkDto): {
 interface EditStreamDialogProps {
   stream: StreamDetailDto | null;
   initialFocus?: InboxStreamQuickAction | null;
+  initialBvid?: string | null;
   quickTagOptions: string[];
   allWorks: WorkDto[];
   currentIndex: number;
@@ -1053,6 +1070,8 @@ interface EditStreamDialogProps {
   onRequestDeleteStream: (stream: StreamDetailDto) => void;
   onRequestDeleteVideo: (streamId: string, video: StreamVideoDto) => void;
   onRequestDeleteClip: (streamId: string, clip: ClipDto) => void;
+  onRequestRebindWork: (work: WorkDto) => void;
+  onRequestDeleteWork: (work: WorkDto) => void;
   onOpenExternalWorkPicker: (
     stream: StreamDetailDto,
     initialQuery?: string,
@@ -1062,6 +1081,7 @@ interface EditStreamDialogProps {
 function EditStreamDialog({
   stream,
   initialFocus = null,
+  initialBvid = null,
   quickTagOptions,
   allWorks,
   currentIndex,
@@ -1075,6 +1095,8 @@ function EditStreamDialog({
   onRequestDeleteStream,
   onRequestDeleteVideo,
   onRequestDeleteClip,
+  onRequestRebindWork,
+  onRequestDeleteWork,
   onOpenExternalWorkPicker,
 }: EditStreamDialogProps) {
   // 标题静默输入
@@ -1146,9 +1168,18 @@ function EditStreamDialog({
   const prevWorkCountRef = useRef<number>(0);
   const savingWorkIdsRef = useRef<Set<string>>(new Set());
   const publishActionRef = useRef<() => void>(() => {});
+  const workSearchBlurTimerRef = useRef<number | null>(null);
   const workSearchInputRef = useRef<HTMLInputElement | null>(null);
   const bvidTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const clipTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (workSearchBlurTimerRef.current !== null) {
+        window.clearTimeout(workSearchBlurTimerRef.current);
+      }
+    };
+  }, []);
 
   const focusQuickTarget = useCallback((target: InboxStreamQuickAction) => {
     window.requestAnimationFrame(() => {
@@ -1186,8 +1217,14 @@ function EditStreamDialog({
       setWorkSearchInput("");
       setWorkSearchFocused(false);
       setActiveWorkSuggestionIndex(0);
-      setRightTab(initialFocus === "clips" ? "clips" : "videos");
-      setBvidInput("");
+      setRightTab(
+        initialBvid
+          ? "videos"
+          : initialFocus === "clips"
+            ? "clips"
+            : "videos",
+      );
+      setBvidInput(initialBvid ?? "");
       setPartIndexInput("");
       setPartBarExpanded(false);
       setBvidError(null);
@@ -1202,7 +1239,9 @@ function EditStreamDialog({
       setClipWorkId(
         stream.works.length === 1 ? stream.works[0].workId : CLIP_WORK_NONE,
       );
-      if (initialFocus) {
+      if (initialBvid) {
+        focusQuickTarget("videos");
+      } else if (initialFocus) {
         focusQuickTarget(initialFocus);
       }
     } else {
@@ -1223,7 +1262,26 @@ function EditStreamDialog({
       });
     }
     prevWorkCountRef.current = stream.works.length;
-  }, [stream, initialFocus, focusQuickTarget]);
+  }, [stream, initialFocus, initialBvid, focusQuickTarget]);
+
+  const aiDraft = useMemo(
+    () => parseStreamAiDraft(stream?.aiDraftJson),
+    [stream?.aiDraftJson],
+  );
+
+  const autoCreatedWorkIdSet = useMemo(
+    () => new Set(aiDraft?.autoCreatedWorkIds ?? []),
+    [aiDraft],
+  );
+
+  const formattedAiDraftJson = useMemo(() => {
+    if (!stream?.aiDraftJson) return null;
+    try {
+      return JSON.stringify(JSON.parse(stream.aiDraftJson), null, 2);
+    } catch {
+      return stream.aiDraftJson;
+    }
+  }, [stream?.aiDraftJson]);
 
   useEffect(() => {
     if (!stream) return;
@@ -2211,9 +2269,10 @@ function EditStreamDialog({
         closeLabel="关闭编辑场次弹窗"
         className="lg:h-[min(88vh,780px)]"
         onOpenAutoFocus={(event) => {
-          if (!initialFocus) return;
+          const target = initialBvid ? "videos" : initialFocus;
+          if (!target) return;
           event.preventDefault();
-          focusQuickTarget(initialFocus);
+          focusQuickTarget(target);
         }}
       >
         {stream && statusMeta ? (
@@ -2523,7 +2582,7 @@ function EditStreamDialog({
                   </PopoverContent>
                 </Popover>
 
-                {stream.aiDraftJson ? (
+                {formattedAiDraftJson ? (
                   <Popover>
                     <PopoverTrigger asChild>
                       <button
@@ -2535,15 +2594,15 @@ function EditStreamDialog({
                           strokeWidth={1.75}
                           aria-hidden="true"
                         />
-                        <span>AI 依据</span>
+                        <span>AI 原始数据</span>
                       </button>
                     </PopoverTrigger>
                     <PopoverContent align="start" className="w-96 p-3 space-y-2">
                       <p className="text-xs font-semibold text-ink">
-                        AI 草稿解析依据
+                        AI 原始数据
                       </p>
-                      <pre className="rounded-md bg-surface-muted p-2.5 text-[11px] font-mono text-ink-secondary overflow-x-auto max-h-52 whitespace-pre-wrap break-all">
-                        {stream.aiDraftJson}
+                      <pre className="rounded-md bg-surface-muted p-2.5 text-[11px] font-mono text-ink-secondary overflow-x-auto max-h-56 whitespace-pre-wrap break-all">
+                        {formattedAiDraftJson}
                       </pre>
                     </PopoverContent>
                   </Popover>
@@ -2553,8 +2612,26 @@ function EditStreamDialog({
 
             {/* 主体左右双栏（1px 细竖线分割，各自独立滚动） */}
             <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:min-h-[360px]">
-              {/* 左栏 · 关联作品与快捷标签 */}
+              {/* 左栏 · AI 摘要、关联作品与快捷标签 */}
               <div className="min-w-0 p-5 sm:p-6 space-y-5 lg:overflow-y-auto">
+                {aiDraft?.summary ? (
+                  <div className="rounded-md bg-surface-muted/55 px-3 py-2 flex items-start gap-2 min-w-0">
+                    <Sparkles
+                      className="size-3.5 text-ink-muted mt-0.5 shrink-0"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-[11px] font-medium text-ink-muted">
+                        AI 摘要
+                      </p>
+                      <p className="text-xs text-ink-secondary leading-relaxed break-words">
+                        {aiDraft.summary}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -2587,10 +2664,22 @@ function EditStreamDialog({
                             : undefined
                         }
                         value={workSearchInput}
-                        onFocus={() => setWorkSearchFocused(true)}
+                        onFocus={() => {
+                          if (workSearchBlurTimerRef.current !== null) {
+                            window.clearTimeout(workSearchBlurTimerRef.current);
+                            workSearchBlurTimerRef.current = null;
+                          }
+                          setWorkSearchFocused(true);
+                        }}
                         onBlur={() => {
-                          window.setTimeout(
-                            () => setWorkSearchFocused(false),
+                          if (workSearchBlurTimerRef.current !== null) {
+                            window.clearTimeout(workSearchBlurTimerRef.current);
+                          }
+                          workSearchBlurTimerRef.current = window.setTimeout(
+                            () => {
+                              workSearchBlurTimerRef.current = null;
+                              setWorkSearchFocused(false);
+                            },
                             150,
                           );
                         }}
@@ -2798,6 +2887,99 @@ function EditStreamDialog({
                     ) : null}
                   </div>
 
+                  {/* 未高置信命中的待确认新作品候选词 */}
+                  {aiDraft && aiDraft.unresolvedNewWorks.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-ink-muted">
+                        待确认新作品（点击带入搜索）
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {aiDraft.unresolvedNewWorks.map((item) => {
+                          const reasonLabel = getUnresolvedWorkReasonLabel(
+                            item.reason,
+                          );
+                          const candidatePreview = item.topCandidates
+                            .slice(0, 3)
+                            .map((c) => c.title)
+                            .join(" / ");
+                          const tooltipText =
+                            [
+                              reasonLabel ? `原因：${reasonLabel}` : null,
+                              candidatePreview
+                                ? `候选：${candidatePreview}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join("；") ||
+                            `点击带入搜索「${item.queryTitle}」`;
+
+                          return (
+                            <span
+                              key={item.queryTitle}
+                              className="inline-flex items-center max-w-full rounded-md border border-dashed border-line-strong/80 bg-surface-muted/45 text-xs overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                title={tooltipText}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  if (workSearchBlurTimerRef.current !== null) {
+                                    window.clearTimeout(
+                                      workSearchBlurTimerRef.current,
+                                    );
+                                    workSearchBlurTimerRef.current = null;
+                                  }
+                                  setWorkSearchInput(item.queryTitle);
+                                  setWorkSearchFocused(true);
+                                  window.requestAnimationFrame(() => {
+                                    workSearchInputRef.current?.focus();
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 min-w-0 text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                              >
+                                <Sparkles
+                                  className="size-3 shrink-0 text-ink-muted"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate max-w-[180px] font-medium">
+                                  {item.queryTitle}
+                                </span>
+                                {item.category ? (
+                                  <span className="shrink-0 text-[10px] text-ink-muted">
+                                    {getWorkCategoryLabel(item.category)}
+                                  </span>
+                                ) : null}
+                              </button>
+                              <span
+                                aria-hidden="true"
+                                className="h-3.5 w-px bg-line-strong/60 shrink-0"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`用「${item.queryTitle}」去外部库检索`}
+                                title={`用「${item.queryTitle}」去外部库检索`}
+                                onClick={() =>
+                                  onOpenExternalWorkPicker(
+                                    stream,
+                                    item.queryTitle,
+                                  )
+                                }
+                                className="inline-flex items-center justify-center px-1.5 py-0.5 text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                              >
+                                <ArrowUpRight
+                                  className="size-3"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
                   {stream.works.length > 0 ? (
                     <div className="divide-y divide-line/70">
                       {stream.works.map((link) => {
@@ -2806,6 +2988,9 @@ function EditStreamDialog({
                         };
                         const isBusy = busyWorkId === link.workId;
                         const isGame = isGameCategory(link.work.category);
+                        const isAutoCreated = autoCreatedWorkIdSet.has(
+                          link.workId,
+                        );
                         const nextEpisode = (link.work.currentEpisode ?? 0) + 1;
                         const canSuggestNextEp =
                           !isGame &&
@@ -2833,7 +3018,7 @@ function EditStreamDialog({
                                 title={link.work.title}
                                 className="w-11 shrink-0 rounded-[4px]"
                               />
-                              <div className="min-w-0 flex-1">
+                              <div className="min-w-0 flex-1 space-y-0.5">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span
                                     title={link.work.title}
@@ -2844,24 +3029,72 @@ function EditStreamDialog({
                                   <Badge className="shrink-0">
                                     {getWorkCategoryLabel(link.work.category)}
                                   </Badge>
-                                </div>
-                                {isGame ? (
-                                  link.work.progressSummary ? (
-                                    <p
-                                      title={link.work.progressSummary}
-                                      className="text-[11px] text-ink-muted truncate"
+                                  {isAutoCreated ? (
+                                    <span
+                                      title="由自动采集新建，请核对或换源/删除"
+                                      className="shrink-0 rounded bg-accent-soft px-1.5 py-0 text-[10px] font-medium leading-4 text-accent-soft-text"
                                     >
-                                      {link.work.progressSummary}
-                                    </p>
-                                  ) : null
-                                ) : (
-                                  <p className="text-[11px] font-mono tabular-nums text-ink-muted">
-                                    总进度 {link.work.currentEpisode ?? 0}
-                                    {link.work.totalEpisodes !== null
-                                      ? ` / ${link.work.totalEpisodes}`
-                                      : ""}
-                                  </p>
-                                )}
+                                      AI 新建
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                                  {isGame ? (
+                                    link.work.progressSummary ? (
+                                      <span
+                                        title={link.work.progressSummary}
+                                        className="text-[11px] text-ink-muted truncate"
+                                      >
+                                        {link.work.progressSummary}
+                                      </span>
+                                    ) : null
+                                  ) : (
+                                    <span className="text-[11px] font-mono tabular-nums text-ink-muted shrink-0">
+                                      总进度 {link.work.currentEpisode ?? 0}
+                                      {link.work.totalEpisodes !== null
+                                        ? ` / ${link.work.totalEpisodes}`
+                                        : ""}
+                                    </span>
+                                  )}
+                                  {isAutoCreated ? (
+                                    <span className="inline-flex items-center gap-1.5 shrink-0 text-xs">
+                                      {!isGame || link.work.progressSummary ? (
+                                        <span
+                                          aria-hidden="true"
+                                          className="text-line-strong"
+                                        >
+                                          ·
+                                        </span>
+                                      ) : null}
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          onRequestRebindWork(link.work)
+                                        }
+                                        className="text-ink-muted hover:text-ink underline-offset-2 hover:underline transition-colors cursor-pointer disabled:opacity-40"
+                                      >
+                                        换源
+                                      </button>
+                                      <span
+                                        aria-hidden="true"
+                                        className="text-line-strong"
+                                      >
+                                        ·
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          onRequestDeleteWork(link.work)
+                                        }
+                                        className="text-ink-muted hover:text-status-danger underline-offset-2 hover:underline transition-colors cursor-pointer disabled:opacity-40"
+                                      >
+                                        删除误建
+                                      </button>
+                                    </span>
+                                  ) : null}
+                                </div>
                               </div>
                             </div>
 
@@ -3951,12 +4184,25 @@ export function InboxManager() {
   // 弹窗 ①：从直播记录导入场次
   const [importOpen, setImportOpen] = useState(false);
 
+  // 弹窗 ①-b：自动采集状态
+  const [ingestStatusOpen, setIngestStatusOpen] = useState(false);
+  const [ingestJobs, setIngestJobs] = useState<IngestJobDto[]>([]);
+  const [claimedIngestVideos, setClaimedIngestVideos] = useState<Record<string, ClaimedIngestVideoDto>>({});
+  const [claimCandidateStreams, setClaimCandidateStreams] = useState<StreamSummaryDto[]>([]);
+  const ingestJobsCountRef = useRef(0);
+  const claimStreamsAbortRef = useRef<AbortController | null>(null);
+  const [ingestJobsLoading, setIngestJobsLoading] = useState(false);
+  const [ingestJobsRefreshing, setIngestJobsRefreshing] = useState(false);
+  const [ingestJobsError, setIngestJobsError] = useState<string | null>(null);
+  const ingestAbortRef = useRef<AbortController | null>(null);
+
   // 弹窗 ②：编辑场次（保留独立副本以支持在弹窗内切换状态不意外闪关）
   const [editingStream, setEditingStream] = useState<StreamDetailDto | null>(
     null,
   );
   const [editInitialFocus, setEditInitialFocus] =
     useState<InboxStreamQuickAction | null>(null);
+  const [editInitialBvid, setEditInitialBvid] = useState<string | null>(null);
 
   // 弹窗 ③：外部库检索新建并关联作品（支持携带搜索关键词）
   const [pickerState, setPickerState] = useState<{
@@ -3964,6 +4210,11 @@ export function InboxManager() {
     initialQuery?: string;
   } | null>(null);
   const [pickerSubmitting, setPickerSubmitting] = useState(false);
+
+  // 弹窗 ④：AI 新建作品一键换源
+  const [rebindWorkTarget, setRebindWorkTarget] = useState<WorkDto | null>(
+    null,
+  );
 
   // 删除确认 AlertDialog
   const [deleteStreamTarget, setDeleteStreamTarget] =
@@ -3976,6 +4227,9 @@ export function InboxManager() {
     streamId: string;
     clip: ClipDto;
   } | null>(null);
+  const [deleteWorkTarget, setDeleteWorkTarget] = useState<WorkDto | null>(
+    null,
+  );
   const [deletingAction, setDeletingAction] = useState(false);
 
   useEffect(() => {
@@ -4026,9 +4280,62 @@ export function InboxManager() {
     }
   }, [statusTab, debouncedQuery, quickTagFilter]);
 
+  const loadIngestJobs = useCallback(async (isInitialSilent = false) => {
+    ingestAbortRef.current?.abort();
+    const controller = new AbortController();
+    ingestAbortRef.current = controller;
+
+    if (isInitialSilent) {
+      setIngestJobsLoading(true);
+    } else {
+      setIngestJobsRefreshing(true);
+    }
+    setIngestJobsError(null);
+    try {
+      const { items, claimedVideos } = await listIngestJobs(20, controller.signal);
+      if (!controller.signal.aborted) {
+        ingestJobsCountRef.current = items.length;
+        setIngestJobs(items);
+        setClaimedIngestVideos(claimedVideos);
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      if (!controller.signal.aborted) {
+        const message = extractErrorMessage(err);
+        setIngestJobsError(message);
+        if (!isInitialSilent && ingestJobsCountRef.current > 0) toast.error(`刷新采集状态失败：${message}`);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIngestJobsLoading(false);
+        setIngestJobsRefreshing(false);
+      }
+    }
+  }, []);
+
+  const loadClaimCandidateStreams = useCallback(async () => {
+    claimStreamsAbortRef.current?.abort();
+    const controller = new AbortController();
+    claimStreamsAbortRef.current = controller;
+    try {
+      const items = await listStreams(undefined, controller.signal);
+      if (!controller.signal.aborted) setClaimCandidateStreams(items);
+    } catch {
+      // 候选列表加载失败时保留缓存，回退到当前收件箱。
+    }
+  }, []);
+
   useEffect(() => {
     void loadAuxData();
   }, [loadAuxData]);
+
+  useEffect(() => {
+    void loadIngestJobs(true);
+    return () => {
+      ingestAbortRef.current?.abort();
+      claimStreamsAbortRef.current?.abort();
+    };
+  }, [loadIngestJobs]);
 
   useEffect(() => {
     void loadStreams();
@@ -4037,9 +4344,30 @@ export function InboxManager() {
     };
   }, [loadStreams]);
 
+  const latestIngestSummary = useMemo(() => {
+    const latest =
+      ingestJobs.find((item) => item.jobType !== "availability_check") ??
+      ingestJobs[0] ??
+      null;
+    if (!latest) return null;
+    const statusMeta = getIngestJobStatusMeta(latest.status);
+    const parsed = parseIngestJobSummary(latest.summaryJson);
+    return {
+      job: latest,
+      statusMeta,
+      unmatchedCount: parsed.unmatchedArchives.filter((item) => !Object.prototype.hasOwnProperty.call(claimedIngestVideos, item.bvid)).length,
+      warningCount: parsed.warnings.length,
+    };
+  }, [ingestJobs, claimedIngestVideos]);
+
   const openEditStream = useCallback(
-    (target: StreamDetailDto, focus?: InboxStreamQuickAction) => {
+    (
+      target: StreamDetailDto,
+      focus?: InboxStreamQuickAction,
+      initialBvid?: string | null,
+    ) => {
       setEditInitialFocus(focus ?? null);
+      setEditInitialBvid(initialBvid ?? null);
       setEditingStream(target);
     },
     [],
@@ -4048,7 +4376,31 @@ export function InboxManager() {
   const closeEditStream = useCallback(() => {
     setEditingStream(null);
     setEditInitialFocus(null);
+    setEditInitialBvid(null);
   }, []);
+
+  const resolveStreamDetailById = useCallback(
+    async (streamId: string) => streams.find((stream) => stream.id === streamId) ?? await getStream(streamId),
+    [streams],
+  );
+  const handleClaimArchiveToStream = useCallback(async (target: StreamSummaryDto, bvid: string) => {
+    try {
+      const detail = await resolveStreamDetailById(target.id);
+      setIngestStatusOpen(false);
+      openEditStream(detail, "videos", bvid);
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  }, [openEditStream, resolveStreamDetailById]);
+  const handleOpenClaimedStream = useCallback(async (streamId: string) => {
+    try {
+      const detail = await resolveStreamDetailById(streamId);
+      setIngestStatusOpen(false);
+      openEditStream(detail, "videos");
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  }, [openEditStream, resolveStreamDetailById]);
 
   const handleResetFilters = () => {
     setSearchInput("");
@@ -4089,6 +4441,11 @@ export function InboxManager() {
   };
 
   const handleStreamReplaced = useCallback((updated: StreamDetailDto) => {
+    setClaimedIngestVideos((prev) => {
+      const next = { ...prev };
+      for (const video of updated.videos) next[video.bvid] = { streamId: updated.id, streamTitle: updated.title, streamDate: updated.streamDate };
+      return next;
+    });
     setStreams((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item)),
     );
@@ -4125,6 +4482,7 @@ export function InboxManager() {
       if (closeAfter) {
         setEditingStream((prev) => (prev?.id === updated.id ? null : prev));
         setEditInitialFocus(null);
+        setEditInitialBvid(null);
       } else {
         setEditingStream((prev) => (prev?.id === updated.id ? updated : prev));
       }
@@ -4146,6 +4504,7 @@ export function InboxManager() {
         return next;
       });
       setEditInitialFocus(null);
+      setEditInitialBvid(null);
 
       if (remaining.length === 0) {
         setEditingStream(null);
@@ -4177,9 +4536,41 @@ export function InboxManager() {
       const nextIndex = editingIndex + delta;
       if (nextIndex < 0 || nextIndex >= streams.length) return;
       setEditInitialFocus(null);
+      setEditInitialBvid(null);
       setEditingStream(streams[nextIndex]);
     },
     [editingIndex, streams],
+  );
+
+  const handleWorkRebound = useCallback(
+    async (updated: WorkDto, previousTitle: string) => {
+      setRebindWorkTarget(null);
+      setAllWorks((prev) =>
+        prev.map((w) => (w.id === updated.id ? updated : w)),
+      );
+      const patchWorkInStream = (s: StreamDetailDto): StreamDetailDto => ({
+        ...s,
+        works: s.works.map((link) =>
+          link.workId === updated.id ? { ...link, work: updated } : link,
+        ),
+      });
+      setStreams((prev) => prev.map(patchWorkInStream));
+      setEditingStream((prev) => (prev ? patchWorkInStream(prev) : prev));
+      toast.success(
+        updated.title !== previousTitle
+          ? `已换源并更新为《${updated.title}》`
+          : `已更新《${updated.title}》的外部数据源`,
+      );
+      if (editingStream) {
+        try {
+          const refreshed = await getStream(editingStream.id);
+          handleStreamReplaced(refreshed);
+        } catch {
+          // 已在本地同步更新，静默忽略重拉失败
+        }
+      }
+    },
+    [editingStream, handleStreamReplaced],
   );
 
   const handleRowChangeStatus = async (
@@ -4249,6 +4640,7 @@ export function InboxManager() {
             : prev,
         );
         setDeleteVideoTarget(null);
+        void loadIngestJobs(true);
         toast.success(`已移除录播 ${video.bvid}`);
       } else if (deleteClipTarget) {
         const { streamId, clip } = deleteClipTarget;
@@ -4266,6 +4658,29 @@ export function InboxManager() {
         }
         setDeleteClipTarget(null);
         toast.success(`已删除切片 ${clip.bvid}`);
+      } else if (deleteWorkTarget) {
+        const target = deleteWorkTarget;
+        await deleteWork(target.id);
+        setAllWorks((prev) => prev.filter((w) => w.id !== target.id));
+        const removeWorkFromStream = (s: StreamDetailDto): StreamDetailDto => ({
+          ...s,
+          works: s.works.filter((link) => link.workId !== target.id),
+          clips: s.clips.map((c) =>
+            c.workId === target.id ? { ...c, workId: null } : c,
+          ),
+        });
+        setStreams((prev) => prev.map(removeWorkFromStream));
+        setEditingStream((prev) => (prev ? removeWorkFromStream(prev) : prev));
+        setDeleteWorkTarget(null);
+        toast.success(`已删除作品《${target.title}》并解除关联`);
+        if (editingStream) {
+          try {
+            const refreshed = await getStream(editingStream.id);
+            handleStreamReplaced(refreshed);
+          } catch {
+            // 已在本地同步更新，静默忽略重拉失败
+          }
+        }
       }
     } catch (err) {
       toast.error(extractErrorMessage(err));
@@ -4415,6 +4830,60 @@ export function InboxManager() {
                 清空筛选
               </Button>
             ) : null}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setIngestStatusOpen(true);
+                void loadIngestJobs(false);
+                void loadClaimCandidateStreams();
+              }}
+            >
+              <Activity
+                className="size-3.5"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>采集状态</span>
+              {latestIngestSummary ? (
+                <span
+                  aria-label={`最近采集状态：${latestIngestSummary.statusMeta.label}`}
+                  className={cn(
+                    "size-1.5 rounded-full shrink-0",
+                    latestIngestSummary.statusMeta.tone === "ok"
+                      ? "bg-status-ok"
+                      : latestIngestSummary.statusMeta.tone === "warn"
+                        ? "bg-status-warn"
+                        : latestIngestSummary.statusMeta.tone === "danger"
+                          ? "bg-status-danger"
+                          : "bg-accent",
+                  )}
+                />
+              ) : null}
+              {latestIngestSummary && latestIngestSummary.unmatchedCount > 0 ? (
+                <span
+                  title={`待认领未匹配录播 ${latestIngestSummary.unmatchedCount} 条`}
+                  className="inline-flex items-center justify-center rounded-full bg-status-warn-soft px-1.5 min-w-[17px] h-[16px] text-[10px] font-mono tabular-nums font-semibold leading-none text-status-warn"
+                >
+                  {latestIngestSummary.unmatchedCount}
+                </span>
+              ) : latestIngestSummary &&
+                (latestIngestSummary.job.status === "aborted_risk_control" ||
+                  latestIngestSummary.job.status === "failed") ? (
+                <span className="text-[11px] font-medium text-status-danger">
+                  {latestIngestSummary.job.status === "aborted_risk_control"
+                    ? "风控"
+                    : "异常"}
+                </span>
+              ) : latestIngestSummary && latestIngestSummary.warningCount > 0 ? (
+                <span
+                  title={`存在 ${latestIngestSummary.warningCount} 条采集告警`}
+                  className="text-[11px] font-medium text-status-warn"
+                >
+                  告警
+                </span>
+              ) : null}
+            </Button>
             <Button size="sm" onClick={() => setImportOpen(true)}>
               <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
               从直播记录导入
@@ -4758,10 +5227,26 @@ export function InboxManager() {
         onImported={handleImportedDrafts}
       />
 
+      {/* ==================== 弹窗 ①-b：自动采集状态 ==================== */}
+      <IngestStatusDialog
+        open={ingestStatusOpen}
+        onOpenChange={setIngestStatusOpen}
+        jobs={ingestJobs}
+        loading={ingestJobsLoading}
+        refreshing={ingestJobsRefreshing}
+        error={ingestJobsError}
+        onRefresh={() => { void loadIngestJobs(false); void loadClaimCandidateStreams(); }}
+        availableStreams={claimCandidateStreams.length > 0 ? claimCandidateStreams : streams}
+        claimedVideos={claimedIngestVideos}
+        onClaimArchiveToStream={handleClaimArchiveToStream}
+        onOpenClaimedStream={handleOpenClaimedStream}
+      />
+
       {/* ==================== 弹窗 ②：编辑场次（宽幅双栏 + 连刷审核） ==================== */}
       <EditStreamDialog
         stream={editingStream}
         initialFocus={editInitialFocus}
+        initialBvid={editInitialBvid}
         quickTagOptions={quickTagOptions}
         allWorks={allWorks}
         currentIndex={editingIndex}
@@ -4779,6 +5264,8 @@ export function InboxManager() {
         onRequestDeleteClip={(streamId, clip) =>
           setDeleteClipTarget({ streamId, clip })
         }
+        onRequestRebindWork={setRebindWorkTarget}
+        onRequestDeleteWork={setDeleteWorkTarget}
         onOpenExternalWorkPicker={(target, initialQuery) =>
           setPickerState({ stream: target, initialQuery })
         }
@@ -4813,14 +5300,29 @@ export function InboxManager() {
         ) : null}
       </AdminModal>
 
+      {/* ==================== 弹窗 ④：AI 新建作品换源 ==================== */}
+      <WorkRebindSourceModal
+        work={rebindWorkTarget}
+        onClose={() => setRebindWorkTarget(null)}
+        onUpdated={(updated, previousTitle) => {
+          void handleWorkRebound(updated, previousTitle);
+        }}
+      />
+
       {/* ==================== 删除确认弹窗 ==================== */}
       <AdminConfirmDialog
-        open={Boolean(deleteStreamTarget || deleteVideoTarget || deleteClipTarget)}
+        open={Boolean(
+          deleteStreamTarget ||
+            deleteVideoTarget ||
+            deleteClipTarget ||
+            deleteWorkTarget,
+        )}
         onOpenChange={(open) => {
           if (!open && !deletingAction) {
             setDeleteStreamTarget(null);
             setDeleteVideoTarget(null);
             setDeleteClipTarget(null);
+            setDeleteWorkTarget(null);
           }
         }}
         title={
@@ -4828,14 +5330,18 @@ export function InboxManager() {
             ? "确认删除直播场次？"
             : deleteVideoTarget
               ? "确认删除录播源？"
-              : "确认删除切片？"
+              : deleteWorkTarget
+                ? "确认删除误建作品？"
+                : "确认删除切片？"
         }
         description={
           deleteStreamTarget
             ? `即将永久删除场次「${deleteStreamTarget.title}」（${deleteStreamTarget.streamDate}）及其挂载的 ${deleteStreamTarget.videos.length} 条录播与作品关联记录（作品档案本身保留）。此操作不可撤销。`
             : deleteVideoTarget
               ? `即将从本场移除录播源 ${deleteVideoTarget.video.bvid}（UP：${deleteVideoTarget.video.uploaderName}）及其落点配置。此操作不可撤销。`
-              : `即将永久删除切片「${deleteClipTarget?.clip.title ?? ""}」（${deleteClipTarget?.clip.bvid ?? ""}）。此操作不可撤销。`
+              : deleteWorkTarget
+                ? `将从作品库永久删除《${deleteWorkTarget.title}》并解除所有场次与切片关联，此操作不可撤销。`
+                : `即将永久删除切片「${deleteClipTarget?.clip.title ?? ""}」（${deleteClipTarget?.clip.bvid ?? ""}）。此操作不可撤销。`
         }
         confirmLabel="确认删除"
         variant="destructive"

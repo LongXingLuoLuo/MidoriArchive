@@ -2,11 +2,12 @@ import { Hono, type Context } from "hono";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { normalizeBvid } from "../../shared/bilibili";
+import { parseIngestJobSummary } from "../../shared/ingest";
 import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, type WorkCategory } from "../../shared/types";
 import { createDb } from "../db";
-import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
-import type { ClipDto } from "../../shared/types";
+import { blocklist, clips, contributors, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
+import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
@@ -54,6 +55,27 @@ async function body<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
 }
 function missing(): never { throw new ApiError(404, "Not Found"); }
 function invalid(message: string): never { throw new ApiError(400, message); }
+adminRoutes.get("/ingest-jobs", async c => {
+  const raw = c.req.query("limit");
+  if (raw !== undefined && (!/^[1-9]\d*$/.test(raw) || Number(raw) > 100)) invalid("Invalid limit");
+  const rows = await db(c).select().from(ingestJobs)
+    .orderBy(desc(ingestJobs.updatedAt), desc(ingestJobs.createdAt)).limit(raw === undefined ? 20 : Number(raw));
+  const bvids = [...new Set(rows.flatMap(row => parseIngestJobSummary(row.summaryJson).unmatchedArchives.map(item => item.bvid)))];
+  const claimedVideos: Record<string, ClaimedIngestVideoDto> = {};
+  if (bvids.length) {
+    const claimed = await db(c).select({ bvid: streamVideos.bvid, streamId: streams.id, streamTitle: streams.title, streamDate: streams.streamDate })
+      .from(streamVideos).innerJoin(streams, eq(streamVideos.streamId, streams.id))
+      .where(inArray(streamVideos.bvid, bvids)).orderBy(desc(streamVideos.updatedAt));
+    for (const { bvid, ...stream } of claimed) {
+      if (!Object.prototype.hasOwnProperty.call(claimedVideos, bvid)) claimedVideos[bvid] = stream;
+    }
+  }
+  return c.json({ ok: true, items: rows.map(row => ({
+    id: row.id, jobType: row.jobType, idempotencyKey: row.idempotencyKey,
+    status: row.status as IngestJobStatus, summaryJson: row.summaryJson,
+    createdAt: row.createdAt, updatedAt: row.updatedAt,
+  })), claimedVideos });
+});
 async function checkBlocked(database: ReturnType<typeof createDb>, data: { uid?: string | null; bvid?: string | null }) {
   if (await isBlocked(database, data)) throw new ApiError(409, "Target is blocked");
 }

@@ -10,9 +10,11 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { buildBilibiliUrl } from "@/shared/bilibili";
+import { parseStreamAiDraft } from "@/shared/ingest";
 import type { StreamDetailDto, StreamStatus } from "@/shared/types";
 import {
   formatMissingPartsSummary,
@@ -102,6 +104,15 @@ export function InboxStreamRow({
   className,
 }: InboxStreamRowProps) {
   const durationVerbose = formatDurationVerbosePadded(stream.durationSec);
+
+  const aiDraft = useMemo(
+    () => parseStreamAiDraft(stream.aiDraftJson),
+    [stream.aiDraftJson],
+  );
+  const autoCreatedWorkIdSet = useMemo(
+    () => new Set(aiDraft?.autoCreatedWorkIds ?? []),
+    [aiDraft],
+  );
 
   const sortedVideos = useMemo(
     () =>
@@ -317,6 +328,23 @@ export function InboxStreamRow({
               ) : null}
             </div>
 
+            {/* AI 一句话摘要（克制单行次级提示） */}
+            {aiDraft?.summary ? (
+              <div
+                title={aiDraft.summary}
+                className="flex items-center gap-1.5 min-w-0"
+              >
+                <Sparkles
+                  className="size-3 text-ink-muted shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <p className="min-w-0 truncate text-xs text-ink-secondary">
+                  {aiDraft.summary}
+                </p>
+              </div>
+            ) : null}
+
             {/* 第 3 行：内容芯片 + 可点击快捷补全槽（零 `—` 占位） */}
             <div className="flex flex-wrap items-center gap-1.5 min-w-0 pt-0.5">
               {stream.works.length > 0 ? (
@@ -325,6 +353,7 @@ export function InboxStreamRow({
                     link.episodeEnd,
                     link.progressNote,
                   );
+                  const isAutoCreated = autoCreatedWorkIdSet.has(link.workId);
                   return (
                     <span
                       key={link.workId}
@@ -339,6 +368,14 @@ export function InboxStreamRow({
                       >
                         {link.work.title}
                       </span>
+                      {isAutoCreated ? (
+                        <span
+                          title="由自动采集新建，点击场次核对或换源/删除"
+                          className="rounded bg-accent-soft px-1 text-[10px] font-medium leading-4 text-accent-soft-text shrink-0"
+                        >
+                          AI新建
+                        </span>
+                      ) : null}
                       {progressText ? (
                         <span
                           title={progressText}
@@ -459,6 +496,22 @@ export function InboxStreamRow({
                   <span>贴录播 BV</span>
                 </button>
               )}
+
+              {aiDraft && aiDraft.unresolvedNewWorks.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => triggerQuickAction("works")}
+                  title={`待确认新作品：${aiDraft.unresolvedNewWorks.map((item) => item.queryTitle).join("、")}`}
+                  className="relative z-10 inline-flex items-center gap-1 rounded-md border border-dashed border-line-strong/75 bg-transparent px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:border-line-strong hover:bg-surface-muted/70 hover:text-ink transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent tabular-nums"
+                >
+                  <Sparkles
+                    className="size-3 shrink-0 text-ink-muted"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>待确认新作品 · {aiDraft.unresolvedNewWorks.length}</span>
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
