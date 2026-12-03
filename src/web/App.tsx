@@ -8,7 +8,9 @@ import { GamesPage } from "@/web/pages/GamesPage";
 import { StreamsPage } from "@/web/pages/StreamsPage";
 import { WorkDetailPage } from "@/web/pages/WorkDetailPage";
 import { WorksPage } from "@/web/pages/WorksPage";
+import { AdminAuditLogsManager } from "@/web/pages/admin/AdminAuditLogsManager";
 import { AdminStudio } from "@/web/pages/admin/AdminStudio";
+import { AdminUsersManager } from "@/web/pages/admin/AdminUsersManager";
 import { BlocklistManager } from "@/web/pages/admin/BlocklistManager";
 import { ContributorsManager } from "@/web/pages/admin/ContributorsManager";
 import { InboxManager } from "@/web/pages/admin/InboxManager";
@@ -74,6 +76,8 @@ export function App() {
           <Route path="tracked-ups" element={<TrackedUpsManager />} />
           <Route path="contributors" element={<ContributorsManager />} />
           <Route path="blocklist" element={<BlocklistManager />} />
+          <Route path="users" element={<AdminUsersManager />} />
+          <Route path="audit-logs" element={<AdminAuditLogsManager />} />
           <Route path="settings" element={<SettingsManager />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>

@@ -7,13 +7,17 @@ import {
   HeartHandshake,
   Inbox,
   Info,
+  Loader2,
+  LogOut,
   Moon,
   Radio,
+  ScrollText,
   Search,
   Settings,
   Shield,
   ShieldBan,
   Sun,
+  UserCog,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -25,9 +29,12 @@ import {
   useSearchParams,
 } from "react-router";
 import { siteConfig } from "@/config/site.config";
-import { Button, Toaster } from "@/web/components/ui";
+import type { AdminAuthMode } from "@/shared/types";
+import { UploaderAvatar } from "@/web/components/UploaderAvatar";
+import { Badge, Button, Toaster } from "@/web/components/ui";
 import {
   AdminHeaderProvider,
+  useAdminHeaderLogout,
   useAdminHeaderUser,
 } from "@/web/contexts/AdminHeaderContext";
 import { useTheme } from "@/web/hooks/useTheme";
@@ -38,6 +45,7 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   end: boolean;
+  ownerOnly?: boolean;
 }
 
 const PUBLIC_NAV_ITEMS: readonly NavItem[] = [
@@ -53,8 +61,26 @@ const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { to: "/admin/tracked-ups", label: "跟踪 UP", icon: Radio, end: false },
   { to: "/admin/contributors", label: "贡献者", icon: HeartHandshake, end: false },
   { to: "/admin/blocklist", label: "黑名单", icon: ShieldBan, end: false },
-  { to: "/admin/settings", label: "设置", icon: Settings, end: false },
+  { to: "/admin/users", label: "管理员", icon: UserCog, end: false, ownerOnly: true },
+  { to: "/admin/audit-logs", label: "日志", icon: ScrollText, end: false, ownerOnly: true },
+  { to: "/admin/settings", label: "设置", icon: Settings, end: false, ownerOnly: true },
 ];
+
+const ADMIN_AUTH_MODE_LABEL: Record<AdminAuthMode, string> = {
+  "bilibili-qr": "B 站扫码登录",
+  "one-time-code": "一次性登录码",
+  "emergency-password": "应急口令登录",
+  "dev-bypass": "本地开发免登",
+};
+
+const ADMIN_AUTH_MODE_SHORT: Record<
+  Exclude<AdminAuthMode, "bilibili-qr">,
+  { label: string; variant: "outline" | "warn" }
+> = {
+  "one-time-code": { label: "一次性码", variant: "outline" },
+  "emergency-password": { label: "应急模式", variant: "warn" },
+  "dev-bypass": { label: "开发免登", variant: "warn" },
+};
 
 const ROUTE_SEARCH_CONFIG: Record<
   string,
@@ -77,6 +103,8 @@ function LayoutShellInner() {
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const adminUser = useAdminHeaderUser();
+  const adminLogout = useAdminHeaderLogout();
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
   const searchConfig = ROUTE_SEARCH_CONFIG[pathname] ?? null;
@@ -172,8 +200,29 @@ function LayoutShellInner() {
     });
   };
 
-  const navItems = isAdminRoute ? ADMIN_NAV_ITEMS : PUBLIC_NAV_ITEMS;
+  const handleAdminLogoutClick = async () => {
+    if (!adminLogout || loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await adminLogout();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const navItems: readonly NavItem[] = isAdminRoute
+    ? adminUser
+      ? ADMIN_NAV_ITEMS.filter(
+          (item) => !item.ownerOnly || adminUser.role === "owner",
+        )
+      : []
+    : PUBLIC_NAV_ITEMS;
   const hasActiveQuery = qParam.trim().length > 0;
+  const adminRoleLabel = adminUser?.role === "owner" ? "主管理" : "协管";
+  const adminAuthModeShort =
+    adminUser && adminUser.authMode !== "bilibili-qr"
+      ? ADMIN_AUTH_MODE_SHORT[adminUser.authMode]
+      : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
@@ -214,7 +263,7 @@ function LayoutShellInner() {
             )}
           </div>
 
-          {/* 中槽：前台 4 入口 / 后台 6 模块，统一底沿 2px 指示线 */}
+          {/* 中槽：前台 4 入口 / 后台按角色动态裁剪模块，统一底沿 2px 指示线 */}
           <nav
             aria-label={isAdminRoute ? "后台模块导航" : "主导航"}
             className="h-full flex items-center gap-0.5 sm:gap-1"
@@ -224,6 +273,11 @@ function LayoutShellInner() {
               const isActive = item.end
                 ? pathname === item.to
                 : pathname === item.to || pathname.startsWith(`${item.to}/`);
+              const labelClass = isAdminRoute
+                ? navItems.length > 5
+                  ? "hidden lg:inline"
+                  : "hidden md:inline"
+                : "hidden sm:inline";
               return (
                 <NavLink
                   key={item.to}
@@ -234,7 +288,7 @@ function LayoutShellInner() {
                   className={cn(
                     "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring",
                     isAdminRoute
-                      ? "gap-1 md:gap-1.5 px-2 sm:px-1.5 md:px-2.5 text-xs md:text-[13px]"
+                      ? "gap-1 xl:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 text-xs xl:text-[13px]"
                       : "gap-1.5 px-2 sm:px-2.5 text-[13px]",
                     isActive
                       ? "text-ink font-medium"
@@ -246,11 +300,11 @@ function LayoutShellInner() {
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  <span className="hidden sm:inline">{item.label}</span>
+                  <span className={labelClass}>{item.label}</span>
                   {isActive ? (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute bottom-0 inset-x-2 h-0.5 rounded-full bg-accent"
+                      className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
                     />
                   ) : null}
                 </NavLink>
@@ -340,23 +394,63 @@ function LayoutShellInner() {
 
             {isAdminRoute ? (
               adminUser ? (
-                <div
-                  title={`${{ "dev-bypass": "本地开发模式", "bilibili-qr": "B 站扫码登录", "one-time-code": "一次性登录码", "emergency-password": "应急口令登录" }[adminUser.authMode]} · ${adminUser.name}`}
-                  aria-label={`当前管理员：${adminUser.name}`}
-                  className="inline-flex items-center gap-1.5 h-8 max-w-[11rem] px-1.5 sm:px-2 rounded-md text-xs text-ink-secondary select-none shrink-0"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-2 rounded-full shrink-0",
-                      adminUser.authMode === "dev-bypass"
-                        ? "bg-status-warn"
-                        : "bg-status-ok",
-                    )}
-                  />
-                  <span className="hidden xl:inline truncate">
-                    {adminUser.name}
-                  </span>
+                <div className="inline-flex items-center gap-1 min-w-0 shrink-0">
+                  <div
+                    title={`${adminUser.name} · ${adminRoleLabel} · ${ADMIN_AUTH_MODE_LABEL[adminUser.authMode]}${adminUser.uid ? ` (UID ${adminUser.uid})` : ""}`}
+                    aria-label={`当前管理员：${adminUser.name}（${adminRoleLabel}，${ADMIN_AUTH_MODE_LABEL[adminUser.authMode]}）`}
+                    className="inline-flex items-center gap-1.5 h-8 pl-1 pr-1.5 rounded-md text-xs text-ink-secondary select-none min-w-0 max-w-[16rem]"
+                  >
+                    <UploaderAvatar
+                      url={adminUser.avatarUrl}
+                      name={adminUser.name}
+                      size="xs"
+                      className="size-6 text-[11px]"
+                    />
+                    <span className="hidden xl:inline truncate max-w-[6.5rem] font-medium text-ink">
+                      {adminUser.name}
+                    </span>
+                    <Badge
+                      variant={adminUser.role === "owner" ? "accent" : "default"}
+                      className="hidden sm:inline-flex shrink-0"
+                    >
+                      {adminRoleLabel}
+                    </Badge>
+                    {adminAuthModeShort ? (
+                      <Badge
+                        variant={adminAuthModeShort.variant}
+                        className="hidden 2xl:inline-flex shrink-0"
+                      >
+                        {adminAuthModeShort.label}
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  {adminLogout ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      disabled={loggingOut}
+                      onClick={() => void handleAdminLogoutClick()}
+                      aria-label="退出登录"
+                      title="退出登录"
+                      className="size-8 text-ink-secondary hover:text-status-danger shrink-0"
+                    >
+                      {loggingOut ? (
+                        <Loader2
+                          className="size-3.5 animate-spin"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <LogOut
+                          className="size-3.5"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </Button>
+                  ) : null}
                 </div>
               ) : null
             ) : (

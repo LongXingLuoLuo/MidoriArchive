@@ -6,6 +6,14 @@ import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setWorkArtworkFetcherForTest());
 
+it("uses the AniList image base override for banner and cover", async () => {
+  const config = mergeWorkLookupConfig({ providers: { anilist: { imageBaseUrl: "https://images.example/base" }, tmdb: { enabled: false }, bangumi: { enabled: false } } });
+  const fetcher = (async () => Response.json({ data: { Page: { media: [{ bannerImage: "https://s4.anilist.co/banner/a.jpg", coverImage: { extraLarge: "https://s4.anilist.co/cover/b.jpg" } }] } } })) as typeof fetch;
+  const result = await lookupWorkArtwork({ title: "Anime", aliases: [], category: "anime", externalRef: null, config, fetcher });
+  expect(result.landscapes[0].url).toBe("https://images.example/base/banner/a.jpg");
+  expect(result.portraits[0].url).toBe("https://images.example/base/cover/b.jpg");
+});
+
 it("returns independent artwork candidates, supports custom search and preserves metadata on image edits", async () => {
   const db = createTestDb(); const calls: string[] = [];
   try {

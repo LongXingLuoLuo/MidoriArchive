@@ -15,9 +15,17 @@ import { lookupWorkArtwork } from "../services/workArtwork";
 import { getWorkLookupConfig, saveWorkLookupConfig, resetWorkLookupConfig, workLookupConfigPatchSchema, getStreamQuickTags, saveStreamQuickTags, resetStreamQuickTags, streamQuickTagsSchema, getClipFilterConfig, saveClipFilterConfig, resetClipFilterConfig, clipFilterConfigSchema } from "../services/siteSettings";
 import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfile } from "../services/bilibili";
 import { pollBilibiliLiveStatus, queryAdminLiveSessions, upsertLiveSessions } from "../services/liveSessions";
+import { requireOwner } from "../middleware/auth";
+import { recordAdminAudit } from "../services/adminAudit";
+import type { AdminAuditTargetType } from "../../shared/types";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => getRequestDb(c)!;
+function audit(c: Context<AppEnv>, action: string, targetType: AdminAuditTargetType, targetId?: string | null, targetLabel?: string | null, detail?: Record<string, unknown>) {
+  const actor = c.get("adminUser");
+  if (actor) recordAdminAudit(db(c), { actor, action, targetType, targetId, targetLabel, detail });
+}
+const statusAction = (status?: string) => status === "published" ? "stream.publish" : status === "archived" ? "stream.archive" : "stream.update";
 const now = () => new Date().toISOString();
 const nonempty = z.string().trim().min(1);
 const uid = nonempty.regex(/^\d+$/);
@@ -86,16 +94,18 @@ adminRoutes.onError((error, c) => {
   return c.json({ ok: false, error: "Internal Server Error" }, 500);
 });
 adminRoutes.use("*", async (c, next) => { if (!getRequestDb(c)) return c.json({ ok: false, error: "Database is not configured" }, 503); await next(); });
+adminRoutes.use("/settings", requireOwner);
+adminRoutes.use("/settings/*", requireOwner);
 
 adminRoutes.get("/settings/work-lookup", async c => c.json({ ok: true, ...await getWorkLookupConfig(db(c)) }));
-adminRoutes.put("/settings/work-lookup", async c => c.json({ ok: true, ...await saveWorkLookupConfig(db(c), await body(c, workLookupConfigPatchSchema)) }));
-adminRoutes.delete("/settings/work-lookup", async c => c.json({ ok: true, ...await resetWorkLookupConfig(db(c)) }));
+adminRoutes.put("/settings/work-lookup", async c => { const result = await saveWorkLookupConfig(db(c), await body(c, workLookupConfigPatchSchema)); audit(c, "settings.update", "settings", "work-lookup"); return c.json({ ok: true, ...result }); });
+adminRoutes.delete("/settings/work-lookup", async c => { const result = await resetWorkLookupConfig(db(c)); audit(c, "settings.reset", "settings", "work-lookup"); return c.json({ ok: true, ...result }); });
 adminRoutes.get("/settings/stream-quick-tags", async c => c.json({ ok: true, ...await getStreamQuickTags(db(c)) }));
-adminRoutes.put("/settings/stream-quick-tags", async c => c.json({ ok: true, ...await saveStreamQuickTags(db(c), await body(c, streamQuickTagsSchema)) }));
-adminRoutes.delete("/settings/stream-quick-tags", async c => c.json({ ok: true, ...await resetStreamQuickTags(db(c)) }));
+adminRoutes.put("/settings/stream-quick-tags", async c => { const result = await saveStreamQuickTags(db(c), await body(c, streamQuickTagsSchema)); audit(c, "settings.update", "settings", "stream-quick-tags"); return c.json({ ok: true, ...result }); });
+adminRoutes.delete("/settings/stream-quick-tags", async c => { const result = await resetStreamQuickTags(db(c)); audit(c, "settings.reset", "settings", "stream-quick-tags"); return c.json({ ok: true, ...result }); });
 adminRoutes.get("/settings/clip-filter", async c => c.json({ ok: true, ...await getClipFilterConfig(db(c)) }));
-adminRoutes.put("/settings/clip-filter", async c => c.json({ ok: true, ...await saveClipFilterConfig(db(c), await body(c, clipFilterConfigSchema)) }));
-adminRoutes.delete("/settings/clip-filter", async c => c.json({ ok: true, ...await resetClipFilterConfig(db(c)) }));
+adminRoutes.put("/settings/clip-filter", async c => { const result = await saveClipFilterConfig(db(c), await body(c, clipFilterConfigSchema)); audit(c, "settings.update", "settings", "clip-filter"); return c.json({ ok: true, ...result }); });
+adminRoutes.delete("/settings/clip-filter", async c => { const result = await resetClipFilterConfig(db(c)); audit(c, "settings.reset", "settings", "clip-filter"); return c.json({ ok: true, ...result }); });
 adminRoutes.get("/bilibili/video", async c => {
   const bvid = normalizeBvid(c.req.query("bvid") ?? ""); if (!bvid) invalid("Invalid Bilibili BV ID");
   const item = await fetchBilibiliVideoMetadata(bvid);
@@ -130,9 +140,10 @@ adminRoutes.post("/works/batch", async c => {
     const [old] = item.externalRef?.trim() ? await database.select().from(works).where(eq(works.externalRef, item.externalRef.trim())) : [];
     if (old) existing.push((await getWorkDto(database, old.id))!); else created.push(await createWork(database, item));
   }
+  audit(c, "work.batch_create", "work", null, null, { createdIds: created.map(item => item.id), existingCount: existing.length });
   return c.json({ ok: true, created, existing }, 201);
 });
-adminRoutes.post("/works", async c => c.json({ ok: true, item: await createWork(db(c), await body(c, workSchema)) }, 201));
+adminRoutes.post("/works", async c => { const item = await createWork(db(c), await body(c, workSchema)); audit(c, "work.create", "work", item.id, item.title, { category: item.category }); return c.json({ ok: true, item }, 201); });
 adminRoutes.get("/works/:id/artwork", async c => {
   const work = await getWorkDto(db(c), c.req.param("id")); if (!work) missing();
   return c.json({ ok: true, item: await lookupWorkArtwork({ title: work.title, aliases: work.aliases, category: work.category, externalRef: work.externalRef,
@@ -148,13 +159,13 @@ adminRoutes.patch("/works/:id", async c => {
   const updated = await database.update(works).set({ ...rest, ...(category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title ?? old.title, aliases }), updatedAt: now() }).where(and(eq(works.id, id), eq(works.category, old.category), eq(works.status, old.status))).returning({ id: works.id });
   if (!updated.length) throw new ApiError(409, "作品分类或状态已被并发修改，请刷新后重试");
   if (category === "game") await database.update(streamWorks).set({ episodeEnd: null }).where(and(eq(streamWorks.workId, id), isNotNull(streamWorks.episodeEnd)));
-  await rebuildStreamsForWork(database, id); return c.json({ ok: true, item: await getWorkDto(database, id) });
+  await rebuildStreamsForWork(database, id); audit(c, "work.update", "work", id, data.title ?? old.title, { category, status: data.status ?? old.status }); return c.json({ ok: true, item: await getWorkDto(database, id) });
 });
 adminRoutes.delete("/works/:id", async c => {
-  const database = db(c); const id = c.req.param("id"); if (!await getWorkDto(database, id)) missing();
+  const database = db(c); const id = c.req.param("id"); const old = await getWorkDto(database, id); if (!old) missing();
   const links = await database.select().from(streamWorks).where(eq(streamWorks.workId, id));
   await database.delete(works).where(eq(works.id, id)); for (const link of links) await rebuildStreamSearchText(database, link.streamId);
-  return c.json({ ok: true, id });
+  audit(c, "work.delete", "work", id, old.title); return c.json({ ok: true, id });
 });
 
 async function linkWork(database: DbClient, streamId: string, workId: string, data: z.infer<typeof linkSchema>) {
@@ -206,21 +217,21 @@ adminRoutes.post("/clips", async c => {
   const [old] = await database.select().from(clips).where(eq(clips.bvid, bvid));
   if (old) {
     await database.update(clips).set({ ...values, ...(data.workId !== undefined ? { workId: data.workId } : {}), ...(data.streamId !== undefined ? { streamId: data.streamId } : {}) }).where(eq(clips.id, old.id));
-    return c.json({ ok: true, item: toClipDto(await getClip(database, old.id)), merged: true });
+    audit(c, "clip.update", "clip", old.id, values.title, { bvid }); return c.json({ ok: true, item: toClipDto(await getClip(database, old.id)), merged: true });
   }
   const id = crypto.randomUUID();
   await database.insert(clips).values({ ...values, id, bvid, workId: data.workId ?? null, streamId: data.streamId ?? null, createdAt: values.updatedAt });
-  return c.json({ ok: true, item: toClipDto(await getClip(database, id)), merged: false }, 201);
+  audit(c, "clip.create", "clip", id, values.title, { bvid }); return c.json({ ok: true, item: toClipDto(await getClip(database, id)), merged: false }, 201);
 });
 adminRoutes.patch("/clips/:id", async c => {
   const data = await body(c, clipPatch), database = db(c), id = c.req.param("id");
   await getClip(database, id); await validateClipLinks(database, data);
   await database.update(clips).set({ ...data, updatedAt: now() }).where(eq(clips.id, id));
-  return c.json({ ok: true, item: toClipDto(await getClip(database, id)) });
+  audit(c, "clip.update", "clip", id, data.title, { ...data }); return c.json({ ok: true, item: toClipDto(await getClip(database, id)) });
 });
 adminRoutes.delete("/clips/:id", async c => {
-  const database = db(c), id = c.req.param("id"); await getClip(database, id);
-  await database.delete(clips).where(eq(clips.id, id)); return c.json({ ok: true, id });
+  const database = db(c), id = c.req.param("id"); const old = await getClip(database, id);
+  await database.delete(clips).where(eq(clips.id, id)); audit(c, "clip.delete", "clip", id, old.title, { bvid: old.bvid }); return c.json({ ok: true, id });
 });
 async function insertVideo(database: DbClient, streamId: string, data: z.infer<typeof videoSchema>, metadata: Awaited<ReturnType<typeof videoMetadata>>) {
   await checkBlocked(database, { uid: data.chapterNotes?.authorUid });
@@ -248,12 +259,12 @@ const listLiveSessions = async (c: Context<AppEnv>) => {
 };
 adminRoutes.get("/danmakus/lives", listLiveSessions);
 adminRoutes.get("/live-sessions", listLiveSessions);
-adminRoutes.post("/live-sessions/poll", async c => c.json(await pollBilibiliLiveStatus(db(c))));
+adminRoutes.post("/live-sessions/poll", async c => { const result = await pollBilibiliLiveStatus(db(c)); audit(c, "stream.import", "stream", null, "live-sessions.poll", { ok: result.ok }); return c.json(result); });
 adminRoutes.post("/live-sessions/import", async c => {
   let payload: any; try { payload = await c.req.json(); } catch { invalid("Invalid JSON body"); }
   const items = payload?.items ?? payload?.data?.lives ?? payload?.lives;
   if (!Array.isArray(items) || items.length > 2000) invalid("Invalid items");
-  return c.json({ ok: true, ...await upsertLiveSessions(db(c), items) });
+  const result = await upsertLiveSessions(db(c), items); audit(c, "stream.import", "stream", null, "live-sessions.import", { count: items.length }); return c.json({ ok: true, ...result });
 });
 adminRoutes.get("/streams", async c => {
   const database = db(c); const { status, q, quickTag, includeDetail } = c.req.query();
@@ -266,7 +277,7 @@ adminRoutes.get("/streams", async c => {
 adminRoutes.post("/streams/batch-status", async c => {
   const data = await body(c, z.object({ ids: z.array(nonempty).min(1), status: streamStatus }).strict()); const database = db(c);
   for (const id of new Set(data.ids)) { const [row] = await database.select().from(streams).where(eq(streams.id, id)); if (!row) missing(); }
-  for (const id of new Set(data.ids)) await database.update(streams).set({ status: data.status, updatedAt: now() }).where(eq(streams.id, id));
+  for (const id of new Set(data.ids)) { await database.update(streams).set({ status: data.status, updatedAt: now() }).where(eq(streams.id, id)); audit(c, statusAction(data.status), "stream", id, null, { status: data.status }); }
   return c.json({ ok: true, ids: data.ids });
 });
 adminRoutes.post("/streams/batch-danmakus", async c => {
@@ -289,8 +300,10 @@ adminRoutes.post("/streams/batch-danmakus", async c => {
       existing.add(item.externalLiveId); skippedLiveIds.push(item.externalLiveId); continue;
     }
     existing.add(item.externalLiveId);
+    audit(c, "stream.import", "stream", id, item.title, { externalLiveId: item.externalLiveId });
     created.push((await getStreamDetail(database, id))!);
   }
+  if (!created.length) audit(c, "stream.import", "stream", null, "batch-danmakus", { createdCount: 0, skippedCount: skippedLiveIds.length });
   return c.json({ ok: true, created, skippedLiveIds }, created.length ? 201 : 200);
 });
 adminRoutes.post("/streams", async c => {
@@ -315,37 +328,37 @@ adminRoutes.post("/streams", async c => {
   }
   for (const { workId, ...link } of links) await linkWork(database, id, workId, link);
   if (metadata && bvid) await insertVideo(database, id, { bvid }, metadata);
-  await rebuildStreamSearchText(database, id); return c.json({ ok: true, item: await getStreamDetail(database, id) }, 201);
+  await rebuildStreamSearchText(database, id); audit(c, "stream.create", "stream", id, rest.title ?? metadata?.title, { streamDate }); return c.json({ ok: true, item: await getStreamDetail(database, id) }, 201);
 });
 adminRoutes.get("/streams/:id", async c => { const item = await getStreamDetail(db(c), c.req.param("id")); if (!item) missing(); return c.json({ ok: true, item }); });
 adminRoutes.patch("/streams/:id", async c => {
   const data = await body(c, streamSchema.omit({ works: true, bvid: true }).partial()); const database = db(c), id = c.req.param("id");
   if (!await getStreamDetail(database, id)) missing(); const { quickTags, ...rest } = data;
   await database.update(streams).set({ ...rest, ...(quickTags ? { quickTagsJson: JSON.stringify(quickTags) } : {}), updatedAt: now() }).where(eq(streams.id, id));
-  await rebuildStreamSearchText(database, id); return c.json({ ok: true, item: await getStreamDetail(database, id) });
+  await rebuildStreamSearchText(database, id); audit(c, statusAction(data.status), "stream", id, data.title, { status: data.status }); return c.json({ ok: true, item: await getStreamDetail(database, id) });
 });
 adminRoutes.patch("/streams/:id/status", async c => {
   const data = await body(c, z.object({ status: streamStatus }).strict()); const database = db(c), id = c.req.param("id"); if (!await getStreamDetail(database, id)) missing();
-  await database.update(streams).set({ ...data, updatedAt: now() }).where(eq(streams.id, id)); return c.json({ ok: true, item: await getStreamDetail(database, id) });
+  await database.update(streams).set({ ...data, updatedAt: now() }).where(eq(streams.id, id)); audit(c, statusAction(data.status), "stream", id, null, { status: data.status }); return c.json({ ok: true, item: await getStreamDetail(database, id) });
 });
 adminRoutes.delete("/streams/:id", async c => {
-  const database = db(c), id = c.req.param("id"); if (!await getStreamDetail(database, id)) missing();
-  await database.delete(streams).where(eq(streams.id, id)); return c.json({ ok: true, id });
+  const database = db(c), id = c.req.param("id"); const old = await getStreamDetail(database, id); if (!old) missing();
+  await database.delete(streams).where(eq(streams.id, id)); audit(c, "stream.delete", "stream", id, old.title); return c.json({ ok: true, id });
 });
 adminRoutes.put("/streams/:streamId/works/:workId", async c => {
   const data = await body(c, linkSchema); const database = db(c), streamId = c.req.param("streamId"), workId = c.req.param("workId");
   if (!await getStreamDetail(database, streamId)) missing(); await linkWork(database, streamId, workId, data);
-  return c.json({ ok: true, item: (await getStreamDetail(database, streamId))!.works.find(x => x.workId === workId) });
+  audit(c, "stream.work_upsert", "stream", streamId, null, { workId }); return c.json({ ok: true, item: (await getStreamDetail(database, streamId))!.works.find(x => x.workId === workId) });
 });
 adminRoutes.delete("/streams/:streamId/works/:workId", async c => {
   const database = db(c), streamId = c.req.param("streamId"), workId = c.req.param("workId");
   const condition = and(eq(streamWorks.streamId, streamId), eq(streamWorks.workId, workId));
   const [row] = await database.select().from(streamWorks).where(condition); if (!row) missing();
-  await database.delete(streamWorks).where(condition); await rebuildStreamSearchText(database, streamId); return c.json({ ok: true, workId });
+  await database.delete(streamWorks).where(condition); await rebuildStreamSearchText(database, streamId); audit(c, "stream.work_delete", "stream", streamId, null, { workId }); return c.json({ ok: true, workId });
 });
 adminRoutes.post("/streams/:streamId/videos", async c => {
   const data = await body(c, videoSchema); const database = db(c), id = c.req.param("streamId"); if (!await getStreamDetail(database, id)) missing();
-  return c.json({ ok: true, item: await insertVideo(database, id, data, await videoMetadata(database, data.bvid)) }, 201);
+  const item = await insertVideo(database, id, data, await videoMetadata(database, data.bvid)); audit(c, "video.upsert", "video", item.id, item.title, { streamId: id, bvid: item.bvid }); return c.json({ ok: true, item }, 201);
 });
 async function getVideo(database: DbClient, streamId: string, id: string) {
   const [row] = await database.select().from(streamVideos).where(and(eq(streamVideos.streamId, streamId), eq(streamVideos.id, id)));
@@ -359,7 +372,7 @@ adminRoutes.patch("/streams/:streamId/videos/:videoId", async c => {
     ...(data.partLabel !== undefined ? { partLabel: data.partLabel || null } : {}),
     ...(data.workAnchors !== undefined ? { workAnchorsJson: JSON.stringify(data.workAnchors) } : {}),
     ...(data.chapterNotes !== undefined ? { chapterNotesJson: data.chapterNotes ? JSON.stringify(data.chapterNotes) : null } : {}), updatedAt: now() }).where(eq(streamVideos.id, id));
-  return c.json({ ok: true, item: toStreamVideoDto(await getVideo(database, c.req.param("streamId"), id)) });
+  audit(c, "video.update", "video", id, null, { streamId: c.req.param("streamId"), availability: data.availability }); return c.json({ ok: true, item: toStreamVideoDto(await getVideo(database, c.req.param("streamId"), id)) });
 });
 adminRoutes.post("/streams/:streamId/videos/:videoId/sync", async c => {
   const database = db(c), streamId = c.req.param("streamId"), id = c.req.param("videoId"); const old = await getVideo(database, streamId, id);
@@ -371,11 +384,11 @@ adminRoutes.post("/streams/:streamId/videos/:videoId/sync", async c => {
     if (!(error instanceof BilibiliLookupError) || error.status !== 404) throw error;
     const timestamp = now(); await database.update(streamVideos).set({ availability: "broken", lastCheckedAt: timestamp, updatedAt: timestamp }).where(eq(streamVideos.id, id));
   }
-  return c.json({ ok: true, item: toStreamVideoDto(await getVideo(database, streamId, id)) });
+  audit(c, "video.update", "video", id, old.title, { streamId, sync: true }); return c.json({ ok: true, item: toStreamVideoDto(await getVideo(database, streamId, id)) });
 });
 adminRoutes.delete("/streams/:streamId/videos/:videoId", async c => {
-  const database = db(c), id = c.req.param("videoId"); await getVideo(database, c.req.param("streamId"), id);
-  await database.delete(streamVideos).where(eq(streamVideos.id, id)); return c.json({ ok: true, id });
+  const database = db(c), id = c.req.param("videoId"); const old = await getVideo(database, c.req.param("streamId"), id);
+  await database.delete(streamVideos).where(eq(streamVideos.id, id)); audit(c, "video.delete", "video", id, old.title, { bvid: old.bvid }); return c.json({ ok: true, id });
 });
 
 const trackedSchema = z.object({ uid, role: z.enum(["archiver", "clipper"]), name: nonempty.optional(), isActive: z.boolean().optional(), showInThanks: z.boolean().optional() }).strict();
@@ -387,7 +400,7 @@ adminRoutes.post("/tracked-ups", async c => {
   const data = await body(c, trackedSchema); const database = db(c); await checkBlocked(database, { uid: data.uid });
   let profile; try { profile = await fetchBilibiliUserProfile(data.uid); } catch (error) { if (!data.name) throw error; profile = { name: data.name, avatarUrl: null }; }
   const timestamp = now(); await database.insert(trackedUps).values({ ...profile, uid: data.uid, role: data.role, isActive: Number(data.isActive ?? true), showInThanks: Number(data.showInThanks ?? true), createdAt: timestamp, updatedAt: timestamp });
-  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, data.uid)); return c.json({ ok: true, item: toTrackedUpDto(row) }, 201);
+  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, data.uid)); audit(c, "tracked_up.create", "tracked_up", data.uid, row.name, { role: data.role }); return c.json({ ok: true, item: toTrackedUpDto(row) }, 201);
 });
 adminRoutes.patch("/tracked-ups/:uid", async c => {
   const data = await body(c, trackedSchema.omit({ uid: true }).partial()); const database = db(c), id = c.req.param("uid");
@@ -395,16 +408,16 @@ adminRoutes.patch("/tracked-ups/:uid", async c => {
   if (data.isActive || data.showInThanks) await checkBlocked(database, { uid: id });
   const { isActive, showInThanks, ...rest } = data;
   await database.update(trackedUps).set({ ...rest, ...(isActive === undefined ? {} : { isActive: Number(isActive) }), ...(showInThanks === undefined ? {} : { showInThanks: Number(showInThanks) }), updatedAt: now() }).where(eq(trackedUps.uid, id));
-  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); return c.json({ ok: true, item: toTrackedUpDto(row) });
+  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); audit(c, "tracked_up.update", "tracked_up", id, row.name, { ...data }); return c.json({ ok: true, item: toTrackedUpDto(row) });
 });
 adminRoutes.post("/tracked-ups/:uid/sync", async c => {
   const database = db(c), id = c.req.param("uid"); const [old] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); if (!old) missing();
   await checkBlocked(database, { uid: id }); await database.update(trackedUps).set({ ...await fetchBilibiliUserProfile(id), updatedAt: now() }).where(eq(trackedUps.uid, id));
-  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); return c.json({ ok: true, item: toTrackedUpDto(row) });
+  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); audit(c, "tracked_up.update", "tracked_up", id, row.name, { sync: true }); return c.json({ ok: true, item: toTrackedUpDto(row) });
 });
 adminRoutes.delete("/tracked-ups/:uid", async c => {
   const database = db(c), id = c.req.param("uid"); const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); if (!row) missing();
-  await database.delete(trackedUps).where(eq(trackedUps.uid, id)); return c.json({ ok: true, uid: id });
+  await database.delete(trackedUps).where(eq(trackedUps.uid, id)); audit(c, "tracked_up.delete", "tracked_up", id, row.name); return c.json({ ok: true, uid: id });
 });
 adminRoutes.get("/contributors", async c => {
   const q = c.req.query("q")?.trim().toLowerCase(); const rows = await db(c).select().from(contributors).orderBy(contributors.createdAt, contributors.id);
@@ -416,21 +429,21 @@ adminRoutes.post("/contributors", async c => {
   let profile = { name: data.name ?? "", avatarUrl: null as string | null };
   if (data.uid) { try { profile = await fetchBilibiliUserProfile(data.uid); } catch (error) { if (!data.name) throw error; } }
   const id = crypto.randomUUID(), timestamp = now(); await database.insert(contributors).values({ ...data, ...profile, id, createdAt: timestamp, updatedAt: timestamp });
-  const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, item: toContributorDto(row) }, 201);
+  const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); audit(c, "contributor.create", "contributor", id, row.name, { uid: row.uid }); return c.json({ ok: true, item: toContributorDto(row) }, 201);
 });
 adminRoutes.patch("/contributors/:id", async c => {
   const data = await body(c, contributorSchema); const database = db(c), id = c.req.param("id"); const [old] = await database.select().from(contributors).where(eq(contributors.id, id)); if (!old) missing();
   await checkBlocked(database, { uid: data.uid }); await database.update(contributors).set({ ...data, updatedAt: now() }).where(eq(contributors.id, id));
-  const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, item: toContributorDto(row) });
+  const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); audit(c, "contributor.update", "contributor", id, row.name, { uid: row.uid }); return c.json({ ok: true, item: toContributorDto(row) });
 });
 adminRoutes.post("/contributors/:id/sync", async c => {
   const database = db(c), id = c.req.param("id"); const [old] = await database.select().from(contributors).where(eq(contributors.id, id)); if (!old) missing(); if (!old.uid) invalid("Contributor has no UID");
   await checkBlocked(database, { uid: old.uid }); await database.update(contributors).set({ ...await fetchBilibiliUserProfile(old.uid), updatedAt: now() }).where(eq(contributors.id, id));
-  const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, item: toContributorDto(row) });
+  const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); audit(c, "contributor.update", "contributor", id, row.name, { sync: true }); return c.json({ ok: true, item: toContributorDto(row) });
 });
 adminRoutes.delete("/contributors/:id", async c => {
   const database = db(c), id = c.req.param("id"); const [row] = await database.select().from(contributors).where(eq(contributors.id, id)); if (!row) missing();
-  await database.delete(contributors).where(eq(contributors.id, id)); return c.json({ ok: true, id });
+  await database.delete(contributors).where(eq(contributors.id, id)); audit(c, "contributor.delete", "contributor", id, row.name); return c.json({ ok: true, id });
 });
 adminRoutes.get("/blocklist", async c => {
   const type = c.req.query("targetType"); const rows = await db(c).select().from(blocklist).orderBy(desc(blocklist.createdAt));
@@ -440,7 +453,7 @@ adminRoutes.post("/blocklist", async c => {
   const data = await body(c, z.object({ targetType: z.enum(["uid", "bvid"]), targetValue: nonempty, targetName: nullable, reason: nullable }).strict());
   if (!normalizeBlockTarget(data.targetType, data.targetValue)) invalid("Invalid blocklist target");
   const database = db(c);
-  const { entry, cleaned } = await addBlocklistEntry(database, data);
+  const { entry, cleaned } = await addBlocklistEntry(database, data, c.get("adminUser"));
   if (!entry.targetName) {
     try {
       const targetName = (entry.targetType === "uid" ? (await fetchBilibiliUserProfile(entry.targetValue)).name : (await fetchBilibiliVideoMetadata(entry.targetValue)).title).trim();
@@ -460,7 +473,7 @@ adminRoutes.post("/blocklist/:targetType/:targetValue/sync", async c => {
   const targetName = parsed.data === "uid" ? (await fetchBilibiliUserProfile(value)).name : (await fetchBilibiliVideoMetadata(value)).title;
   await database.update(blocklist).set({ targetName }).where(condition);
   const [updated] = await database.select().from(blocklist).where(condition);
-  return c.json({ ok: true, item: toBlocklistEntryDto(updated) });
+  audit(c, "blocklist.sync", "blocklist", value, targetName, { targetType: parsed.data }); return c.json({ ok: true, item: toBlocklistEntryDto(updated) });
 });
 adminRoutes.patch("/blocklist/:targetType/:targetValue", async c => {
   const parsed = z.enum(["uid", "bvid"]).safeParse(c.req.param("targetType")); if (!parsed.success) invalid("Invalid target type");
@@ -470,12 +483,12 @@ adminRoutes.patch("/blocklist/:targetType/:targetValue", async c => {
   const [row] = await database.select().from(blocklist).where(condition); if (!row) missing();
   await database.update(blocklist).set({ reason: data.reason?.trim() || null }).where(condition);
   const [updated] = await database.select().from(blocklist).where(condition);
-  return c.json({ ok: true, item: toBlocklistEntryDto(updated) });
+  audit(c, "blocklist.update", "blocklist", value, updated.targetName, { targetType: parsed.data, reason: updated.reason }); return c.json({ ok: true, item: toBlocklistEntryDto(updated) });
 });
 adminRoutes.delete("/blocklist/:targetType/:targetValue", async c => {
   const parsed = z.enum(["uid", "bvid"]).safeParse(c.req.param("targetType")); if (!parsed.success) invalid("Invalid target type");
   const value = normalizeBlockTarget(parsed.data, c.req.param("targetValue")); if (!value) invalid("Invalid blocklist target");
   const database = db(c), condition = and(eq(blocklist.targetType, parsed.data), eq(blocklist.targetValue, value));
   const [row] = await database.select().from(blocklist).where(condition); if (!row) missing(); await database.delete(blocklist).where(condition);
-  return c.json({ ok: true, targetType: parsed.data, targetValue: value });
+  audit(c, "blocklist.remove", "blocklist", value, row.targetName, { targetType: parsed.data }); return c.json({ ok: true, targetType: parsed.data, targetValue: value });
 });

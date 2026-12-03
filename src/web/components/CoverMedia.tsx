@@ -2,6 +2,7 @@ import { useState, type ReactNode, type SyntheticEvent } from "react";
 import { Film, ImageOff } from "lucide-react";
 import { cn } from "../lib/utils";
 import { buildBilibiliImageSourceSet, buildBilibiliImageUrl, COVER_IMAGE_PRESETS, type CoverMediaSizePreset } from "@/shared/bilibiliImage";
+import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 
 export interface CoverMediaProps {
   /** 首选 16:9 横版封面地址 */
@@ -129,7 +130,7 @@ export function CoverMedia({
             <>
               <img
                 aria-hidden="true"
-                src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? activeUrl}
+                src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
                 alt=""
                 referrerPolicy="no-referrer"
                 decoding="async"
@@ -159,7 +160,7 @@ export function CoverMedia({
             />
           </picture> : <img
             key={`raw:${activeUrl}`}
-            src={sourceSet?.originalSrc ?? activeUrl}
+            src={sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
             alt={resolvedAlt}
             referrerPolicy="no-referrer"
             loading={priority ? "eager" : "lazy"}

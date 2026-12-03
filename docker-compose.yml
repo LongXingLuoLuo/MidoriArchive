@@ -1,0 +1,30 @@
+services:
+  midori-archive:
+    container_name: midori-archive
+    restart: unless-stopped
+    build: .
+    env_file: .env
+    # 容器必须使用挂载路径及 Caddy/健康检查约定的端口。
+    environment:
+      DATA_DIR: /app/data
+      PORT: "3080"
+    # 首次启动前确保宿主机 ./data 可由镜像内 bun 用户写入。
+    volumes:
+      - ./data:/app/data
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - caddy_net
+
+networks:
+  caddy_net:
+    external: true
+    # 用以下命令确认 Caddy 所在网络，再按需设置 CADDY_DOCKER_NETWORK：
+    # docker inspect piik-caddy-1 --format '{{json .NetworkSettings.Networks}}'
+    name: ${CADDY_DOCKER_NETWORK:-piik_default}

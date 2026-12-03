@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, ImageOff, Loader2, Search, Trash2 } from "lucide-react";
+import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 import type {
   WorkArtworkLookupResult,
   WorkArtworkOption,
@@ -80,7 +81,7 @@ function ArtworkOptionCard({
           </div>
         ) : (
           <img
-            src={option.url}
+            src={resolveArtworkDisplayUrl(option.url) ?? undefined}
             alt={option.label}
             referrerPolicy="no-referrer"
             loading="lazy"

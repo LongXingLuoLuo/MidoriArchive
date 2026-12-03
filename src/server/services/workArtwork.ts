@@ -10,6 +10,7 @@ const https = (value: unknown): string | null => {
   try { return new URL(value).protocol === "https:" ? value : null; } catch { return null; }
 };
 const bgmUrl = (value: unknown, config: WorkLookupConfig): string | null => https(typeof value === "string" ? value.replace(/^https?:\/\/lain\.bgm\.tv(?=\/)/i, config.providers.bangumi.imageBaseUrl ?? "https://lain.bgm.tv") : value);
+const anilistUrl = (value: unknown, config: WorkLookupConfig): string | null => https(typeof value === "string" && config.providers.anilist.imageBaseUrl ? value.replace(/^https:\/\/s4\.anilist\.co(?=\/|$)/i, config.providers.anilist.imageBaseUrl) : value);
 const baseSteam = (id: string, config: WorkLookupConfig) => `${config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com"}/store_item_assets/steam/apps/${id}`;
 const stripSeason = (value: string) => value.replace(/第[一二三四五六七八九十\d]+[季部期]|season\s*\d+|oad|ova|剧场版|電影|电影|ー.*?ー|bonus\s*stage/gi, "").trim();
 const key = (value: string | null) => stripSeason(value ?? "").normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "");
@@ -115,7 +116,7 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
       try {
         const result = await getJson(fetcher, config.providers.anilist.apiBaseUrl ?? "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders,
           body: JSON.stringify({ query: `query (${params}) {\n${fields}\n}`, variables }) }, 4000);
-        anime.forEach((item, i) => { const url = https(result.data?.[`m${i}`]?.bannerImage); if (url) item.coverUrl = url; });
+        anime.forEach((item, i) => { const url = anilistUrl(result.data?.[`m${i}`]?.bannerImage, config); if (url) item.coverUrl = url; });
       } catch { /* optional enrichment */ }
     })(),
   ]);
@@ -177,7 +178,7 @@ export async function lookupWorkArtwork(input: {
       variables: { q: query },
     }) }, 4000);
     for (const media of data.data?.Page?.media ?? []) {
-      const banner = https(media.bannerImage); const cover = https(media.coverImage?.extraLarge) ?? https(media.coverImage?.large);
+      const banner = anilistUrl(media.bannerImage, config); const cover = anilistUrl(media.coverImage?.extraLarge, config) ?? anilistUrl(media.coverImage?.large, config);
       if (banner) result.landscapes.push(option(banner, "anilist", "AniList 横图"));
       if (cover) result.portraits.push(option(cover, "anilist", "AniList 海报"));
     }

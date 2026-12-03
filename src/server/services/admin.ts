@@ -5,6 +5,8 @@ import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
 import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
 import type { DbClient } from "../db";
 import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
+import type { AdminUser } from "../../shared/types";
+import { recordAdminAudit } from "./adminAudit";
 
 function parse<T>(value: string | null, fallback: T): T {
   try { return value == null ? fallback : JSON.parse(value) as T; } catch { return fallback; }
@@ -106,7 +108,7 @@ export async function isBlocked(db: DbClient, input: { uid?: string | null; bvid
   }
   return false;
 }
-export async function addBlocklistEntry(db: DbClient, input: { targetType: BlocklistTargetType; targetValue: string; targetName?: string | null; reason?: string | null }) {
+export async function addBlocklistEntry(db: DbClient, input: { targetType: BlocklistTargetType; targetValue: string; targetName?: string | null; reason?: string | null }, actor?: AdminUser) {
   const value = normalizeBlockTarget(input.targetType, input.targetValue);
   if (!value) throw new Error("Invalid blocklist target");
   const timestamp = new Date().toISOString();
@@ -136,6 +138,7 @@ export async function addBlocklistEntry(db: DbClient, input: { targetType: Block
     tx.delete(clips).where(eq(clips.bvid, value)).run();
   }
   const entry = tx.select().from(blocklist).where(and(eq(blocklist.targetType, input.targetType), eq(blocklist.targetValue, value))).get()!;
+  if (actor) recordAdminAudit(tx, { actor, action: "blocklist.add", targetType: "blocklist", targetId: value, targetLabel: targetName, detail: { targetType: input.targetType, reason: input.reason ?? null } });
   return { entry: toBlocklistEntryDto(entry), cleaned: { trackedUpsDisabled: tracked.filter(x => x.isActive || x.showInThanks).length,
     contributorsRemoved: people.length, videosRemoved: videos.length, clipsRemoved: clipMatches.length, chapterNotesCleared: notes.length } };
   });

@@ -1,6 +1,10 @@
 import type {
+  AdminAuditLogListResponse,
+  AdminAuditTargetType,
+  AdminLoginCodeIssueDto,
   AdminStreamStatusCounts,
   AdminUser,
+  AdminUserRecordDto,
   BilibiliVideoLookupResult,
   BlocklistEntryDto,
   BlocklistTargetType,
@@ -25,7 +29,7 @@ import type {
   WorkLookupCandidate,
   WorkLookupConfig,
   WorkStatus,
-} from "@/shared/types";
+} from "../../shared/types";
 
 export class AdminApiError extends Error {
   readonly status: number;
@@ -286,7 +290,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     const errPayload = payload as ApiErrorPayload | null;
     const fallbackMessage =
       response.status === 401
-        ? "未通过 Cloudflare Access 身份验证"
+        ? "登录状态已失效，请重新登录管理后台"
         : response.status === 403
           ? "当前账号无权执行该操作"
           : response.status === 404
@@ -310,6 +314,46 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 // Identity
 // ============================================================================
 
+export interface BilibiliQrGenerateResult {
+  url: string;
+  qrcodeKey: string;
+}
+
+export type BilibiliQrPollResult =
+  | { status: "pending" | "scanned" | "expired" }
+  | { status: "confirmed"; user: AdminUser };
+
+export async function generateBilibiliQr(signal?: AbortSignal): Promise<BilibiliQrGenerateResult> {
+  return requestJson<BilibiliQrGenerateResult>("/api/auth/bilibili/qr", { method: "POST", signal });
+}
+
+export async function pollBilibiliQr(qrcodeKey: string, signal?: AbortSignal): Promise<BilibiliQrPollResult> {
+  return requestJson<BilibiliQrPollResult>(
+    `/api/auth/bilibili/poll${buildQuery({ qrcodeKey })}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function loginWithOneTimeCode(code: string): Promise<AdminUser> {
+  const data = await requestJson<{ user: AdminUser }>("/api/auth/one-time-login", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+  return data.user;
+}
+
+export async function loginWithEmergencyPassword(password: string): Promise<AdminUser> {
+  const data = await requestJson<{ user: AdminUser }>("/api/auth/emergency-login", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+  return data.user;
+}
+
+export async function logoutAdmin(): Promise<void> {
+  await requestJson<{ ok: true }>("/api/auth/logout", { method: "POST" });
+}
+
 export async function getAdminMe(signal?: AbortSignal): Promise<AdminUser> {
   const data = await requestJson<{ ok: true; user: AdminUser }>(
     "/api/admin/me",
@@ -319,6 +363,89 @@ export async function getAdminMe(signal?: AbortSignal): Promise<AdminUser> {
     },
   );
   return data.user;
+}
+
+export interface CreateAdminUserInput {
+  uid: string;
+  name?: string | null;
+  note?: string | null;
+  isActive?: boolean;
+}
+
+export interface UpdateAdminUserInput {
+  name?: string;
+  note?: string | null;
+  isActive?: boolean;
+}
+
+export async function listAdminUsers(signal?: AbortSignal): Promise<AdminUserRecordDto[]> {
+  const data = await requestJson<{ items: AdminUserRecordDto[] }>("/api/admin/users", { method: "GET", signal });
+  return data.items;
+}
+
+export async function createAdminUser(input: CreateAdminUserInput): Promise<AdminUserRecordDto> {
+  const data = await requestJson<{ item: AdminUserRecordDto }>("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return data.item;
+}
+
+export async function updateAdminUser(uid: string, input: UpdateAdminUserInput): Promise<AdminUserRecordDto> {
+  const data = await requestJson<{ item: AdminUserRecordDto }>(`/api/admin/users/${encodeURIComponent(uid)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return data.item;
+}
+
+export async function deleteAdminUser(uid: string): Promise<{ deletedUid: string }> {
+  return requestJson<{ deletedUid: string }>(`/api/admin/users/${encodeURIComponent(uid)}`, { method: "DELETE" });
+}
+
+export async function issueAdminLoginCode(uid: string, ttlMinutes = 15): Promise<AdminLoginCodeIssueDto> {
+  const data = await requestJson<{ item: AdminLoginCodeIssueDto }>(
+    `/api/admin/users/${encodeURIComponent(uid)}/login-code`,
+    { method: "POST", body: JSON.stringify({ ttlMinutes }) },
+  );
+  return data.item;
+}
+
+export async function revokeAdminLoginCode(uid: string): Promise<{ revokedCount: number }> {
+  return requestJson<{ revokedCount: number }>(
+    `/api/admin/users/${encodeURIComponent(uid)}/login-code`,
+    { method: "DELETE" },
+  );
+}
+
+export interface ListAdminAuditLogsParams {
+  actorUid?: string;
+  targetType?: AdminAuditTargetType;
+  action?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listAdminAuditLogs(
+  params?: ListAdminAuditLogsParams,
+  signal?: AbortSignal,
+): Promise<AdminAuditLogListResponse> {
+  return requestJson<AdminAuditLogListResponse>(
+    `/api/admin/audit-logs${buildQuery({
+      actorUid: params?.actorUid,
+      targetType: params?.targetType,
+      action: params?.action,
+      from: params?.from,
+      to: params?.to,
+      q: params?.q,
+      page: params?.page?.toString(),
+      pageSize: params?.pageSize?.toString(),
+    })}`,
+    { method: "GET", signal },
+  );
 }
 
 // ============================================================================

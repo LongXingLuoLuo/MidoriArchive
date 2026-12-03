@@ -7,14 +7,19 @@ import { siteConfig } from "../config/site.config";
 import type { PublicAboutDto, PublicMetaResponse } from "../shared/types";
 import { getRequestDb, type AppBindings, type AppEnv } from "./env";
 import { healthRoutes } from "./routes/health";
-import { accessMiddleware } from "./middleware/access";
+import { authMiddleware } from "./middleware/auth";
+import { authRoutes } from "./routes/auth";
 import { adminRoutes } from "./routes/admin";
+import { adminUsersRoutes } from "./routes/adminUsers";
+import { adminAuditLogsRoutes } from "./routes/adminAuditLogs";
+import { mediaRoutes } from "./routes/media";
 import { publicRoutes } from "./routes/public";
 import { createSqliteConnection, runMigrations, type DbClient } from "./db";
 import { blocklist, contributors, trackedUps } from "./db/schema";
 import { toContributorDto, toTrackedUpDto } from "./services/admin";
 import { ingestRoutes } from "./routes/ingest";
 import { startLivePollScheduler } from "./services/livePollScheduler";
+import { pruneImageCache } from "./services/mediaProxy";
 
 export function createServerApp(options?: { db?: DbClient; sqlite?: Database; env?: Partial<AppBindings>; staticDir?: string }) {
   const app = new Hono<AppEnv>();
@@ -25,8 +30,12 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
     c.set("requestSqlite", env.sqlite);
     await next();
   });
-  app.use("/api/admin/*", accessMiddleware);
+  app.route("/api/auth", authRoutes);
+  app.route("/api/media", mediaRoutes);
+  app.use("/api/admin/*", authMiddleware);
   app.get("/api/admin/me", (c) => c.json({ ok: true, user: c.get("adminUser") }));
+  app.route("/api/admin/users", adminUsersRoutes);
+  app.route("/api/admin/audit-logs", adminAuditLogsRoutes);
   app.route("/api/admin", adminRoutes);
   app.route("/api/health", healthRoutes);
   app.route("/api/ingest", ingestRoutes);
@@ -77,6 +86,9 @@ export const app = createServerApp();
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? "3080");
   const dataDir = process.env.DATA_DIR ?? "./data";
+  const imageCacheMaxMb = Number(process.env.IMAGE_CACHE_MAX_MB);
+  const imageCacheMaxBytes = (Number.isFinite(imageCacheMaxMb) && imageCacheMaxMb > 0 ? imageCacheMaxMb : 1024) * 1024 * 1024;
+  void pruneImageCache(join(dataDir, "image-cache"), imageCacheMaxBytes);
   const { db, sqlite, close } = createSqliteConnection(join(dataDir, "midori.sqlite"));
   runMigrations(db);
   const serverApp = createServerApp({ db, sqlite, env: process.env as AppBindings, staticDir: join(process.cwd(), "dist", "client") });
