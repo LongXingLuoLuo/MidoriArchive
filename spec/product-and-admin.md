@@ -100,6 +100,11 @@
    - 按 `UID` 或 `BVID` 一键拉黑（经二次确认后触发 D1 batch 联动清理，保留作品与场次档案壳子）；保存目标昵称或视频标题快照并支持从 B 站同步更新；支持类型与关键词筛选、一键复制目标值、原因行内编辑和解除误拉黑，新增时单框自动识别 `UID` / `BVID`。
 5. **基础动态配置（`/admin/settings`）**
    - 在线配置 `stream_quick_tags`、`clip_filter_config` 与 `work_lookup_config`。**[S3 规划中]** `clip_filter_config` 扩展 `scoring` 多因子打分权重与门槛字段（`minRuleScoreForAi`、`autoPublishMinScore`、`officialCredit`、`trackedClipperCredit`、`repeatUploaderCredit`、`repeatUploaderMinClips`）。
+6. **操作日志与审计展示契约（`/admin/audit-logs`，`owner` 专属）**
+   - **可读目标快照**：所有写操作（含批量创建）均须在 `targetLabel` / `detailJson` 留存人类可读的目标名称或摘要，严禁仅存 ID 或仅记计数；批量操作全量命中既有记录时应显式标注（如「未创建作品」）。
+   - **中文动作展示**：所有动作必须有统一的中文映射；原始英文代码仅作为辅助诊断信息（`title` 或详情），严禁在主列表并排裸露英文代码。
+   - **旧记录诚实兜底**：历史日志缺失名称时，应客观提示“旧记录未保存名称”，严禁凭空补造或直接渲染原始 JSON。
+   - **逻辑与视图解耦**：审计展示元数据（标签映射、解析函数）须与 UI 视图组件分离，以避免因 UI 组件依赖（如 Portal/Dialog）导致的测试干扰或运行时副作用；动作解析契约由独立模块维护，严禁在视图层直接硬编码逻辑。
 
 ---
 

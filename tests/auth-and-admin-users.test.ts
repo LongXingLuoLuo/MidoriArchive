@@ -141,3 +141,32 @@ it("enforces owner-only settings, users and logs while auditing editor catalog w
   const logs = await request("GET", "/api/admin/audit-logs?targetType=work&actorUid=2&action=work.create&q=Audit&page=1&pageSize=5", undefined, owner());
   expect(logs.data).toMatchObject({ total: 1, page: 1, pageSize: 5, items: [{ actorRole: "editor", action: "work.create", targetId: work.data.item.id }] });
 });
+
+it("records only successfully created works in batch audit snapshots", async () => {
+  const first = await request("POST", "/api/admin/works", { title: "已有作品", category: "anime", externalRef: "bangumi:123" }, owner());
+  expect(first.status).toBe(201);
+  const batch = await request("POST", "/api/admin/works/batch", { items: [
+    { title: "已有作品", category: "anime", externalRef: "bangumi:123" },
+    { title: "新作品甲", category: "anime" },
+    { title: "新作品乙", category: "game" },
+  ] }, owner());
+  expect(batch.status).toBe(201);
+  const logs = await request("GET", "/api/admin/audit-logs?action=work.batch_create", undefined, owner());
+  expect(logs.data.items).toHaveLength(1);
+  expect(logs.data.items[0]).toMatchObject({
+    targetLabel: "新作品甲、新作品乙",
+    detailJson: {
+      createdIds: batch.data.created.map((item: { id: string }) => item.id),
+      createdWorks: batch.data.created.map((item: { id: string; title: string }) => ({ id: item.id, title: item.title })),
+      existingCount: 1,
+    },
+  });
+  const existingOnly = await request("POST", "/api/admin/works/batch", { items: [
+    { title: "已有作品", category: "anime", externalRef: "bangumi:123" },
+  ] }, owner());
+  expect(existingOnly.status).toBe(201);
+  const allLogs = await request("GET", "/api/admin/audit-logs?action=work.batch_create", undefined, owner());
+  expect(allLogs.data.items.some((log: { targetLabel: string; detailJson: unknown }) =>
+    log.targetLabel === "未创建作品" && JSON.stringify(log.detailJson) === JSON.stringify({ createdIds: [], createdWorks: [], existingCount: 1 }),
+  )).toBe(true);
+});

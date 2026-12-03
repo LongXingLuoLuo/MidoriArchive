@@ -140,7 +140,11 @@ adminRoutes.post("/works/batch", async c => {
     const [old] = item.externalRef?.trim() ? await database.select().from(works).where(eq(works.externalRef, item.externalRef.trim())) : [];
     if (old) existing.push((await getWorkDto(database, old.id))!); else created.push(await createWork(database, item));
   }
-  audit(c, "work.batch_create", "work", null, null, { createdIds: created.map(item => item.id), existingCount: existing.length });
+  audit(c, "work.batch_create", "work", null, created.length ? created.map(item => item.title).join("、") : "未创建作品", {
+    createdIds: created.map(item => item.id),
+    createdWorks: created.map(item => ({ id: item.id, title: item.title })),
+    existingCount: existing.length,
+  });
   return c.json({ ok: true, created, existing }, 201);
 });
 adminRoutes.post("/works", async c => { const item = await createWork(db(c), await body(c, workSchema)); audit(c, "work.create", "work", item.id, item.title, { category: item.category }); return c.json({ ok: true, item }, 201); });
