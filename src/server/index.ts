@@ -64,16 +64,23 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
   app.route("/api/public", publicRoutes);
   const staticDir = options?.staticDir;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {
-    const staticFiles = serveStatic({ root: staticDir });
+    const indexHtmlPath = join(staticDir, "index.html");
+    const staticFiles = serveStatic({
+      root: staticDir,
+      onFound: (path, c) => {
+        if (path === indexHtmlPath) c.header("Cache-Control", "no-cache");
+      },
+    });
     app.use("/assets/*", serveStatic({
       root: staticDir,
       onFound: (_path, c) => { c.header("Cache-Control", "public, max-age=31536000, immutable"); },
     }));
     app.get("*", async (c, next) => {
       if (c.req.path === "/api" || c.req.path.startsWith("/api/")) return next();
-      await staticFiles(c, async () => {
-        c.res = new Response(Bun.file(join(staticDir, "index.html")), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
+      const response = await staticFiles(c, async () => {
+        c.res = new Response(Bun.file(indexHtmlPath), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
       });
+      if (response) return response;
     });
   }
   app.notFound((c) => c.json({ ok: false, error: "Not Found" }, 404));

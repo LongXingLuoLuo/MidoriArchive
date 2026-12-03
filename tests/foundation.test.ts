@@ -1,8 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, mock } from "bun:test";
 import { siteConfig } from "../src/config/site.config";
-import { app } from "../src/server/index";
+import { app, createServerApp } from "../src/server/index";
 import { createTestDb } from "./helpers/testDb";
 import type { ThemeId } from "../src/shared/types";
 import { getThemeSnapshot, setThemeStore, subscribeTheme, toggleThemeStore } from "../src/web/hooks/useTheme";
@@ -95,6 +96,45 @@ describe("foundation", () => {
       const source = await readFile(file, "utf8");
       expect({ file, match: source.match(hex) }).toEqual({ file, match: null });
       expect({ file, match: source.match(palette) }).toEqual({ file, match: null });
+    }
+  });
+
+  it("serves static assets, root files, SPA fallback routes, and JSON 404 for unknown API paths", async () => {
+    const staticDir = await mkdtemp(join(tmpdir(), "midori-static-"));
+    try {
+      const indexHtml = "<!doctype html><html><body><div id=\"root\">MidoriArchive</div></body></html>";
+      const faviconSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
+      const assetJs = "console.log('midori');";
+      await mkdir(join(staticDir, "assets"), { recursive: true });
+      await writeFile(join(staticDir, "index.html"), indexHtml, "utf8");
+      await writeFile(join(staticDir, "favicon.svg"), faviconSvg, "utf8");
+      await writeFile(join(staticDir, "assets", "app.js"), assetJs, "utf8");
+
+      const serverApp = createServerApp({ staticDir });
+
+      for (const route of ["/", "/index.html", "/games", "/works/demo", "/admin"]) {
+        const res = await serverApp.request(route);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+        expect(res.headers.get("cache-control")).toBe("no-cache");
+        expect(await res.text()).toBe(indexHtml);
+      }
+
+      const favicon = await serverApp.request("/favicon.svg");
+      expect(favicon.status).toBe(200);
+      expect(favicon.headers.get("content-type")).toContain("image/svg+xml");
+      expect(await favicon.text()).toBe(faviconSvg);
+
+      const asset = await serverApp.request("/assets/app.js");
+      expect(asset.status).toBe(200);
+      expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(await asset.text()).toBe(assetJs);
+
+      const apiNotFound = await serverApp.request("/api/unknown");
+      expect(apiNotFound.status).toBe(404);
+      expect(await apiNotFound.json()).toEqual({ ok: false, error: "Not Found" });
+    } finally {
+      await rm(staticDir, { recursive: true, force: true });
     }
   });
 });
