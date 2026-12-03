@@ -959,6 +959,7 @@ export function WorksManager() {
             : "检索 Bangumi / TMDB 影音目录批量勾选入库，冷门作品支持手动录入。"
         }
         size="lg"
+        bodyClassName="flex flex-col"
       >
         <WorkLookupPicker
           mode="works"

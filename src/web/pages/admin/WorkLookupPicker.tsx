@@ -551,8 +551,8 @@ export function WorkLookupPicker({
       : WATCH_STATUS_VALUES;
 
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-ink">
               {isLockedGame ? "手动录入冷门游戏" : "手动录入冷门作品"}
@@ -575,8 +575,13 @@ export function WorkLookupPicker({
           </Button>
         </div>
 
-        <form onSubmit={handleManualSubmit} className="space-y-4" noValidate>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+        <form
+          onSubmit={handleManualSubmit}
+          className="flex min-h-0 flex-1 flex-col gap-4"
+          noValidate
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
             <div className="sm:col-span-6 space-y-1">
               <label
                 htmlFor="manual-work-title"
@@ -876,8 +881,9 @@ export function WorkLookupPicker({
               </div>
             </div>
           ) : null}
+          </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-line">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 pt-3 border-t border-line">
             {onCancel ? (
               <Button variant="ghost" onClick={onCancel} disabled={submitting}>
                 取消
@@ -897,8 +903,12 @@ export function WorkLookupPicker({
 
   // ==================== 视图 A：外部多源目录检索与批量勾选 ====================
   return (
-    <div className="space-y-4">
-      <form onSubmit={handleSearch} className="space-y-1.5" noValidate>
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5">
+      <form
+        onSubmit={handleSearch}
+        className="shrink-0 space-y-1.5"
+        noValidate
+      >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           {!isLockedGame ? (
             <div className="sm:w-36 shrink-0">
@@ -970,7 +980,7 @@ export function WorkLookupPicker({
 
       {/* 本地瞬时筛选条（有搜索结果时展示，零网络请求，跨筛选保留已勾选） */}
       {!searching && domainScopedResults.length > 0 ? (
-        <div className="rounded-md border border-line bg-surface-muted/50 p-3 space-y-2.5">
+        <div className="shrink-0 rounded-md border border-line bg-surface-muted/50 p-3 space-y-2.5">
           {!isLockedGame ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-ink-muted shrink-0">分类：</span>
@@ -1092,13 +1102,13 @@ export function WorkLookupPicker({
 
       {/* 轻量非阻断提示 */}
       {!isLockedGame && !tmdbConfigured && hasSearched ? (
-        <p className="text-xs text-status-warn">
+        <p className="shrink-0 text-xs text-status-warn">
           当前环境未配置 TMDB Token，已自动使用 Bangumi 与 Steam 检索。
         </p>
       ) : null}
 
       {warnings.length > 0 ? (
-        <div className="space-y-0.5 text-xs text-status-warn">
+        <div className="shrink-0 space-y-0.5 text-xs text-status-warn">
           {warnings.map((w, idx) => (
             <p key={idx}>{w}</p>
           ))}
@@ -1106,7 +1116,7 @@ export function WorkLookupPicker({
       ) : null}
 
       {/* 候选目录列表 */}
-      <div className="min-h-[200px] max-h-[44vh] overflow-y-auto pr-1 space-y-2">
+      <div className="min-h-[120px] flex-1 overflow-y-auto pr-1 space-y-2">
         {!hasSearched && !searching ? (
           <div className="rounded-control border border-line bg-surface-muted/60 p-8 text-center space-y-1.5">
             <p className="text-sm font-medium text-ink">
@@ -1319,7 +1329,7 @@ export function WorkLookupPicker({
       </div>
 
       {/* 底部确认栏 */}
-      <div className="rounded-control border border-line bg-surface-muted p-3.5 space-y-3">
+      <div className="shrink-0 rounded-control border border-line bg-surface-muted p-3.5 space-y-3">
         {mode === "stream" && selectedCount === 1 ? (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pb-3 border-b border-line">
             <div className="sm:col-span-8 space-y-1">

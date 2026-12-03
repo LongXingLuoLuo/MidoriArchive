@@ -17,6 +17,7 @@ export interface AdminModalProps {
   subtitle?: string;
   size?: "sm" | "md" | "lg";
   footer?: ReactNode;
+  bodyClassName?: string;
   children: ReactNode;
 }
 
@@ -33,6 +34,7 @@ export function AdminModal({
   subtitle,
   size = "md",
   footer,
+  bodyClassName,
   children,
 }: AdminModalProps) {
   return (
@@ -52,7 +54,7 @@ export function AdminModal({
           )}
         </DialogHeader>
 
-        <DialogBody>{children}</DialogBody>
+        <DialogBody className={bodyClassName}>{children}</DialogBody>
 
         {footer ? <DialogFooter>{footer}</DialogFooter> : null}
       </DialogContent>

@@ -5284,6 +5284,7 @@ export function InboxManager() {
         }
         subtitle="检索 Bangumi / TMDB / Steam 目录勾选作品，一键入库并关联至本场。"
         size="lg"
+        bodyClassName="flex flex-col"
       >
         {pickerState ? (
           <WorkLookupPicker
