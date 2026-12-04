@@ -67,12 +67,12 @@
 
 ### 2.3 双域差异化状态与互斥字段约束
 1. **按域校验 `works.status`**：
-   - **影音域（`watch`，5 档）**：`in_progress`（正在看）| `completed`（已看完）| `completed_offline`（已私下补完）| `paused`（断章中）| `dropped`（已放弃）。
-   - **游戏域（`game`，7 档）**：`in_progress`（游玩中）| `completed`（已通关）| `completed_offline`（已私下通关）| `recurring`（常驻）| `tried`（浅尝 / 试玩）| `paused`（暂搁）| `dropped`（已放弃）。
+   - **影音域（`watch`，3 档）**：`in_progress`（正在看）| `completed`（已看完）| `paused`（已搁置）。
+   - **游戏域（`game`，4 档）**：`in_progress`（游玩中）| `completed`（已通关）| `recurring`（常驻）| `paused`（已搁置）。
 2. **双域互斥字段硬约束（跨域改分类时自动清洗）**：
    - **游戏域（`category = 'game'`）**：强制禁用并清空 `works.current_episode = null`、`works.total_episodes = null` 以及关联 `stream_works.episode_end = null`（不触发集数推进）；仅使用 `works.progress_summary`（一句进度摘要）与 `stream_works.progress_note`。
    - **影音域（`category != 'game'`）**：强制清空 `works.progress_summary = null`；使用 `current_episode` / `total_episodes`，且当 `stream_works.episode_end` 写入正整数时自动向上推进 `works.current_episode = max(current_episode, episode_end)`。
-3. **`completed_offline` 进度条诚实规则**：影音作品标为「已私下补完」时，保留实际在直播间看过的 `current_episode / total_episodes` 比例（`dropped` 不渲染进度条，仅真正在直播间看完的 `completed` 无集数时才兜底 100%），**严禁把 `completed_offline` 硬拉满 100%**。
+3. **进度条展示规则**：影音有总集数且有可用录播时，`completed` 为 100%，`in_progress` / `paused` 按实际 `current_episode / total_episodes` 计算；游戏域隐藏进度条。
 
 ### 2.4 时间轴彻底降级（`chapter_notes_json`）
 - 不设独立时间轴表或段落枚举；仅在 `stream_videos.chapter_notes_json` 中内聚弱依赖提取到的课代表目录 `{ authorName, authorUid?, items: [{ page, startSec, title }] }`。有则展示可点击空降列表并署名作者，无则静默省略。
@@ -90,7 +90,7 @@
 - **数据层只存干净原图**：`works`、`stream_videos`、`clips`、`live_sessions`、`tracked_ups`、`contributors`、`admin_users` 中的图片 URL 一律存标准化 `https://` 原图，不写入 `@` 缩放参数，也**绝不将 `/api/media/proxy` 代理路径落库**。
 - **渲染层双路径分流**：
   - **B 站图片**（`*.hdslb.com`、`archive.biliimg.com`）：前端携带 `referrerPolicy="no-referrer"` 直连 B 站国内 CDN，按 `CoverMedia` / `UploaderAvatar` 响应式档位加载，不消耗站点服务器回源带宽。
-  - **海外 4 白名单作品图源**（`image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co`）：前端渲染层通过 `resolveArtworkDisplayUrl`（`src/shared/mediaProxy.ts`）透明改写为同域 `/api/media/proxy?url=<encoded>`，由服务端带防 SSRF/防盗链/Single-Flight 去重与本地磁盘 LRU 缓存代理回源，数据库保持原始 `https://` URL 不变。
+  - **海外 8 白名单作品图源**（`image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co`、`images.igdb.com`、`cdn2.steamgriddb.com`、`cdn.steamgriddb.com`、`t.vndb.org`，以 `src/shared/mediaProxy.ts` 为唯一真相）：前端渲染层通过 `resolveArtworkDisplayUrl`（`src/shared/mediaProxy.ts`）透明改写为同域 `/api/media/proxy?url=<encoded>`，由服务端带防 SSRF/防盗链/Single-Flight 去重与本地磁盘 LRU 缓存代理回源，数据库保持原始 `https://` URL 不变。
 - **直播场次封面选图与分 P 预览图字段演进约束**：
   - 直播间固定 `user_cover` 连续多场往往完全相同，不可单独充当场次差异化封面；若未来在场次列表展示封面，应拆分存储 `user_cover` 与当场关键帧 `keyframe`，并按 **「关联作品封面 / 首条录播封面 / 当场 `keyframe` → 兜底 `user_cover`」** 优先级回退。
   - 多 P 录播若需分 P 预览图，可从 B 站稿件接口 `pages[].first_frame`（`/bfs/storyff/`）采集首帧图。

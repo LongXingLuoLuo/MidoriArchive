@@ -24,12 +24,12 @@
 [香港轻量纯自托管: MidoriArchive (本仓库)]
   ├── Bun + Hono 单容器托管前后台 SPA + SQLite WAL 15 张核心表 + /api/media/proxy 海外图磁盘缓存
   ├── 进程内每 2 分钟兜底轮询（src/server/services/livePollScheduler.ts）写 live_sessions
-  ├── 海外直连 Bangumi / TMDB / Steam / AniList 检索权威作品元数据与横竖双图
+  ├── 海外直连 Bangumi / TMDB / Steam / IGDB / VNDB 检索权威作品元数据，并支持 7 源换图（含 SteamGridDB / AniList）与感知哈希去重
   └── 暴露完整 /api/ingest/* 双向契约 [本仓已落地]，接收国内节点幂等同步并推入后台「审核收件箱」或静默上架切片
 ```
 
 ### 跨仓库三条铁律
-1. **国内抓 B 站 + 调廉价中转 LLM，海外查 TMDB / Steam / Bangumi / AniList**：扬长避短，国内 VPS 不直连海外影视图库，香港站点端不高频爬 B 站搜索/评论接口。
+1. **国内抓 B 站 + 调廉价中转 LLM，海外查 TMDB / Steam / Bangumi / IGDB / VNDB / AniList / SteamGridDB**：扬长避短，国内 VPS 不直连海外影视图库，香港站点端不高频爬 B 站搜索/评论接口。
 2. **故障严格隔离**：`bili-live-tracker` 的 `archive-sync` 默认关闭（`ARCHIVE_SYNC_ENABLED=true` 开启），任何风控或 LLM 异常均不得阻塞 45s 直播追踪或污染线上已发布数据。
 3. **`published` 场次神圣不可覆盖**：自动同步对 `MidoriArchive` 中 `status = 'published'` 的场次只允许增量追加新录播源、补齐空白落点/目录、更新 `availability`，严禁改写人工确认过的标题、快捷标签、关联作品、集数与状态。
 

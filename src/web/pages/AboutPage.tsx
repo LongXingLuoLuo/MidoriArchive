@@ -63,6 +63,21 @@ const OPEN_DATA_CREDITS = [
     url: "https://anilist.co/",
     desc: "动画作品横版封面与海报补充参考来源。",
   },
+  {
+    name: "IGDB",
+    url: "https://www.igdb.com/",
+    desc: "游戏条目信息、别名、发行日期及横竖封面截图参考来源。",
+  },
+  {
+    name: "VNDB",
+    url: "https://vndb.org/",
+    desc: "视觉小说游戏条目信息、多语译名与封面截图参考来源。",
+  },
+  {
+    name: "SteamGridDB",
+    url: "https://www.steamgriddb.com/",
+    desc: "游戏横竖封面、海报与 Hero 背景图补充参考来源。",
+  },
 ] as const;
 
 function AvatarGridSkeleton({ count = 4 }: { count?: number }) {

@@ -9,22 +9,23 @@
 顶部导航固定为 **5 个核心入口**，将线性追更的「影音」与非线性游玩的「游戏」分域呈现，并收口全站「搜索」入口，不单设「特色栏目」或「切片墙」顶导页：
 
 ```text
-[ MidoriArchive ]    影音（/） · 游戏（/games） · 搜索（/search） · 直播记录（/streams） · 关于（/about）    [ 主题 ] [ 管理 ▾ ]
+[ MidoriArchive ]    影音（/） · 游戏（/games） · 搜索（/search） · 直播记录（/streams） · 关于（/about）    [ 主题 ]
 ```
+> 注：未登录访客顶导右槽仅展示 `[ 主题 ]`（隐藏管理入口，管理员需直接访问 `/admin` 登录）；仅登录态右槽展示管理员账户下拉菜单触发器（含 `[编辑中]` 轻量提示）。
 
-> **全站外链与图片分流铁律**：前台所有视频点击一律以 `target="_blank" rel="noopener noreferrer"` 新开标签页跳转 B 站原稿件，不提供任何站内 `iframe` 播放器；所有图片统一携带 `referrerPolicy="no-referrer"`，其中 B 站图直连 B 站国内 CDN，海外 4 白名单作品图经同域 `/api/media/proxy` 磁盘缓存代理加载。
+> **全站外链与图片分流铁律**：前台所有视频点击一律以 `target="_blank" rel="noopener noreferrer"` 新开标签页跳转 B 站原稿件，不提供任何站内 `iframe` 播放器；所有图片统一携带 `referrerPolicy="no-referrer"`，其中 B 站图直连 B 站国内 CDN，海外 8 白名单作品图经同域 `/api/media/proxy` 磁盘缓存代理加载。
 
 ### 1.1 影音页（`/`）与游戏页（`/games`）—— 分域双主页与作品弹窗联动
 
 - **影音页（`/`，对应 `WorkDomain = 'watch'`）**
-  - **筛选与参数（与 URL Query 双向同步）**：① 分类切换（全部 / `anime` / `movie` / `series` / `other`）；② 影音 5 档状态下拉筛选；③「仅看有可用录播」开关；④ 支持 URL `?q=` 与一键清空筛选（全站关键词搜索收口至 `/search`）。
-  - **影音作品卡片**：展示封面、标题、分类、影音状态与集数进度条（`completed_offline` 保留实际直播集数比例，不硬拉满 100%）；整部作品暂缺可用录播时诚实提示缺源，左上角提供免登录本地收藏开关。
+  - **筛选与参数（与 URL Query 双向同步）**：① 分类切换（全部 / `anime` / `movie` / `series` / `other`）；② 影音 3 档状态下拉筛选；③「仅看有可用录播」开关；④「最新开播 / 最早开播」排序切换（URL 同步 `?sort=asc`，默认 `desc` 不落 Query）；⑤ 支持 URL `?q=` 与一键清空筛选（全站关键词搜索收口至 `/search`）。
+  - **年份分组网格与影音作品卡片**：按 `firstStreamDate` 首次开播年份分组渲染 4 列网格（`WorkYearGrid`，未关联场次归入「未关联场次」）；卡片展示封面、标题、分类、影音状态与集数进度条；整部作品暂缺可用录播时诚实提示缺源，左上角提供免登录本地收藏开关。
 - **游戏页（`/games`，对应 `WorkDomain = 'game'`）**
-  - **筛选与参数（与 URL Query 双向同步）**：① 游戏 7 档状态下拉筛选；②「仅看有可用录播」开关；③ 支持 URL `?q=` 与一键清空筛选（全站关键词搜索收口至 `/search`）。
-  - **游戏作品卡片**：不展示集数进度条，改为展示封面、标题、游戏状态与可选的一句进度摘要（`progress_summary`）；暂缺可用录播时同样提示缺源，左上角提供免登录本地收藏开关。
+  - **筛选与参数（与 URL Query 双向同步）**：① 游戏 4 档状态下拉筛选；②「仅看有可用录播」开关；③「最新开播 / 最早开播」排序切换（URL 同步 `?sort=asc`，默认 `desc`）；④ 支持 URL `?q=` 与一键清空筛选（全站关键词搜索收口至 `/search`）。
+  - **年份分组网格与游戏作品卡片**：同样按 `firstStreamDate` 首次开播年份分组渲染 4 列网格（`WorkYearGrid`）；卡片不展示集数进度条，改为展示封面、标题、游戏状态与可选的一句进度摘要（`progress_summary`）；暂缺可用录播时同样提示缺源，左上角提供免登录本地收藏开关。
 - **卡片点击双态导航**：
   - 在 `/` 与 `/games` 普通左键点击作品卡片时，优先在当前页打开**作品详情弹窗**（同步 URL Query `?work=<slug>`，保留列表筛选与滚动位置；右上角提供「独立页」链接直跳 `/works/:slug`），同时保留原生语义链接支持中键或修饰键点击在新标签页打开独立详情页。
-- **公开作品列表接口（`GET /api/public/works`）**：支持 `group=watch|game`、`category`、`status`、`q`、`hasActiveVideo`，响应同时返回分类计数 `counts` 与当前域状态计数 `statusCounts`。
+- **公开作品列表接口（`GET /api/public/works`）**：支持 `group=watch|game`、`category`、`status`、`q`、`hasActiveVideo`、`sort=desc|asc`，响应 `PublicWorkSummaryDto` 包含 `firstStreamDate` 字段，并同时返回分类计数 `counts` 与当前域状态计数 `statusCounts`。
 
 ### 1.2 作品详情弹窗（`?work=<slug>`）与独立详情页（`/works/:slug`）
 
@@ -32,7 +33,7 @@
 
 - **头部信息与进度区**：
   - 独立页顶部按域提供返回「影音（`/`）」或「游戏（`/games`）」导航。
-  - 影音作品展示封面、标题、别称、分类与 5 档状态、观看集数进度条（`completed_offline` 保留实际直播集数比例，不硬拉满 100%）；游戏作品隐藏集数进度条，展示 7 档状态与可选 `progress_summary`；部分关联场次缺失可用录播时给出诚实提示。
+  - 影音作品展示封面、标题、别称、分类与 3 档状态、观看集数进度条；游戏作品隐藏集数进度条，展示 4 档状态与可选 `progress_summary`；部分关联场次缺失可用录播时给出诚实提示。
 - **双分段 Tab 主体**：
   1. **Tab 1：影音「录播清单」/ 游戏「游玩记录」**（支持切换日期正序 / 倒序与分批加载）：
      - **录播直达**：优先展示当前选中录播源封面 `stream_videos.cover_url`（无图时回退作品 `cover_url` / `poster_url`），点击按预计算的 **`L1–L4` 落点**直跳 B 站观看（`L0` 显式无关分段自动排除）。
@@ -60,7 +61,7 @@
 2. **录播员与切片同好致谢**：自动展示 `tracked_ups` 中 `show_in_thanks = 1` 且未命中 `blocklist` 的同好（缓存头像 + 名称 + B 站主页直链）。
 3. **贡献者与特别鸣谢**：展示 `contributors` 名单（原专栏作者、资料提供、测试、课代表、设计、开发等）。
 4. **非官方与合规声明**：非官方粉丝索引站；零音视频存储与分发，全站外链直跳 B 站原稿。
-5. **开源与开放数据鸣谢**：MIT 开源仓库链接；致谢 Bangumi、TMDB、Steam、AniList 等公开元数据服务，并对 Danmakus 仅作早期历史直播数据归档致谢（实时直播存档已由本站自建服务全面接管）。
+5. **开源与开放数据鸣谢**：MIT 开源仓库链接；致谢 Bangumi、TMDB、Steam、AniList、IGDB、VNDB、SteamGridDB 等公开元数据服务，并对 Danmakus 仅作早期历史直播数据归档致谢（实时直播存档已由本站自建服务全面接管）。
 6. **UP 主拒绝收录（Opt-out）通道**：说明可通过公开渠道告知 `UID` 或 `BVID`，后台支持仅隐藏致谢展示，或一键拉黑永久清理并防复抓。
 
 ### 1.5 全站搜索首页（`/search`）与免登录本地收藏
@@ -85,14 +86,15 @@
   2. **协管辅助：限时一次性登录码**（`POST /api/auth/one-time-login`）：底部默认折叠入口；协管输入主管理员签发的 `MIDORI-...` 一次性码，后端在 SQLite 事务内原子核销防重放并实时复核非 `owner` 且处于启用态（带单 IP 失败限流），**严禁为 `owner` 签发或核销**。
   3. **主管理员兜底：应急口令登录**（`POST /api/auth/emergency-login`）：底部默认折叠入口；通过环境变量 `ADMIN_FALLBACK_PASSWORD` 常量时间摘要比对校验（留空则返回 `503` 关闭，带单 IP 失败限流），签发 `owner` 应急会话。本地开发态另支持 `NODE_ENV !== "production"` 且 `DEV_BYPASS_ACCESS=true` 免登录直通（生产环境强制忽略）。
 - **两级角色与顶导裁剪（`LayoutShell.tsx` + `AdminStudio.tsx`）**：
-  - **前后台同步顶栏**：左槽统一保留品牌 Logo（点击返回 `/`），右槽统一呈现管理员账户下拉菜单（头像与昵称触发器，前台在开启编辑模式时附轻量「编辑中」状态提示；下拉菜单顶部展示完整身份卡含角色与登录方式徽标，前台提供「前台编辑模式」开关与「进入管理后台」，后台提供「返回前台浏览」，底部统一「退出登录」）。
+  - **前后台同步顶栏**：左槽统一保留品牌 Logo（点击返回 `/`）；**未登录访客隐藏顶导管理入口**（仅展示 `[主题]`，管理员需直接访问 `/admin` 登录）；登录态右槽呈现管理员账户下拉菜单（头像与昵称触发器，前台在开启编辑模式时附轻量「编辑中」状态提示；下拉菜单顶部展示完整身份卡含角色与登录方式徽标，前台提供「前台编辑模式」开关与「进入管理后台」，后台提供「返回前台浏览」，底部统一「退出登录」）。
+  - **前台行内编辑边界（`FrontendWorkEditTools` / `FrontendAdminEditors`）**：已登录管理员可在账户菜单内开关「前台编辑模式」（状态持久化至 `localStorage` `midori:admin-edit-mode`），开启后可在 `/`、`/games`、`/search`、`/works/:slug` 对作品进行行内状态切换、快速 `+1 集` / 增减集数、编辑游戏进度摘要，或直接调起换图、切片、换源、改分类、全字段编辑弹窗，并在 `/streams` 与场次详情弹窗内直接唤起场次编辑器。
   - **`owner`（主管理员）**：由环境变量 `ADMIN_OWNER_UIDS` 最高优先级保底锁定（不可在后台停用或移除），拥有全部后台视图与接口权限。
   - **`editor`（协管）**：拥有审核收件箱、作品、跟踪 UP、贡献者与黑名单 5 项日常运营权限；**顶导自动隐藏「管理员」「日志」「设置」三个导航标签**，直接访问 `/admin/users`、`/admin/audit-logs`、`/admin/settings` 时前端拦截渲染 403 提示页，对应服务端路由均由 `requireOwner` 守卫返回 `403`。
 
 ### 2.2 主工作台：审核收件箱（Inbox，`/admin`）
 
 - **状态筛选与按月分组档案队列**：
-  - **筛选与批量处理**：提供状态分段切换（`draft` / `published` / `archived`，仅展示非零队列数 `statusCounts`，待审草稿高亮提示，`0` 值静默）、关键词即时搜索、快捷标签筛选与多选批量操作。
+  - **筛选、分页与批量处理**：提供状态分段切换（`draft` / `published` / `archived`，仅展示非零队列数 `statusCounts`，待审草稿高亮提示，`0` 值静默）、关键词即时搜索、快捷标签筛选、日期范围筛选（`DateRangePicker`，对应 `dateFrom` / `dateTo`）、服务端分页（每页 25 场，`page` / `pageSize` / `total` / `availableYears`）与多选批量操作。
   - **按月分组队列**：点击条目打开场次编辑，缺作品或录播时提供快捷补录入口；按数据就绪度区分操作权重——就绪草稿支持一键直接「发布」，未就绪空壳草稿及归档、删除收归次级操作菜单。
 - **弹窗 ①：「从直播记录导入场次」（查 SQLite `live_sessions`）**：
   - 直接查询本站 SQLite `live_sessions` 台账，支持日期区间（`dateFrom` / `dateTo`）、标题与 `titleHistory` 历史曾用标题搜索、「只看未导入」过滤及多选批量导入（已导入场次按 `external_live_id` 自动防重）。
@@ -110,9 +112,9 @@
 
 ### 2.3 辅助管理子面板（7 个子面板：4 个日常运营 + 3 个 `owner` 专属）
 
-1. **作品管理（`/admin/works`）**
-   - 切换 **「影音」与「游戏」分域视图**；支持 Bangumi / TMDB / Steam 外部检索一步建档（自动写入横竖双图与总集数）及冷门作品折叠手填新建。
-   - **维护能力**：分域行内修改状态、影音集数或游戏 `progress_summary`；独立弹窗支持**「管理切片」**、**「换图」**（多源横竖双图选择，海外白名单图经 `/api/media/proxy` 预览）、**「换源」**；外部源托管作品提供独立**「改分类」弹窗**（跨域切换 `watch ↔ game` 时自动校验状态并清空互斥字段），纯手填作品提供完整编辑弹窗。
+1. **作品库（`/admin/works`）**
+   - 切换 **「影音」与「游戏」分域视图**，输入关键词时自动跨影音/游戏全域搜索；「添加作品」弹窗支持统一检索全分类（不再强锁单域），支持 Bangumi / TMDB / Steam / IGDB / VNDB 外部检索一步建档（游戏域启用统一游戏目录跨源聚合，按标准化名称或 Steam AppID 自动合并关联 `alternateRefs` 与 `mergedProviders`，自动写入横竖双图与总集数）及冷门作品折叠手填新建。
+   - **维护能力**：分域行内修改状态、影音集数或游戏 `progress_summary`；独立弹窗支持**「管理切片」**、**「换图」**（7 个 Provider 候选源：TMDB / Steam / AniList / Bangumi / IGDB / VNDB / SteamGridDB，服务端引入结构去重与基于 dHash 感知哈希的视觉去重 `imageDedupe.ts`，海外白名单图经 `/api/media/proxy` 预览）、**「换源」**（支持对「当前使用」外部源一键刷新元数据与图片）；外部源托管作品提供独立**「改分类」弹窗**（跨域切换 `watch ↔ game` 时自动校验状态并清空互斥字段），纯手填作品提供完整编辑弹窗。
 2. **跟踪 UP 名单（`/admin/tracked-ups`）**
    - 维护 `uid`、`name`、`avatar_url`、`role`（`archiver` | `clipper`）、`is_active`（巡检开关）与 `show_in_thanks`（致谢开关），贴入 UID / 空间链接自动拉取并支持一键刷新昵称头像。
 3. **贡献者与特别鸣谢（`/admin/contributors`）**
@@ -134,7 +136,7 @@
    - 对应 `SettingsManager.tsx` 与 `/api/admin/settings/*`（仅 `owner` 可读写与重置）：
      - **`stream_quick_tags`**：在线管理全局直播常用快捷标签。
      - **`clip_filter_config`**：配置切片时长/播放量/单作品与单场上限、排除词，以及已落地的 `scoring` 多因子打分权重与门槛（`minRuleScoreForAi`、`autoPublishMinScore`、`officialCredit`、`trackedClipperCredit`、`repeatUploaderCredit`、`repeatUploaderMinClips`）。
-     - **`work_lookup_config`**：配置 Bangumi / Steam / TMDB / AniList 四源启用开关、自定义 `apiBaseUrl` 与 `imageBaseUrl`（含 `anilist.imageBaseUrl`）、分分类检索优先级、TMDB 剧集总集数补全及排序权重。
+     - **`work_lookup_config`**：配置 Bangumi / Steam / TMDB / AniList / IGDB / VNDB / SteamGridDB 七源启用开关、自定义 `apiBaseUrl` 与 `imageBaseUrl`（含 `anilist.imageBaseUrl`）、分分类检索优先级、TMDB 剧集总集数补全及排序权重。
 
 ---
 

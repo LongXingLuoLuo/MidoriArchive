@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | 运行与托管 | **Bun 1.x + Hono + Docker + Caddy** | 单容器同时托管 `dist/client` 静态资源与 API，由 Caddy 反向代理提供 HTTPS，前后端同域零 CORS；进程内置每 2 分钟直播间兜底轮询定时器，支持优雅停机。 |
 | 数据库 | **SQLite (`bun:sqlite` WAL) + Drizzle ORM** | **15 张核心表**（含实时直播台账 `live_sessions` 及鉴权审计 3 表 `admin_users`、`admin_login_codes`、`admin_audit_logs`）+ `camelCase` JSON 内聚字段；服务启动自动执行 `drizzle/` 迁移；支持 `L0–L4` 落点与同 UP 多段录播（multipart）分组及缺段检测。 |
-| 后端框架 | **Hono + Zod** | 轻量同域 API、海外图片磁盘缓存代理与统一 Schema 校验，直连 Bangumi / TMDB / Steam 检索作品与双图。 |
+| 后端框架 | **Hono + Zod** | 轻量同域 API、海外图片磁盘缓存代理与统一 Schema 校验，直连 Bangumi / TMDB / Steam / IGDB / VNDB 检索作品，并支持 7 源换图（含 SteamGridDB / AniList）与感知哈希去重。 |
 | 前端与样式 | **React 19 + Vite + React Router 7 + Tailwind v4** | 三层 CSS Design Tokens（`primitive.css` → `semantic.css` → `component.css`），亮色 / 暗色双主题 `<html data-theme="...">` 切换，共享 `ui` / `domain` / `admin` 组件层。 |
 | 鉴权与安全 | **B 站扫码验 UID + 协管一次性登录码 + 主管理员应急口令 + 本地 HMAC 签名会话 + `Bearer <LIVE_INGEST_TOKEN>`** | B 站官方扫码验 UID（即验即焚）、协管限时一次性登录码与主管理员应急口令登录；本地 HMAC 签名 Cookie 会话配合 `owner`/`editor` 两级权限与写操作全量审计日志保护 `/api/admin/*`；`Authorization: Bearer <LIVE_INGEST_TOKEN>` 保护 `/api/ingest/*`。 |
 | 自动采集 | **同级独立项目 `bili-live-tracker`（国内 VPS）** | 核心模块 45s 追踪直播推 `/api/ingest/live-webhook`（已上线）；本仓 S3 阶段的 5 个 `/api/ingest/*` 服务端接口已全部落地，等待扩展模块 `archive-sync` 联调（负责小号扫码、WBI 抓固定+散投录播/切片/热评课代表、OpenAI 兼容中转站 LLM、多因子打分与存量 BV 巡检，**不再依赖 Danmakus**）。 |
@@ -68,7 +68,7 @@
              ├── /dev/components                                ──► [仅 DEV] 领域与 UI 组件实时画廊
              ├── /api/health                                    ──► 服务运行态与 SQLite 健康检查
              ├── /api/public/*                                  ──► 公开只读接口（watch/game 分域筛选，自动过滤黑名单）
-             ├── /api/media/proxy                               ──► 海外 4 白名单域名作品图同域磁盘缓存代理
+             ├── /api/media/proxy                               ──► 海外 8 白名单域名作品图同域磁盘缓存代理
              ├── /api/auth/*                                    ──► B 站扫码验 UID / 协管一次性登录码 / 应急口令 / 退出登录
              ├── /api/suggestions/*                             ──► [S4 预留] 粉丝协助补全与纠错接口（暂未挂载）
              └── /admin* (/admin/users, /admin/audit-logs, ...) , /api/admin/*
@@ -88,7 +88,7 @@
 | 分册路径 | 核心内容 |
 | --- | --- |
 | [`spec/data-model.md`](./spec/data-model.md) | 15 张核心表实体关系（含 `live_sessions` 及 `admin_users`、`admin_login_codes`、`admin_audit_logs`）、`watch`/`game` 双域 5 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
-| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 4 入口、作品详情弹窗/独立页双态与双 Tab（`RecordingCard` + `ClipCollectionPanel`）、直播详情双 Tab、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿与任务面板）及粉丝协助预留契约。 |
+| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 5 入口、作品详情弹窗/独立页双态与双 Tab（`RecordingCard` + `ClipCollectionPanel`）、直播详情双 Tab、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿与任务面板）及粉丝协助预留契约。 |
 | [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 基座、`ui`/`domain`/`admin` 共享组件层与 `/dev/components`、反馈与容器对照表、交互 4 铁律、三层 Token 亮/暗双主题纪律，以及 B 站图片压缩与海外作品图代理容错规范。 |
 | [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库架构分工、已落地的直播追踪底座（Webhook + 2min 兜底轮询 + 历史抢救），以及 S3 阶段 `MidoriArchive` 侧服务端接口交付契约。 |
 | [`spec/self-hosted-migration-plan.md`](./spec/self-hosted-migration-plan.md) | 纯自托管架构（Bun + SQLite WAL + Docker + Caddy）、多协管鉴权审计、海外作品图缓存代理与运维备份设计归档。 |

@@ -51,7 +51,7 @@
    └── 新增单容器：midori-archive (Bun 1.x Alpine，内部端口 3080，限额 256MB RAM / 0.5 CPU)
           ├── 静态资源托管：dist/client（/assets/* immutable 强缓存 + SPA History 路由回退 index.html）
           ├── Hono API 服务：/api/health · /api/public/* · /api/auth/* · /api/admin/* · /api/ingest/*
-          ├── 海外图片缓存代理：GET /api/media/proxy?url=...（4 白名单域名回源去重 + 本地磁盘 LRU）
+          ├── 海外图片缓存代理：GET /api/media/proxy?url=...（8 白名单域名回源去重 + 本地磁盘 LRU）
           ├── 进程内定时任务：每 2 分钟直播间状态兜底轮询（防重入锁 + SIGTERM 优雅停机）
           └── 持久化数据卷：./data:/app/data
                  ├── midori.sqlite (+ -wal / -shm，开启 WAL 并发读写与外键约束)
@@ -69,7 +69,7 @@
 | 图片类别 | 典型域名 | 加载路径 | 设计收益 |
 | --- | --- | --- | --- |
 | **B 站录播封面、切片封面、UP 主头像** | `*.hdslb.com`、`archive.biliimg.com` | 浏览器直连 B 站国内 CDN（保持 `CoverMedia` / `UploaderAvatar` 响应式 `@<w>w_<h>h` 档位与 `referrerPolicy="no-referrer"`） | 充分利用 B 站全国边缘节点，**零消耗**香港机 1TB 月流量与 30Mbps 带宽 |
-| **海外权威作品横版封面与竖版海报** | `image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co` | 前端渲染层透明改写为同域 `/api/media/proxy?url=<encoded>` → 香港容器回源落盘 + 浏览器 30 天强缓存 | 彻底根治国内访客看剧/游戏墙大面积裂图，首访回源后全站同域直连秒开 |
+| **海外权威作品横版封面与竖版海报** | `image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co`、`images.igdb.com`、`cdn2.steamgriddb.com`、`cdn.steamgriddb.com`、`t.vndb.org` | 前端渲染层透明改写为同域 `/api/media/proxy?url=<encoded>` → 香港容器回源落盘 + 浏览器 30 天强缓存 | 彻底根治国内访客看剧/游戏墙大面积裂图，首访回源后全站同域直连秒开 |
 
 ---
 
@@ -331,12 +331,16 @@ export interface AdminAuditLogListResponse {
 
 2. **六层纵深安全护栏（防 SSRF / 防滥用 / 防盗链）**
    - **协议与端口限制**：仅允许 `https:` 协议且默认端口（禁止自定义端口、禁止用户名密码段）。
-   - **严格 4 域名白名单**：`hostname` 必须精确匹配以下 4 个海外作品图源之一，其余域名（包括 B 站域名或任意外站）一律返回 `403`：
+   - **严格 8 域名白名单**（以 `src/shared/mediaProxy.ts` 为唯一真相）：`hostname` 必须精确匹配以下 8 个海外作品图源之一，其余域名（包括 B 站域名或任意外站）一律返回 `403`：
      - `image.tmdb.org`
      - `lain.bgm.tv`
      - `shared.fastly.steamstatic.com`
      - `s4.anilist.co`
-   - **重定向二次白名单校验**：回源 `fetch` 采用手动受控跟随（最多 3 跳），每一跳 `Location` 目标 URL 必须再次通过 `https:` + 上述 4 域名白名单校验，严禁跳转到非白名单主机或私网/回环 IP（`127.0.0.0/8`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`::1`、`fc00::/7` 等）。
+     - `images.igdb.com`
+     - `cdn2.steamgriddb.com`
+     - `cdn.steamgriddb.com`
+     - `t.vndb.org`
+   - **重定向二次白名单校验**：回源 `fetch` 采用手动受控跟随（最多 3 跳），每一跳 `Location` 目标 URL 必须再次通过 `https:` + 上述 8 域名白名单校验，严禁跳转到非白名单主机或私网/回环 IP（`127.0.0.0/8`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`::1`、`fc00::/7` 等）。
    - **防盗链 Referer / Sec-Fetch-Site 校验**：允许空 `Referer`（兼容开启严格隐私策略的浏览器及站内 `no-referrer` 场景）与同源 `Origin`/`Referer`；若携带非同源第三方站点 `Referer`（或 `Sec-Fetch-Site: cross-site` 且 `Origin` 非本站），直接返回 `403` 拒绝消耗香港服务器流量。
    - **MIME 类型强校验**：上游响应 `Content-Type` 必须以 `image/` 开头（如 `image/jpeg`、`image/png`、`image/webp`、`image/avif`），否则中断读取并返回 `502`。
    - **体积硬上限与超时**：上游超时 `10s`；校验 `Content-Length` 并在流式读取时计字节，单文件超过 **10MB** 立即中止连接并返回 `413`。
@@ -348,7 +352,7 @@ export interface AdminAuditLogListResponse {
    - 容量巡检：服务启动及每次新写入超出高水位时，按 `IMAGE_CACHE_MAX_MB`（默认 `1024` MB）扫描缓存文件访问时间，按 LRU 顺序自动淘汰最久未访问条目至水线 `85%` 以下。
 
 4. **前端透明改写与 `anilist` 元数据补齐**
-   - 新增纯函数工具 `resolveArtworkDisplayUrl(url)`（放在 `src/shared/` 共享层）：若 URL 命中上述 4 个海外白名单域名，自动转为 `/api/media/proxy?url=${encodeURIComponent(url)}`；若为 B 站图片或其他地址则原样返回。
+   - 新增纯函数工具 `resolveArtworkDisplayUrl(url)`（放在 `src/shared/` 共享层）：若 URL 命中上述 8 个海外白名单域名，自动转为 `/api/media/proxy?url=${encodeURIComponent(url)}`；若为 B 站图片或其他地址则原样返回。
    - 在 `src/web/components/CoverMedia.tsx` 与后台搜图预览（`src/web/pages/admin/WorkArtworkModal.tsx`、`WorkLookupPicker.tsx` 等）统一接入该改写：**数据库 `works.cover_url` / `works.poster_url` 依然存储纯净原始 `https://` 海外 URL**，存量作品零数据迁移即刻全站生效。
    - 同步在 `src/shared/types.ts`、`src/server/services/siteSettings.ts` 与 `src/server/services/workArtwork.ts` 中为 `WorkLookupConfig.providers.anilist` 补齐可选的 `imageBaseUrl` 配置支持（对齐 `tmdb` / `bangumi` / `steam` 既有能力）。
 
@@ -356,7 +360,7 @@ export interface AdminAuditLogListResponse {
 
 ### 3.4 环境变量清单（`.env.example`）
 
-删除原 `.dev.vars.example`，在仓库根目录提供标准 `.env.example`，共 **11 个**环境变量：
+删除原 `.dev.vars.example`，在仓库根目录提供标准 `.env.example`，共 **14 个**环境变量：
 
 | 变量名 | 必填 | 默认值 / 示例 | 用途与安全说明 |
 | --- | --- | --- | --- |
@@ -367,6 +371,9 @@ export interface AdminAuditLogListResponse {
 | `ADMIN_FALLBACK_PASSWORD` | 建议配置 | `<高强度应急口令>` | 主管理员应急登录口令；留空则自动禁用 `/api/auth/emergency-login` 端点 |
 | `LIVE_INGEST_TOKEN` | **是** | `<高熵 Bearer Token>` | 保护 `/api/ingest/*` 跨仓库写入与巡检接口的共享密钥（与国内 VPS `bili-live-tracker` 保持一致） |
 | `TMDB_API_TOKEN` | 建议配置 | `<TMDB Read Access Token>` | 服务端海外直连 TMDB API 检索影视元数据与横竖双图 |
+| `IGDB_CLIENT_ID` | 否 | `<Twitch Client ID>` | 可选：IGDB Twitch 应用 Client ID（服务端检索游戏元数据与封面截图） |
+| `IGDB_CLIENT_SECRET` | 否 | `<Twitch Client Secret>` | 可选：IGDB Twitch 应用 Client Secret（与 `IGDB_CLIENT_ID` 成对使用） |
+| `STEAMGRIDDB_API_KEY` | 否 | `<SteamGridDB API Key>` | 可选：SteamGridDB API Key（检索游戏横竖封面、海报与 Hero 图） |
 | `ENABLE_LIVE_POLL_CRON` | 否 | `true` | 是否启用进程内每 2 分钟 B 站直播状态兜底轮询定时器（`true` / `false`） |
 | `IMAGE_CACHE_MAX_MB` | 否 | `1024` | `${DATA_DIR}/image-cache` 海外作品图磁盘缓存上限（单位 MB，超限自动 LRU 淘汰） |
 | `TRUST_PROXY` | 否 | `true`（容器部署推荐） | 处于本地 Caddy 反代后方时设为 `true`，供限流器与防盗链正确读取 `X-Forwarded-For` / `X-Forwarded-Proto` |
@@ -470,7 +477,7 @@ B站扫码验UID + 即验即焚   扫码/一次性码登录页 +   /api/media/pr
 | --- | --- | --- | --- |
 | **泳道 2A：扫码/一次性码鉴权、协管与审计后端** | `fixer` | `src/server/middleware/auth.ts`（替代 `access.ts`）<br>`src/server/services/bilibiliAuth.ts`<br>`src/server/services/adminUsers.ts`<br>`src/server/services/adminLoginCodes.ts`<br>`src/server/services/adminAudit.ts`<br>`src/server/routes/auth.ts`<br>`src/server/routes/adminUsers.ts`<br>`src/server/routes/adminAuditLogs.ts`<br>`src/server/routes/admin.ts` & `src/server/services/admin.ts`（为 `/settings*` 加 `requireOwner` 守卫，并为后台各写操作统一接入 `recordAdminAudit`）<br>`tests/auth-and-admin-users.test.ts`（替代原 `access.test.ts`） | `/api/auth/bilibili/qr`、`/poll`（含 `nav` 二次核验 + `finally` 无条件调 `exit/v2` 即验即焚）、`/one-time-login`（单 IP 限流 + SQLite 事务原子核销防重放 + 实时复核非 `owner` 且启用）、`/emergency-login`（常量时间比对 + IP 限流）、`/logout`；实时查库吊销中间件；仅 `owner` 可调的 `/api/admin/users*`（含仅限 `editor` 的登录码签发/旧码自动作废/吊销，严禁为 `owner` 生成）与 `/api/admin/audit-logs` 查询；`recordAdminAudit` 事务级写操作留痕（Append-Only，零明文凭据）及完整单测 |
 | **泳道 2B：登录页、协管发码与独立日志 UI** | `designer`（辅以 `fixer` 接 `api/admin.ts`） | `src/web/api/admin.ts`（认证、协管管理、一次性登录码与操作日志 API 封装，更新 401 文案）<br>`src/web/pages/admin/AdminLoginView.tsx`<br>`src/web/pages/admin/AdminUsersManager.tsx`<br>`src/web/pages/admin/AdminAuditLogsManager.tsx`<br>`src/web/pages/admin/AdminStudio.tsx`<br>`src/web/contexts/AdminHeaderContext.tsx` | 未登录时的双主题登录视图（主视角 B 站扫码 + 底部折叠「使用一次性登录码登录」与「主管理员应急口令登录」）；顶栏当前管理员头像/昵称/角色与登录方式徽标/退出按钮；`AdminStudio` 对 `editor` 自动隐藏「管理员」「日志」「设置」三个导航标签；`owner` 专属「管理员」面板（白名单管理 + 仅 `editor` 行可见的生成/复制一次性登录码弹窗与吊销，严禁对 `owner` 显示发码入口）；`owner` 专属独立「日志」视图（多维筛选 + 可展开 `detailJson` 详情，严守 Design Tokens，零原生弹窗） |
-| **泳道 2C：海外图片缓存代理与前端改写** | `fixer` | `src/shared/mediaProxy.ts`<br>`src/server/services/mediaProxy.ts`<br>`src/server/routes/media.ts`<br>`src/server/services/workArtwork.ts` & `siteSettings.ts`（补齐 `anilist.imageBaseUrl`）<br>`src/web/components/CoverMedia.tsx`<br>`src/web/pages/admin/WorkArtworkModal.tsx`<br>`src/web/pages/admin/WorkLookupPicker.tsx`<br>`tests/media-proxy.test.ts` & `tests/work-artwork.test.ts` | `GET /api/media/proxy`（4 白名单域名、重定向二次校验、禁私网 IP、防盗链、10MB 上限、`image/*` 校验、Single-Flight 去重、磁盘缓存 + `IMAGE_CACHE_MAX_MB` LRU 淘汰）；前端作品图透明改写（B 站图保持直连）及单测 |
+| **泳道 2C：海外图片缓存代理与前端改写** | `fixer` | `src/shared/mediaProxy.ts`<br>`src/server/services/mediaProxy.ts`<br>`src/server/routes/media.ts`<br>`src/server/services/workArtwork.ts` & `siteSettings.ts`（补齐 `anilist.imageBaseUrl`）<br>`src/web/components/CoverMedia.tsx`<br>`src/web/pages/admin/WorkArtworkModal.tsx`<br>`src/web/pages/admin/WorkLookupPicker.tsx`<br>`tests/media-proxy.test.ts` & `tests/work-artwork.test.ts` | `GET /api/media/proxy`（8 白名单域名、重定向二次校验、禁私网 IP、防盗链、10MB 上限、`image/*` 校验、Single-Flight 去重、磁盘缓存 + `IMAGE_CACHE_MAX_MB` LRU 淘汰）；前端作品图透明改写（B 站图保持直连）及单测 |
 | **泳道 2D：Docker、Caddy 与备份套件** | `fixer` | `Dockerfile`<br>`.dockerignore`<br>`docker-compose.yml`<br>`.env.example`<br>`deploy/Caddyfile.example`<br>`deploy/backup-sqlite.sh` | `oven/bun:1-alpine` 多阶段最小化镜像、带 `256m`/`0.5` CPU 限额与外部 Caddy 网络接入的 `docker-compose.yml`、11 项环境变量模板、Caddy 接入示例（含 `www` 跳转）与零宿主机 `sqlite3` 依赖的每日 `VACUUM INTO` 14 天滚动热备脚本（零真实 IP） |
 
 - **波次 2 合流动作**：在 `src/server/index.ts` 中挂载 `/api/auth/*`、`/api/media/*`、切换 `/api/admin/*` 至新 `auth` 中间件并挂载 `/api/admin/users*` 与 `/api/admin/audit-logs*`。
