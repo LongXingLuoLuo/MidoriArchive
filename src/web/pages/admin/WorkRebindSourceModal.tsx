@@ -206,10 +206,13 @@ export function WorkRebindSourceModal({
         setProviderFilter("all");
         setHasSearched(true);
       } catch (err) {
-        if (isAbortError(err)) return;
+        if (isAbortError(err) || controller.signal.aborted) return;
         toast.error(extractErrorMessage(err));
       } finally {
-        if (!controller.signal.aborted) setSearching(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setSearching(false);
+        }
       }
     },
     [],
@@ -234,7 +237,10 @@ export function WorkRebindSourceModal({
       void runLookup(initialWorkTitle, "all");
     }
     return () => {
-      abortRef.current?.abort();
+      const active = abortRef.current;
+      abortRef.current = null;
+      active?.abort();
+      setSearching(false);
     };
   }, [workId, initialWorkTitle, runLookup]);
 

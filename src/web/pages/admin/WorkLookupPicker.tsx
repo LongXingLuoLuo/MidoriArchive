@@ -238,10 +238,13 @@ export function WorkLookupPicker({
       setProviderFilter("all");
       setHasSearched(true);
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (isAbortError(err) || controller.signal.aborted) return;
       toast.error(extractErrorMessage(err));
     } finally {
-      if (!controller.signal.aborted) setSearching(false);
+      if (searchAbortRef.current === controller) {
+        searchAbortRef.current = null;
+        setSearching(false);
+      }
     }
   };
 
@@ -252,11 +255,23 @@ export function WorkLookupPicker({
     if (autoSearchedQueryRef.current === trimmed) return;
     autoSearchedQueryRef.current = trimmed;
     void executeLookup(trimmed, isLockedGame ? "game" : "all");
+    return () => {
+      const active = searchAbortRef.current;
+      if (active) {
+        autoSearchedQueryRef.current = null;
+        searchAbortRef.current = null;
+        active.abort();
+      }
+      setSearching(false);
+    };
   }, [initialQuery, isLockedGame]);
 
   useEffect(() => {
     return () => {
-      searchAbortRef.current?.abort();
+      const active = searchAbortRef.current;
+      searchAbortRef.current = null;
+      active?.abort();
+      setSearching(false);
     };
   }, []);
 

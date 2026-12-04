@@ -164,10 +164,13 @@ export function WorkArtworkModal({
       const data = await lookupWorkArtwork(id, q, controller.signal);
       setResult(data);
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (isAbortError(err) || controller.signal.aborted) return;
       setLookupError(extractErrorMessage(err));
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -181,7 +184,10 @@ export function WorkArtworkModal({
     setManualErrors({});
     void fetchArtwork(workId);
     return () => {
-      abortRef.current?.abort();
+      const active = abortRef.current;
+      abortRef.current = null;
+      active?.abort();
+      setLoading(false);
     };
   }, [workId, fetchArtwork]);
 
