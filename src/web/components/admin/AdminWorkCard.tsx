@@ -38,16 +38,12 @@ import {
 function getWorkStatusDotClass(status: WorkStatus): string {
   switch (status) {
     case "completed":
-    case "completed_offline":
       return "bg-status-ok";
     case "paused":
       return "bg-status-warn";
     case "in_progress":
     case "recurring":
       return "bg-accent";
-    case "tried":
-    case "dropped":
-      return "bg-ink-muted/65";
   }
 }
 
@@ -111,7 +107,7 @@ export function AdminWorkCard({
   const isManaged = work.externalRef !== null;
   const isGame = isGameCategory(work.category);
   const allowedStatuses = getAllowedWorkStatuses(work.category);
-  // 影音按实际 currentEpisode / totalEpisodes 展示（completed_offline 与 dropped 不强拉 100%）；游戏隐藏进度条
+  // 影音按实际 currentEpisode / totalEpisodes 展示；游戏隐藏进度条
   const percent = isGame
     ? null
     : computeEpisodePercent(work.currentEpisode, work.totalEpisodes);

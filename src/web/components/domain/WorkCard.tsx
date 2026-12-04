@@ -1,10 +1,7 @@
 import type { ReactNode } from "react";
 import {
-  Ban,
   Check,
-  CheckCheck,
   ChevronRight,
-  Compass,
   Pause,
   Play,
   Repeat,
@@ -106,22 +103,6 @@ function renderGameCoverBadge(work: WorkCardData): ReactNode {
         </CoverBadge>
       );
 
-    case "completed_offline":
-      return (
-        <CoverBadge
-          tone="default"
-          icon={
-            <CheckCheck
-              className="size-3 shrink-0"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          }
-        >
-          {label}
-        </CoverBadge>
-      );
-
     case "recurring":
       return (
         <CoverBadge
@@ -141,22 +122,6 @@ function renderGameCoverBadge(work: WorkCardData): ReactNode {
         </CoverBadge>
       );
 
-    case "tried":
-      return (
-        <CoverBadge
-          tone="muted"
-          icon={
-            <Compass
-              className="size-3 shrink-0 opacity-85"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          }
-        >
-          {label}
-        </CoverBadge>
-      );
-
     case "paused":
       return (
         <CoverBadge
@@ -165,22 +130,6 @@ function renderGameCoverBadge(work: WorkCardData): ReactNode {
             <Pause
               className="size-3 shrink-0 opacity-85"
               strokeWidth={2}
-              aria-hidden="true"
-            />
-          }
-        >
-          {label}
-        </CoverBadge>
-      );
-
-    case "dropped":
-      return (
-        <CoverBadge
-          tone="muted"
-          icon={
-            <Ban
-              className="size-3 shrink-0 opacity-80"
-              strokeWidth={1.75}
               aria-hidden="true"
             />
           }
@@ -253,40 +202,6 @@ function renderWatchCoverBadge(work: WorkCardData): ReactNode {
     );
   }
 
-  if (work.status === "completed_offline") {
-    return (
-      <CoverBadge
-        tone="default"
-        icon={
-          <CheckCheck
-            className="size-3 shrink-0"
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-        }
-      >
-        {statusLabel}
-      </CoverBadge>
-    );
-  }
-
-  if (work.status === "dropped") {
-    return (
-      <CoverBadge
-        tone="muted"
-        icon={
-          <Ban
-            className="size-3 shrink-0 opacity-80"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-        }
-      >
-        {statusLabel}
-      </CoverBadge>
-    );
-  }
-
   return <CoverBadge tone="muted">{statusLabel}</CoverBadge>;
 }
 
@@ -297,7 +212,7 @@ function renderWorkCoverBadge(work: WorkCardData): ReactNode {
 }
 
 function resolveWorkProgressPercent(work: WorkCardData): number | null {
-  if (isGameCategory(work.category) || work.status === "dropped") {
+  if (isGameCategory(work.category)) {
     return null;
   }
 

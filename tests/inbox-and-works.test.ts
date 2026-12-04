@@ -59,7 +59,7 @@ it("clears linked episode progress permanently when changing category to game", 
     await req("PUT", `/streams/${stream.id}/works/${work.id}`, { episodeEnd: 5 });
     const publicWork = async () => (await (await app.request(`/api/public/works/${work.slug}`, {}, { db: db.db, sqlite: db.sqlite })).json() as any).item;
     expect((await publicWork()).streams[0].episodeEnd).toBe(5);
-    await req("PATCH", `/works/${work.id}`, { category: "game", status: "tried" });
+    await req("PATCH", `/works/${work.id}`, { category: "game", status: "paused" });
     expect(db.sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id=?").get(work.id)?.episode_end).toBeNull();
     expect((await publicWork()).streams[0].episodeEnd).toBeNull();
     await req("PATCH", `/works/${work.id}`, { category: "anime", status: "completed" });
@@ -77,14 +77,14 @@ it("enforces domain status and progress rules", async () => {
     expect(game).toMatchObject({ currentEpisode: null, totalEpisodes: null, progressSummary: "第三章" });
     const watch = (await req("POST", "/works", { title: "Watch", category: "anime", progressSummary: "ignored" }, 201)).item;
     expect(watch.progressSummary).toBeNull();
-    for (const status of ["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"]) await req("PATCH", `/works/${game.id}`, { status });
-    for (const status of ["in_progress", "completed", "completed_offline", "paused", "dropped"]) await req("PATCH", `/works/${watch.id}`, { status });
-    for (const status of ["recurring", "tried"]) {
+    for (const status of ["in_progress", "completed", "recurring", "paused"]) await req("PATCH", `/works/${game.id}`, { status });
+    for (const status of ["in_progress", "completed", "paused"]) await req("PATCH", `/works/${watch.id}`, { status });
+    for (const status of ["recurring", "tried", "dropped", "completed_offline"]) {
       await req("PATCH", `/works/${watch.id}`, { status }, 400);
       await req("POST", "/works", { title: "Bad", category: "anime", status }, 400);
       await req("POST", "/works/batch", { items: [{ title: "Bad", category: "movie", status }] }, 400);
     }
-    await req("PATCH", `/works/${game.id}`, { status: "tried" });
+    await req("PATCH", `/works/${game.id}`, { status: "recurring" });
     await req("PATCH", `/works/${game.id}`, { category: "movie" }, 400);
     const stream = (await req("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
     await req("PUT", `/streams/${stream.id}/works/${game.id}`, { episodeEnd: 5, progressNote: "note" });

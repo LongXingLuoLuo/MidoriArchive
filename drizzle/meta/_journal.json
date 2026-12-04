@@ -50,6 +50,13 @@
       "when": 1796267594748,
       "tag": "0006_dusty_jane_foster",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796377831619,
+      "tag": "0007_shrink_work_statuses",
+      "breakpoints": true
     }
   ]
 }

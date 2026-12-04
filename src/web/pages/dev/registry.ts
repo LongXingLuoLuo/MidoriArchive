@@ -47,7 +47,7 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
     group: "媒体与作品",
     title: "作品",
     description:
-      "观影 5 态与游戏 7 态作品封面卡、CoverBadge/Badge 全状态徽标矩阵、封面兜底、紧凑列表行与骨架占位校验。",
+      "观影 3 态与游戏 4 态作品封面卡、CoverBadge/Badge 全状态徽标矩阵、封面兜底、紧凑列表行与骨架占位校验。",
     icon: Film,
     items: [
       {
@@ -57,12 +57,12 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
       },
       {
         id: "work-card",
-        name: "WorkCard · 观影 5 态",
+        name: "WorkCard · 观影 3 态",
         label: "观影封面卡与兜底",
       },
       {
         id: "work-card-game",
-        name: "WorkCard · 游戏 7 态",
+        name: "WorkCard · 游戏 4 态",
         label: "游戏封面卡与摘要",
       },
       { id: "work-compact-row", name: "WorkCompactRow", label: "紧凑作品行" },

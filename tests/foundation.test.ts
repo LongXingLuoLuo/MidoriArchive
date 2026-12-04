@@ -68,7 +68,7 @@ describe("foundation", () => {
     expect(siteConfig.themes.map((theme) => theme.id)).toEqual(["light", "dark"]);
     expect(siteConfig.themes.map((theme) => theme.id)).toContain(siteConfig.defaultTheme);
     expect(Object.keys(siteConfig.workCategories).sort()).toEqual(["game", "anime", "movie", "series", "other"].sort());
-    expect(Object.keys(siteConfig.workStatuses).sort()).toEqual(["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"].sort());
+    expect(Object.keys(siteConfig.workStatuses).sort()).toEqual(["in_progress", "completed", "recurring", "paused"].sort());
     for (const dictionary of [siteConfig.workCategories, siteConfig.workStatuses, siteConfig.watchStatuses, siteConfig.gameStatuses]) {
       for (const entry of Object.values(dictionary)) expect(entry.label).toBeTruthy();
     }

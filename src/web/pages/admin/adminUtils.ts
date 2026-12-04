@@ -62,11 +62,8 @@ export const GAME_STATUSES: readonly GameWorkStatus[] = GAME_STATUS_VALUES;
 export const WORK_STATUS_VARIANT: Record<WorkStatus, BadgeVariant> = {
   in_progress: "accent",
   completed: "success",
-  completed_offline: "success",
   recurring: "accent",
-  tried: "default",
   paused: "warn",
-  dropped: "default",
 };
 
 export const TRACKED_UP_ROLES: readonly TrackedUpRole[] = [

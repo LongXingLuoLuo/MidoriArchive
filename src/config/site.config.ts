@@ -29,14 +29,13 @@ export const siteConfig = {
     series: { label: "剧集 / 纪录片" }, other: { label: "其他" },
   } satisfies Record<WorkCategory, { label: string }>,
   workStatuses: {
-    in_progress: { label: "正在看" }, completed: { label: "已看完" }, completed_offline: { label: "已私下补完" },
-    paused: { label: "断章中" }, dropped: { label: "已放弃" }, recurring: { label: "常驻" }, tried: { label: "浅尝 / 试玩" },
+    in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "已搁置" }, recurring: { label: "常驻" },
   } satisfies Record<WorkStatus, { label: string }>,
   watchStatuses: {
-    in_progress: { label: "正在看" }, completed: { label: "已看完" }, completed_offline: { label: "已私下补完" }, paused: { label: "断章中" }, dropped: { label: "已放弃" },
+    in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "已搁置" },
   } satisfies Record<WatchWorkStatus, { label: string }>,
   gameStatuses: {
-    in_progress: { label: "游玩中" }, completed: { label: "已通关" }, completed_offline: { label: "已私下通关" }, recurring: { label: "常驻" }, tried: { label: "浅尝 / 试玩" }, paused: { label: "暂搁" }, dropped: { label: "已放弃" },
+    in_progress: { label: "游玩中" }, completed: { label: "已通关" }, recurring: { label: "常驻" }, paused: { label: "已搁置" },
   } satisfies Record<GameWorkStatus, { label: string }>,
 } as const;
 

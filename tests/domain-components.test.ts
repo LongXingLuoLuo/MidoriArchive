@@ -964,33 +964,22 @@ describe("domain components", () => {
     expect(markup.match(/已看完/g)).toHaveLength(1);
   });
 
-  it("keeps the actual livestream progress on a privately completed watch card", () => {
+  it("keeps the actual livestream progress on a paused watch card", () => {
     const markup = render(createElement(WorkCard, {
-      work: { ...seriesWork, status: "completed_offline" },
+      work: { ...seriesWork, status: "paused" },
     }));
 
-    expect(markup).toContain(">已私下补完</span>");
+    expect(markup).toContain(">已搁置 · 18/76</span>");
+    expect(markup).toContain("ui-cover-badge-muted");
     expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:24%"/);
     expect(markup).not.toMatch(/class="ui-cover-progress-fill[^"]*" style="width:100%"/);
-  });
-
-  it("omits the cover progress bar for a dropped watch card", () => {
-    const markup = render(createElement(WorkCard, {
-      work: { ...seriesWork, status: "dropped" },
-    }));
-
-    expect(markup).toContain(">已放弃</span>");
-    expect(markup).not.toContain("ui-cover-progress-fill");
   });
 
   it.each([
     ["in_progress", "游玩中"],
     ["completed", "已通关"],
-    ["completed_offline", "已私下通关"],
     ["recurring", "常驻"],
-    ["tried", "浅尝 / 试玩"],
-    ["paused", "暂搁"],
-    ["dropped", "已放弃"],
+    ["paused", "已搁置"],
   ] as const)("renders game status %s and a summary without episode progress", (status, label) => {
     const summary = "一周目通关 · DLC 进行中";
     const markup = render(createElement(WorkCard, {
@@ -1010,7 +999,7 @@ describe("domain components", () => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, status: "paused", currentEpisode: null, totalEpisodes: null },
     }));
-    expect(markup).toMatch(/absolute right-2 z-20 bottom-2"><span[^>]*class="[^"]*ui-cover-badge-muted[^"]*"[^>]*><svg[^>]*>.*<\/svg>断章中<\/span>/);
+    expect(markup).toMatch(/absolute right-2 z-20 bottom-2"><span[^>]*class="[^"]*ui-cover-badge-muted[^"]*"[^>]*><svg[^>]*>.*<\/svg>已搁置<\/span>/);
   });
 
   it.each([
@@ -1018,9 +1007,9 @@ describe("domain components", () => {
     [{ currentEpisode: 18, totalEpisodes: null }, "正在看 · 第 18 集", "muted"],
     [{ currentEpisode: null, totalEpisodes: null }, "正在看", "muted"],
     [{ status: "completed" as const }, "已看完", "default"],
-    [{ status: "paused" as const }, "断章中 · 18/76", "muted"],
-    [{ status: "paused" as const, totalEpisodes: null }, "断章中 · 第 18 集", "muted"],
-    [{ status: "paused" as const, currentEpisode: null, totalEpisodes: null }, "断章中", "muted"],
+    [{ status: "paused" as const }, "已搁置 · 18/76", "muted"],
+    [{ status: "paused" as const, totalEpisodes: null }, "已搁置 · 第 18 集", "muted"],
+    [{ status: "paused" as const, currentEpisode: null, totalEpisodes: null }, "已搁置", "muted"],
   ])("shows a warning and the work status when recordings are missing %#", (changes, label, tone) => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, ...changes, activeVideoStreamCount: 0 },

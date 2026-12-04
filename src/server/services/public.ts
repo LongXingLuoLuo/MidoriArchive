@@ -52,7 +52,7 @@ export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
   const group = params.get("group");
   const scopedRows = data.workRows.filter(row => group === "watch" ? row.category !== "game" : group === "game" ? row.category === "game" : true);
   const counts = { all: scopedRows.length, game: 0, movie: 0, series: 0, anime: 0, other: 0 };
-  const statusCounts: Record<WorkStatus | "all", number> = { all: scopedRows.length, in_progress: 0, completed: 0, completed_offline: 0, recurring: 0, tried: 0, paused: 0, dropped: 0 };
+  const statusCounts: Record<WorkStatus | "all", number> = { all: scopedRows.length, in_progress: 0, completed: 0, recurring: 0, paused: 0 };
   for (const row of scopedRows) {
     if ((WORK_CATEGORY_VALUES as readonly string[]).includes(row.category)) counts[row.category as WorkCategory]++;
     if ((WORK_STATUS_VALUES as readonly string[]).includes(row.status)) statusCounts[row.status as WorkStatus]++;

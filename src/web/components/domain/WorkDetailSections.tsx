@@ -26,7 +26,7 @@ export function getWorkDetailStatusBadgeVariant(
   status: WorkStatus,
 ): WorkDetailStatusBadgeVariant {
   if (status === "in_progress" || status === "recurring") return "accent";
-  if (status === "completed" || status === "completed_offline") return "success";
+  if (status === "completed") return "success";
   if (status === "paused") return "warn";
   return "default";
 }
@@ -48,10 +48,9 @@ export function getWorkDetailMeta(work: WorkDto): WorkDetailMeta {
   const progressText = isGame
     ? work.progressSummary?.trim() || null
     : formatWorkProgressSummary(work);
-  const progressPercent =
-    isGame || work.status === "dropped"
-      ? null
-      : work.currentEpisode !== null &&
+  const progressPercent = isGame
+    ? null
+    : work.currentEpisode !== null &&
           work.currentEpisode > 0 &&
           work.totalEpisodes !== null &&
           work.totalEpisodes > 0

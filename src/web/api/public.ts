@@ -260,9 +260,6 @@ export function formatWorkProgressSummary(work: {
   progressSummary?: string | null;
 }): string {
   if (work.category === "game") return work.progressSummary || getWorkStatusLabel(work.status, "game");
-  if (work.status === "completed_offline" && work.currentEpisode) {
-    return `直播至第 ${work.currentEpisode}${work.totalEpisodes ? `/${work.totalEpisodes}` : ""} 集 · 已私下补完`;
-  }
   if (work.currentEpisode !== null && work.totalEpisodes !== null) {
     return `已看 ${work.currentEpisode}/${work.totalEpisodes} 集`;
   }

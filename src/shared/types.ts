@@ -7,11 +7,11 @@ export const WATCH_CATEGORY_VALUES = ["anime", "movie", "series", "other"] as co
 export type WatchCategory = (typeof WATCH_CATEGORY_VALUES)[number];
 export const GAME_CATEGORY_VALUES = ["game"] as const;
 export type GameCategory = (typeof GAME_CATEGORY_VALUES)[number];
-export const WATCH_STATUS_VALUES = ["in_progress", "completed", "completed_offline", "paused", "dropped"] as const;
+export const WATCH_STATUS_VALUES = ["in_progress", "completed", "paused"] as const;
 export type WatchWorkStatus = (typeof WATCH_STATUS_VALUES)[number];
-export const GAME_STATUS_VALUES = ["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"] as const;
+export const GAME_STATUS_VALUES = ["in_progress", "completed", "recurring", "paused"] as const;
 export type GameWorkStatus = (typeof GAME_STATUS_VALUES)[number];
-export const WORK_STATUS_VALUES = ["in_progress", "completed", "completed_offline", "recurring", "tried", "paused", "dropped"] as const;
+export const WORK_STATUS_VALUES = ["in_progress", "completed", "recurring", "paused"] as const;
 export type WorkStatus = (typeof WORK_STATUS_VALUES)[number];
 export function isGameCategory(category: WorkCategory): boolean { return category === "game"; }
 export function getWorkDomain(category: WorkCategory): WorkDomain { return isGameCategory(category) ? "game" : "watch"; }

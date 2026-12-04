@@ -4,6 +4,36 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 
+it("maps historical work statuses and preserves valid statuses", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    const directory = join(process.cwd(), "drizzle");
+    const migration = "0007_shrink_work_statuses.sql";
+    const execute = (name: string) => {
+      for (const statement of readFileSync(join(directory, name), "utf8").split("--> statement-breakpoint")) {
+        if (statement.trim()) sqlite.exec(statement);
+      }
+    };
+    for (const name of readdirSync(directory).filter(x => x.endsWith(".sql") && x < migration).sort()) execute(name);
+    const rows = [
+      ["offline", "anime", "completed_offline", "completed"],
+      ["tried", "game", "tried", "paused"],
+      ["dropped", "anime", "dropped", "paused"],
+      ["watch-recurring", "movie", "recurring", "in_progress"],
+      ["game-recurring", "game", "recurring", "recurring"],
+      ["progress", "anime", "in_progress", "in_progress"],
+      ["completed", "game", "completed", "completed"],
+      ["paused", "anime", "paused", "paused"],
+    ];
+    const insert = sqlite.prepare("INSERT INTO works(id,slug,category,title,status,created_at,updated_at) VALUES(?,?,?,?,?,'t','t')");
+    for (const [id, category, status] of rows) insert.run(id, id, category, id, status);
+    execute(migration);
+    for (const [id, , , expected] of rows) {
+      expect(sqlite.prepare("SELECT status FROM works WHERE id=?").get(id)).toEqual({ status: expected });
+    }
+  } finally { sqlite.close(); }
+});
+
 it("cleans historical game episodes while migrating", () => {
   const sqlite = new Database(":memory:");
   try {

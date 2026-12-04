@@ -69,6 +69,7 @@
 1. **按域校验 `works.status`**：
    - **影音域（`watch`，3 档）**：`in_progress`（正在看）| `completed`（已看完）| `paused`（已搁置）。
    - **游戏域（`game`，4 档）**：`in_progress`（游玩中）| `completed`（已通关）| `recurring`（常驻）| `paused`（已搁置）。
+   - **历史状态收敛迁移**：`drizzle/0007_shrink_work_statuses.sql` 已负责将历史存量状态自动收敛（`completed_offline` → `completed`、`tried` / `dropped` → `paused`、非游戏域 `recurring` → `in_progress`）。
 2. **双域互斥字段硬约束（跨域改分类时自动清洗）**：
    - **游戏域（`category = 'game'`）**：强制禁用并清空 `works.current_episode = null`、`works.total_episodes = null` 以及关联 `stream_works.episode_end = null`（不触发集数推进）；仅使用 `works.progress_summary`（一句进度摘要）与 `stream_works.progress_note`。
    - **影音域（`category != 'game'`）**：强制清空 `works.progress_summary = null`；使用 `current_episode` / `total_episodes`，且当 `stream_works.episode_end` 写入正整数时自动向上推进 `works.current_episode = max(current_episode, episode_end)`。

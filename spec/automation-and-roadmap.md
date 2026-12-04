@@ -53,6 +53,7 @@
 3. **`POST /api/ingest/works/resolve`（海外检索高置信自动建档 `works`）**
    - 接收候选列表（单批上限 `30`）：`{ candidates: Array<{ queryTitle, category, seasonHint?, autoCreate? }> }`，返回 `{ ok: true, resolved, unresolved }`。
    - **防污染护栏**：复用 `workLookup` 检索内核，**仅当命中外部权威库高置信条目（具备确定 `externalRef` 且同域无歧义）时**才自动写入 `works`（带齐标准化横竖双图、别称与总集数，初始状态 `in_progress`）；按 `works.external_ref` 强幂等查重；低置信、歧义或 `autoCreate === false` 时返回 `unresolved` 不污染 `works`。
+   - **跨仓库状态枚举约束**：`works.status` 仅接受影音 3 档（`in_progress` / `completed` / `paused`）与游戏 4 档（`in_progress` / `completed` / `recurring` / `paused`）；上游 `bili-live-tracker`（`archive-sync`）侧如涉及状态映射或推荐，严禁再使用已废弃的 `completed_offline`、`tried`、`dropped`。
 4. **`POST /api/ingest/sync`（幂等批量落库场次、录播、切片与任务日志）**
    - 单批支持最多 `200` 场 `streams` 与 `500` 条 `clips`，强制要求 `idempotencyKey`、`jobType`（默认 `"cron_sync"`）与 `summary`（含状态 `running | succeeded | partial | failed | aborted_risk_control`、`cookieState`、`llmUsage`、`unmatchedArchives`、`clipScoreSamples?`、`warnings`）。
    - **服务端护栏与幂等规则**：

@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 import {
-  Ban,
   Check,
-  CheckCheck,
-  Compass,
   Film,
   Gamepad2,
   Pause,
@@ -128,7 +125,7 @@ const BASE_COVER_BADGE_TONES: readonly BaseToneDemo[] = [
   {
     key: "default",
     propLabel: 'tone="default"',
-    description: "中性深色磨砂，用于已完结 / 私下补完 / 无录播常驻",
+    description: "中性深色磨砂，用于已看完 / 已通关 / 无录播常驻",
     badge: (
       <CoverBadge
         tone="default"
@@ -147,7 +144,7 @@ const BASE_COVER_BADGE_TONES: readonly BaseToneDemo[] = [
   {
     key: "muted",
     propLabel: 'tone="muted"',
-    description: "低权重半透明磨砂，用于断章 / 暂搁 / 试玩 / 已放弃或无可用录播",
+    description: "低权重半透明磨砂，用于已搁置或无可用录播",
     badge: (
       <CoverBadge
         tone="muted"
@@ -159,7 +156,7 @@ const BASE_COVER_BADGE_TONES: readonly BaseToneDemo[] = [
           />
         }
       >
-        断章中 · 4/12
+        已搁置 · 4/12
       </CoverBadge>
     ),
   },
@@ -236,20 +233,6 @@ const WATCH_STATUS_MATRIX: readonly StatusMatrixRow<WatchWorkStatus>[] = [
     ruleNote: "单勾图标；有总集数与录播时进度条固定 100%",
   },
   {
-    rowKey: "watch-completed_offline",
-    status: "completed_offline",
-    coverTone: "default",
-    coverText: getWorkStatusLabel("completed_offline", "watch"),
-    coverIcon: (
-      <CheckCheck
-        className="size-3 shrink-0"
-        strokeWidth={2}
-        aria-hidden="true"
-      />
-    ),
-    ruleNote: "双勾图标；底沿保留真实直播观看进度百分比",
-  },
-  {
     rowKey: "watch-paused",
     status: "paused",
     coverTone: "muted",
@@ -261,21 +244,7 @@ const WATCH_STATUS_MATRIX: readonly StatusMatrixRow<WatchWorkStatus>[] = [
         aria-hidden="true"
       />
     ),
-    ruleNote: "附带断章集数；有录播且有集数时仍展示底沿进度条",
-  },
-  {
-    rowKey: "watch-dropped",
-    status: "dropped",
-    coverTone: "muted",
-    coverText: getWorkStatusLabel("dropped", "watch"),
-    coverIcon: (
-      <Ban
-        className="size-3 shrink-0 opacity-80"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
-    ),
-    ruleNote: "禁止图标；不展示底沿进度条",
+    ruleNote: "附带已搁置集数；有录播且有集数时仍展示底沿进度条",
   },
 ];
 
@@ -325,20 +294,6 @@ const GAME_STATUS_MATRIX: readonly StatusMatrixRow<GameWorkStatus>[] = [
     ruleNote: "主线通关完结，中性深色磨砂 + 单勾",
   },
   {
-    rowKey: "game-completed_offline",
-    status: "completed_offline",
-    coverTone: "default",
-    coverText: getWorkStatusLabel("completed_offline", "game"),
-    coverIcon: (
-      <CheckCheck
-        className="size-3 shrink-0"
-        strokeWidth={2}
-        aria-hidden="true"
-      />
-    ),
-    ruleNote: "台下通关补完，中性深色磨砂 + 双勾",
-  },
-  {
     rowKey: "game-recurring-live",
     status: "recurring",
     condition: "有可用录播",
@@ -369,20 +324,6 @@ const GAME_STATUS_MATRIX: readonly StatusMatrixRow<GameWorkStatus>[] = [
     ruleNote: "无可用录播时回落为 default 磨砂（区别于 in_progress 的 muted）",
   },
   {
-    rowKey: "game-tried",
-    status: "tried",
-    coverTone: "muted",
-    coverText: getWorkStatusLabel("tried", "game"),
-    coverIcon: (
-      <Compass
-        className="size-3 shrink-0 opacity-85"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
-    ),
-    ruleNote: "探索指南针图标，标识单场尝鲜或试玩",
-  },
-  {
     rowKey: "game-paused",
     status: "paused",
     coverTone: "muted",
@@ -394,21 +335,7 @@ const GAME_STATUS_MATRIX: readonly StatusMatrixRow<GameWorkStatus>[] = [
         aria-hidden="true"
       />
     ),
-    ruleNote: "暂搁弱态，页面胶囊使用 warn 语义强调待续",
-  },
-  {
-    rowKey: "game-dropped",
-    status: "dropped",
-    coverTone: "muted",
-    coverText: getWorkStatusLabel("dropped", "game"),
-    coverIcon: (
-      <Ban
-        className="size-3 shrink-0 opacity-80"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
-    ),
-    ruleNote: "已放弃禁止图标，弱态收尾",
+    ruleNote: "已搁置弱态，页面胶囊使用 warn 语义强调待续",
   },
 ];
 
@@ -517,13 +444,13 @@ export function WorksShowcase({ density }: WorksShowcaseProps) {
         icon={<Film className="size-4" strokeWidth={1.75} aria-hidden="true" />}
         title="作品组件"
         components="CoverBadge / Badge / WorkCard / WorkCompactRow / WorkCardSkeleton"
-        description="完整校验观影域 5 态与游戏域 7 态的作品封面卡、四色调封面磨砂徽标、页面与后台语义状态胶囊矩阵、16:9 横图与 2:3 竖图虚化兜底、底沿进度条、游戏进度摘要、紧凑作品行及骨架占位。"
+        description="完整校验观影域 3 态与游戏域 4 态的作品封面卡、四色调封面磨砂徽标、页面与后台语义状态胶囊矩阵、16:9 横图与 2:3 竖图虚化兜底、底沿进度条、游戏进度摘要、紧凑作品行及骨架占位。"
       />
 
       <ShowcaseItemBlock
         id="work-status-badges"
         title="CoverBadge & Badge · 全状态徽标矩阵"
-        note="在浅/深双图纹模拟封面衬底上对照四色调封面磨砂徽标，并逐项核对观影 5 态与游戏 7 态在封面端（CoverBadge）及页面/详情/后台端（Badge）的图标与语义变体。"
+        note="在浅/深双图纹模拟封面衬底上对照四色调封面磨砂徽标，并逐项核对观影 3 态与游戏 4 态在封面端（CoverBadge）及页面/详情/后台端（Badge）的图标与语义变体。"
       >
         <div className={cn("min-w-0", isCompact ? "space-y-4" : "space-y-5")}>
           {/* 1. CoverBadge 基础色调 */}
@@ -570,21 +497,21 @@ export function WorksShowcase({ density }: WorksShowcaseProps) {
             </div>
           </div>
 
-          {/* 2. 观影域 5 态对照 */}
+          {/* 2. 观影域 3 态对照 */}
           <StatusMatrixPanel
             icon={<Tv className="size-3.5" strokeWidth={1.75} />}
             title="观影域（剧集 / 电影 / 番剧）状态对照"
-            summary="5 态 · 6 种封面表现"
+            summary="3 态 · 4 种封面表现"
             domain="watch"
             rows={WATCH_STATUS_MATRIX}
             isCompact={isCompact}
           />
 
-          {/* 3. 游戏域 7 态对照 */}
+          {/* 3. 游戏域 4 态对照 */}
           <StatusMatrixPanel
             icon={<Gamepad2 className="size-3.5" strokeWidth={1.75} />}
             title="游戏域状态对照"
-            summary="7 态 · 9 种封面表现"
+            summary="4 态 · 6 种封面表现"
             domain="game"
             rows={GAME_STATUS_MATRIX}
             isCompact={isCompact}
@@ -594,8 +521,8 @@ export function WorksShowcase({ density }: WorksShowcaseProps) {
 
       <ShowcaseItemBlock
         id="work-card"
-        title="WorkCard · 观影域全 5 态、封面兜底与进度条"
-        note="正在看（18/76 + 16:9 横图 + 进度条） / 已看完（2:3 竖图虚化兜底 + 超长标题 + 100%） / 已私下补完（双勾 + 保留真实直播进度 18/76） / 断章中（4/12 + 无封面 + 右上角暂缺录播 + 零进度条） / 已放弃（禁止图标 + 零进度条）"
+        title="WorkCard · 观影域全 3 态、封面兜底与进度条"
+        note="正在看（18/76 + 16:9 横图 + 进度条） / 已看完（2:3 竖图虚化兜底 + 超长标题 + 100%） / 已搁置（4/12 + 无封面 + 右上角暂缺录播）"
       >
         <div
           className={cn(
@@ -611,8 +538,8 @@ export function WorksShowcase({ density }: WorksShowcaseProps) {
 
       <ShowcaseItemBlock
         id="work-card-game"
-        title="WorkCard · 游戏域全 7 态与进度摘要"
-        note="游玩中 / 已通关 / 已私下通关（2:3 竖图兜底 + 超长摘要截断） / 常驻 / 浅尝 / 试玩 / 暂搁 / 已放弃（无封面 + 右上角暖琥珀暂缺录播叠加）；游戏域无集数与底沿进度条，正文下方展示 progressSummary。"
+        title="WorkCard · 游戏域全 4 态与进度摘要"
+        note="游玩中 / 已通关 / 常驻 / 已搁置；游戏域无集数与底沿进度条，正文下方展示 progressSummary。"
       >
         <div
           className={cn(
