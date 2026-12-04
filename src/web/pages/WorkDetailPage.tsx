@@ -2,6 +2,7 @@ import { ArrowLeft, Film } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router";
 import { isGameCategory } from "@/shared/types";
 import {
+  FavoriteWorkButton,
   RecordingCardSkeleton,
   WorkDetailHeaderSummary,
   WorkDetailStreamsAndClips,
@@ -103,7 +104,14 @@ export function WorkDetailPage() {
           <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
           <span>{backLabel}</span>
         </Link>
-        {canEdit && <WorkEditMenu work={work} onOpen={editors.openWork} />}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <FavoriteWorkButton
+            workId={work.id}
+            title={work.title}
+            variant="button"
+          />
+          {canEdit && <WorkEditMenu work={work} onOpen={editors.openWork} />}
+        </div>
       </div>
       <WorkDetailHeaderSummary work={work} clipCount={clips.length} variant="page" editControls={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={patchWork} onOpen={editors.openWork} detail /> : undefined} />
       <WorkDetailStreamsAndClips detail={detail} headingLevel="h2" onEditStream={canEdit && editMode ? editors.openStream : undefined} />

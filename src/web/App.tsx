@@ -5,6 +5,7 @@ import { LayoutShell } from "@/web/components/LayoutShell";
 import { Button } from "@/web/components/ui";
 import { AboutPage } from "@/web/pages/AboutPage";
 import { GamesPage } from "@/web/pages/GamesPage";
+import { SearchPage } from "@/web/pages/SearchPage";
 import { StreamsPage } from "@/web/pages/StreamsPage";
 import { WorkDetailPage } from "@/web/pages/WorkDetailPage";
 import { WorksPage } from "@/web/pages/WorksPage";
@@ -57,6 +58,7 @@ export function App() {
       <Route element={<LayoutShell />}>
         <Route index element={<WorksPage />} />
         <Route path="games" element={<GamesPage />} />
+        <Route path="search" element={<SearchPage />} />
         <Route path="works/:slug" element={<WorkDetailPage />} />
         <Route path="streams" element={<StreamsPage />} />
         <Route path="about" element={<AboutPage />} />

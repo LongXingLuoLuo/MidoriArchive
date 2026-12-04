@@ -63,6 +63,7 @@
 ```text
 浏览器 ──► Caddy (HTTPS 反向代理) ──► Bun + Hono 单容器 (dist/client + API + bun:sqlite WAL + 2min 轮询)
              ├── / (?work=<slug>) , /games (?work=<slug>)       ──► 分域双主页 + 作品详情弹窗联动
+             ├── /search (?q=&scope=&work=&stream=)             ──► 全站聚合搜索首页 + 我的收藏 / 最近在看在玩概览
              ├── /works/:slug , /streams (?stream=<id>) , /about ──► 作品独立详情页 / 直播记录(含详情弹窗) / 关于页
              ├── /dev/components                                ──► [仅 DEV] 领域与 UI 组件实时画廊
              ├── /api/health                                    ──► 服务运行态与 SQLite 健康检查

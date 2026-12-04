@@ -21,6 +21,7 @@ import { CoverMedia } from "@/web/components/CoverMedia";
 import { Skeleton } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import { CoverBadge } from "./CoverBadge";
+import { FavoriteWorkButton } from "./FavoriteWorkButton";
 
 const CATEGORY_SHORT_LABEL: Record<WorkCategory, string> = {
   game: "游戏",
@@ -344,6 +345,7 @@ export function WorkCard({
     onSelect(work);
   };
   const cover = (
+    <div className="relative">
       <CoverMedia
         coverUrl={work.coverUrl}
         posterUrl={work.posterUrl}
@@ -355,32 +357,26 @@ export function WorkCard({
         priority={priority}
         className="transition-[border-color] duration-150 group-hover:border-line-strong"
       />
+      <FavoriteWorkButton
+        workId={work.id}
+        title={work.title}
+        variant="overlay"
+      />
+    </div>
   );
-  if (adminActions) return (
+
+  return (
     <div className={cn("group relative min-w-0 rounded-control", className)}>
       {cover}
       <div className="pt-2 space-y-1 min-w-0">
         <h2 className="text-sm font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
-          <Link to={`/works/${encodeURIComponent(work.slug)}`} onClick={linkClick} className="rounded-control ui-focus-ring after:content-[''] after:absolute after:inset-0 after:z-0">{work.title}</Link>
-        </h2>
-        {gameProgressSummary && <p title={gameProgressSummary} className="text-xs text-ink-secondary truncate">{gameProgressSummary}</p>}
-      </div>
-      <div className="relative z-10 mt-2 flex flex-wrap items-center gap-1">{adminActions}</div>
-    </div>
-  );
-  return (
-    <Link
-      to={`/works/${encodeURIComponent(work.slug)}`}
-      onClick={linkClick}
-      className={cn(
-        "group block min-w-0 rounded-control ui-focus-ring",
-        className,
-      )}
-    >
-      {cover}
-      <div className="pt-2 space-y-1 min-w-0">
-        <h2 className="text-sm font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
-          {work.title}
+          <Link
+            to={`/works/${encodeURIComponent(work.slug)}`}
+            onClick={linkClick}
+            className="rounded-control ui-focus-ring after:content-[''] after:absolute after:inset-0 after:z-0"
+          >
+            {work.title}
+          </Link>
         </h2>
         {gameProgressSummary && (
           <p
@@ -391,7 +387,12 @@ export function WorkCard({
           </p>
         )}
       </div>
-    </Link>
+      {adminActions && (
+        <div className="relative z-10 mt-2 flex flex-wrap items-center gap-1">
+          {adminActions}
+        </div>
+      )}
+    </div>
   );
 }
 

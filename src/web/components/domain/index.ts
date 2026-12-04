@@ -29,6 +29,11 @@ export {
 } from "./WorkCard";
 
 export {
+  FavoriteWorkButton,
+  type FavoriteWorkButtonProps,
+} from "./FavoriteWorkButton";
+
+export {
   WorkYearGrid,
   WorkGridSkeleton,
   groupWorksByFirstYear,

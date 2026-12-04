@@ -15,6 +15,7 @@ import {
   Skeleton,
 } from "@/web/components/ui";
 import { RecordingCardSkeleton } from "./RecordingCard";
+import { FavoriteWorkButton } from "./FavoriteWorkButton";
 import type { WorkCardData } from "./WorkCard";
 import {
   getWorkDetailStatusBadgeVariant,
@@ -138,29 +139,36 @@ export function WorkDetailDialog({
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
-              {headerActions}
-              {headerWork.slug && (
-                <Button
-                  asChild
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0 h-8 min-w-8 sm:h-7 sm:min-w-0 px-2 sm:px-2.5 text-ink-secondary hover:text-ink"
-                >
-                  <Link
-                    to={`/works/${encodeURIComponent(headerWork.slug)}`}
-                    state={returnTo ? { returnTo } : undefined}
-                    aria-label={`在独立页面打开：${headerWork.title}`}
-                    title="在独立页面打开"
+                {headerActions}
+                {activeDetail?.work && (
+                  <FavoriteWorkButton
+                    workId={activeDetail.work.id}
+                    title={activeDetail.work.title}
+                    variant="button"
+                  />
+                )}
+                {headerWork.slug && (
+                  <Button
+                    asChild
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0 h-8 min-w-8 sm:h-7 sm:min-w-0 px-2 sm:px-2.5 text-ink-secondary hover:text-ink"
                   >
-                    <span className="hidden sm:inline">独立页</span>
-                    <ArrowUpRight
-                      className="size-3.5"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </Link>
-                </Button>
-              )}
+                    <Link
+                      to={`/works/${encodeURIComponent(headerWork.slug)}`}
+                      state={returnTo ? { returnTo } : undefined}
+                      aria-label={`在独立页面打开：${headerWork.title}`}
+                      title="在独立页面打开"
+                    >
+                      <span className="hidden sm:inline">独立页</span>
+                      <ArrowUpRight
+                        className="size-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </Button>
+                )}
               </div>
             </div>
           ) : (
