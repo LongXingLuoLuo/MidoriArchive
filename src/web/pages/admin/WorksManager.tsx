@@ -37,6 +37,8 @@ import {
   AdminConfirmDialog,
   AdminPageHeader,
   AdminStateView,
+  WorkReclassifyModal,
+  WorkManualEditModal,
 } from "@/web/components/admin";
 import { AdminWorkCard } from "@/web/components/admin/AdminWorkCard";
 import {
@@ -59,7 +61,6 @@ import {
   WorkLookupPicker,
   type WorkLookupPickerSelection,
 } from "@/web/pages/admin/WorkLookupPicker";
-import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
   GAME_STATUSES,
@@ -69,49 +70,12 @@ import {
   getWorkCategoryLabel,
   getWorkStatusLabel,
   isAbortError,
-  parseAliasesInput,
 } from "@/web/pages/admin/adminUtils";
 
 const DOMAIN_TABS: readonly { value: WorkDomain; label: string }[] = [
   { value: "watch", label: "影音库" },
   { value: "game", label: "游戏库" },
 ];
-
-interface ManualEditFormState {
-  title: string;
-  category: WorkCategory;
-  aliasesText: string;
-  status: WorkStatus;
-  currentEpisode: string;
-  totalEpisodes: string;
-  progressSummary: string;
-  coverUrl: string;
-  posterUrl: string;
-}
-
-interface ManualEditErrors {
-  title?: string;
-  currentEpisode?: string;
-  totalEpisodes?: string;
-  coverUrl?: string;
-  posterUrl?: string;
-}
-
-function workToManualEditForm(work: WorkDto): ManualEditFormState {
-  return {
-    title: work.title,
-    category: work.category,
-    aliasesText: work.aliases.join("，"),
-    status: work.status,
-    currentEpisode:
-      work.currentEpisode !== null ? String(work.currentEpisode) : "",
-    totalEpisodes:
-      work.totalEpisodes !== null ? String(work.totalEpisodes) : "",
-    progressSummary: work.progressSummary ?? "",
-    coverUrl: work.coverUrl ?? "",
-    posterUrl: work.posterUrl ?? "",
-  };
-}
 
 export function WorksManager() {
   const [activeDomain, setActiveDomain] = useState<WorkDomain>("watch");
@@ -154,25 +118,10 @@ export function WorksManager() {
   const [reclassifyingWork, setReclassifyingWork] = useState<WorkDto | null>(
     null,
   );
-  const [reclassifyCategory, setReclassifyCategory] =
-    useState<WorkCategory>("anime");
-  const [reclassifyStatus, setReclassifyStatus] =
-    useState<WorkStatus>("in_progress");
-  const [reclassifyProgressSummary, setReclassifyProgressSummary] =
-    useState("");
-  const [savingReclassify, setSavingReclassify] = useState(false);
-
   // 手动录入冷门作品：完整「编辑」弹窗
   const [editingManualWork, setEditingManualWork] = useState<WorkDto | null>(
     null,
   );
-  const [manualEditForm, setManualEditForm] =
-    useState<ManualEditFormState | null>(null);
-  const [manualEditErrors, setManualEditErrors] = useState<ManualEditErrors>(
-    {},
-  );
-  const [savingManualEdit, setSavingManualEdit] = useState(false);
-
   // 独立「换图」、「换源」与「管理切片」弹窗
   const [artworkWork, setArtworkWork] = useState<WorkDto | null>(null);
   const [rebindWork, setRebindWork] = useState<WorkDto | null>(null);
@@ -206,10 +155,12 @@ export function WorksManager() {
     setFetching(true);
     setLoadError(null);
     try {
+      const hasSearchQuery = Boolean(debouncedQuery);
       const items = await listWorks(
         {
-          group: activeDomain,
-          category: activeDomain === "watch" ? categoryFilter : "",
+          group: hasSearchQuery ? "" : activeDomain,
+          category:
+            !hasSearchQuery && activeDomain === "watch" ? categoryFilter : "",
           status: statusFilter,
           q: debouncedQuery,
           hasActiveVideo: onlyActiveVideo,
@@ -472,140 +423,6 @@ export function WorksManager() {
     }
   };
 
-  // ==================== 托管作品：轻量「改分类」 ====================
-  const openReclassifyModal = (work: WorkDto) => {
-    setReclassifyingWork(work);
-    setReclassifyCategory(work.category);
-    setReclassifyStatus(
-      isWorkStatusAllowed(work.category, work.status)
-        ? work.status
-        : "in_progress",
-    );
-    setReclassifyProgressSummary(work.progressSummary ?? "");
-  };
-
-  const handleReclassifyCategoryChange = (nextCategory: WorkCategory) => {
-    setReclassifyCategory(nextCategory);
-    if (!isWorkStatusAllowed(nextCategory, reclassifyStatus)) {
-      setReclassifyStatus("in_progress");
-    }
-  };
-
-  const handleReclassifySubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!reclassifyingWork) return;
-    setSavingReclassify(true);
-    try {
-      const isGameTarget = isGameCategory(reclassifyCategory);
-      const updated = await updateWork(reclassifyingWork.id, {
-        category: reclassifyCategory,
-        status: reclassifyStatus,
-        ...(isGameTarget
-          ? { progressSummary: reclassifyProgressSummary.trim() || null }
-          : {}),
-      });
-      toast.success(
-        `已将《${updated.title}》调整为「${getWorkCategoryLabel(updated.category)}」`,
-      );
-      setReclassifyingWork(null);
-      await loadWorks();
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setSavingReclassify(false);
-    }
-  };
-
-  // ==================== 手动作品：完整「编辑」 ====================
-  const openManualEditModal = (work: WorkDto) => {
-    setEditingManualWork(work);
-    setManualEditForm(workToManualEditForm(work));
-    setManualEditErrors({});
-  };
-
-  const handleManualEditSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editingManualWork || !manualEditForm) return;
-    const errors: ManualEditErrors = {};
-    const isGameTarget = isGameCategory(manualEditForm.category);
-
-    const trimmedTitle = manualEditForm.title.trim();
-    if (!trimmedTitle) errors.title = "请填写作品名称";
-
-    let currentEpisodeNum: number | null = null;
-    let totalEpisodesNum: number | null = null;
-    if (!isGameTarget) {
-      const trimmedCur = manualEditForm.currentEpisode.trim();
-      if (trimmedCur) {
-        const parsed = Number(trimmedCur);
-        if (!Number.isSafeInteger(parsed) || parsed < 0) {
-          errors.currentEpisode = "已看集数需为非负整数";
-        } else {
-          currentEpisodeNum = parsed;
-        }
-      }
-
-      const trimmedEp = manualEditForm.totalEpisodes.trim();
-      if (trimmedEp) {
-        const parsed = Number(trimmedEp);
-        if (!Number.isSafeInteger(parsed) || parsed < 1) {
-          errors.totalEpisodes = "总集数需为正整数";
-        } else {
-          totalEpisodesNum = parsed;
-        }
-      }
-    }
-
-    const trimmedCover = manualEditForm.coverUrl.trim();
-    if (
-      trimmedCover &&
-      !/^https?:\/\//i.test(trimmedCover) &&
-      !trimmedCover.startsWith("/")
-    ) {
-      errors.coverUrl = "横图 URL 需为 http(s) 链接或站内相对路径";
-    }
-
-    const trimmedPoster = manualEditForm.posterUrl.trim();
-    if (
-      trimmedPoster &&
-      !/^https?:\/\//i.test(trimmedPoster) &&
-      !trimmedPoster.startsWith("/")
-    ) {
-      errors.posterUrl = "竖图 URL 需为 http(s) 链接或站内相对路径";
-    }
-
-    if (Object.keys(errors).length > 0) {
-      setManualEditErrors(errors);
-      return;
-    }
-
-    setManualEditErrors({});
-    setSavingManualEdit(true);
-    try {
-      const updated = await updateWork(editingManualWork.id, {
-        title: trimmedTitle,
-        category: manualEditForm.category,
-        aliases: parseAliasesInput(manualEditForm.aliasesText),
-        status: manualEditForm.status,
-        currentEpisode: isGameTarget ? null : currentEpisodeNum,
-        totalEpisodes: isGameTarget ? null : totalEpisodesNum,
-        progressSummary: isGameTarget
-          ? manualEditForm.progressSummary.trim() || null
-          : null,
-        coverUrl: trimmedCover || null,
-        posterUrl: trimmedPoster || null,
-      });
-      toast.success(`已保存《${updated.title}》的修改`);
-      setEditingManualWork(null);
-      setManualEditForm(null);
-      await loadWorks();
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setSavingManualEdit(false);
-    }
-  };
-
   // ==================== 删除作品（AlertDialog 确认） ====================
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -637,7 +454,7 @@ export function WorksManager() {
     <div className="space-y-4 min-w-0">
       {/* 顶部合并页头 + 左锚定一体化控制栏（确保切换域与筛选时搜索框 0px 漂移） */}
       <AdminPageHeader
-        title="作品微调"
+        title="作品库"
         count={hasLoaded && works.length > 0 ? `${works.length} 部` : null}
         titleIndicator={
           showRefreshing && fetching ? (
@@ -723,11 +540,7 @@ export function WorksManager() {
               />
               <input
                 type="search"
-                aria-label={
-                  isGameDomain
-                    ? "搜索游戏名称、别称或 Slug"
-                    : "搜索影音名称、别称或 Slug"
-                }
+                aria-label="搜索作品名称、别称或 Slug"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -736,11 +549,7 @@ export function WorksManager() {
                     setDebouncedQuery(searchInput.trim());
                   }
                 }}
-                placeholder={
-                  isGameDomain
-                    ? "搜索游戏、别称或 Slug..."
-                    : "搜索名称、别称或 Slug..."
-                }
+                placeholder="搜索作品、别称或 Slug..."
                 className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
               />
               {searchInput ? (
@@ -937,8 +746,8 @@ export function WorksManager() {
                 onOpenArtwork={setArtworkWork}
                 onOpenRebind={setRebindWork}
                 onOpenClips={setClipsModalWork}
-                onOpenReclassify={openReclassifyModal}
-                onOpenEdit={openManualEditModal}
+                onOpenReclassify={setReclassifyingWork}
+                onOpenEdit={setEditingManualWork}
                 onRequestDelete={setDeleteTarget}
               />
             ))}
@@ -952,18 +761,13 @@ export function WorksManager() {
         onClose={() => {
           if (!creatingWorks) setCreateModalOpen(false);
         }}
-        title={isGameDomain ? "添加游戏作品" : "添加影音作品"}
-        subtitle={
-          isGameDomain
-            ? "检索 Steam / Bangumi 游戏目录批量勾选入库，冷门游戏支持手动录入。"
-            : "检索 Bangumi / TMDB 影音目录批量勾选入库，冷门作品支持手动录入。"
-        }
+        title="添加作品"
+        subtitle="检索 Bangumi / TMDB / Steam 作品目录批量勾选入库，冷门作品支持手动录入。"
         size="lg"
         bodyClassName="flex flex-col"
       >
         <WorkLookupPicker
           mode="works"
-          lockedDomain={activeDomain}
           submitting={creatingWorks}
           onConfirmSelection={handleBatchCreateSelection}
           onManualCreate={handleManualCreate}
@@ -971,503 +775,22 @@ export function WorksManager() {
         />
       </AdminModal>
 
-      {/* 弹窗 2：托管作品「改分类」 */}
-      <AdminModal
-        open={Boolean(reclassifyingWork)}
-        onClose={() => {
-          if (!savingReclassify) setReclassifyingWork(null);
+      <WorkReclassifyModal
+        work={reclassifyingWork}
+        onClose={() => setReclassifyingWork(null)}
+        onUpdated={async (updated) => {
+          toast.success(`已将《${updated.title}》调整为「${getWorkCategoryLabel(updated.category)}」`);
+          await loadWorks();
         }}
-        title="调整作品分类与状态"
-        subtitle="外部托管作品可按需调整分类、状态与游戏进度摘要。"
-        size="sm"
-        footer={
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={savingReclassify}
-              onClick={() => setReclassifyingWork(null)}
-            >
-              取消
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              form="reclassify-work-form"
-              disabled={savingReclassify}
-            >
-              {savingReclassify ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              保存调整
-            </Button>
-          </>
-        }
-      >
-        {reclassifyingWork ? (
-          <form
-            id="reclassify-work-form"
-            onSubmit={handleReclassifySubmit}
-            className="space-y-4"
-          >
-            <div className="flex items-center gap-3 pb-3 border-b border-line min-w-0">
-              <WorkPosterThumb
-                coverUrl={reclassifyingWork.coverUrl}
-                posterUrl={reclassifyingWork.posterUrl}
-                title={reclassifyingWork.title}
-                categoryLabel={getWorkCategoryLabel(reclassifyingWork.category)}
-                size="sm"
-              />
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="text-[13px] font-medium text-ink truncate">
-                  {reclassifyingWork.title}
-                </p>
-                {reclassifyingWork.externalRef ? (
-                  <p className="text-xs font-mono text-ink-muted truncate">
-                    {reclassifyingWork.externalRef}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-ink-secondary">
-                  作品分类
-                </label>
-                <Select
-                  value={reclassifyCategory}
-                  onValueChange={(val) =>
-                    handleReclassifyCategoryChange(val as WorkCategory)
-                  }
-                >
-                  <SelectTrigger aria-label="选择作品分类">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WORK_CATEGORIES.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {getWorkCategoryLabel(cat)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-ink-secondary">
-                  {isGameCategory(reclassifyCategory) ? "游玩状态" : "追更状态"}
-                </label>
-                <Select
-                  value={reclassifyStatus}
-                  onValueChange={(val) =>
-                    setReclassifyStatus(val as WorkStatus)
-                  }
-                >
-                  <SelectTrigger
-                    aria-label={
-                      isGameCategory(reclassifyCategory)
-                        ? "选择游玩状态"
-                        : "选择追更状态"
-                    }
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getAllowedWorkStatuses(reclassifyCategory).map((st) => (
-                      <SelectItem key={st} value={st}>
-                        {getWorkStatusLabel(st, reclassifyCategory)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {isGameCategory(reclassifyCategory) ? (
-              <div className="space-y-1">
-                <label
-                  htmlFor="reclassify-progress-summary"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  进度摘要（选填）
-                </label>
-                <Input
-                  id="reclassify-progress-summary"
-                  placeholder="一句进度摘要，如：一周目通关 · DLC 进行中"
-                  value={reclassifyProgressSummary}
-                  onChange={(e) => setReclassifyProgressSummary(e.target.value)}
-                />
-              </div>
-            ) : null}
-          </form>
-        ) : null}
-      </AdminModal>
-
-      {/* 弹窗 3：手动作品完整编辑 */}
-      <AdminModal
-        open={Boolean(editingManualWork && manualEditForm)}
-        onClose={() => {
-          if (!savingManualEdit) {
-            setEditingManualWork(null);
-            setManualEditForm(null);
-          }
+      />
+      <WorkManualEditModal
+        work={editingManualWork}
+        onClose={() => setEditingManualWork(null)}
+        onUpdated={async (updated) => {
+          toast.success(`已保存《${updated.title}》的修改`);
+          await loadWorks();
         }}
-        title="编辑手动录入作品"
-        subtitle="可修改冷门手动作品的基础元数据、进度信息与双图链接。"
-        size="md"
-        footer={
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={savingManualEdit}
-              onClick={() => {
-                setEditingManualWork(null);
-                setManualEditForm(null);
-              }}
-            >
-              取消
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              form="manual-edit-work-form"
-              disabled={savingManualEdit}
-            >
-              {savingManualEdit ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              保存修改
-            </Button>
-          </>
-        }
-      >
-        {manualEditForm ? (
-          <form
-            id="manual-edit-work-form"
-            onSubmit={handleManualEditSubmit}
-            className="space-y-4"
-            noValidate
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-              <div className="sm:col-span-6 space-y-1">
-                <label
-                  htmlFor="edit-manual-title"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  作品名称 *
-                </label>
-                <Input
-                  id="edit-manual-title"
-                  aria-invalid={Boolean(manualEditErrors.title)}
-                  value={manualEditForm.title}
-                  onChange={(e) => {
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, title: e.target.value } : prev,
-                    );
-                    if (manualEditErrors.title) {
-                      setManualEditErrors((prev) => ({
-                        ...prev,
-                        title: undefined,
-                      }));
-                    }
-                  }}
-                />
-                {manualEditErrors.title ? (
-                  <p className="text-xs text-status-danger">
-                    {manualEditErrors.title}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="sm:col-span-3 space-y-1">
-                <label className="block text-xs font-medium text-ink-secondary">
-                  作品分类 *
-                </label>
-                <Select
-                  value={manualEditForm.category}
-                  onValueChange={(val) => {
-                    const nextCat = val as WorkCategory;
-                    setManualEditForm((prev) => {
-                      if (!prev) return prev;
-                      const nextStatus = isWorkStatusAllowed(
-                        nextCat,
-                        prev.status,
-                      )
-                        ? prev.status
-                        : "in_progress";
-                      return { ...prev, category: nextCat, status: nextStatus };
-                    });
-                    if (isGameCategory(nextCat)) {
-                      setManualEditErrors((prev) => ({
-                        ...prev,
-                        currentEpisode: undefined,
-                        totalEpisodes: undefined,
-                      }));
-                    }
-                  }}
-                >
-                  <SelectTrigger aria-label="选择作品分类">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WORK_CATEGORIES.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {getWorkCategoryLabel(cat)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="sm:col-span-3 space-y-1">
-                <label className="block text-xs font-medium text-ink-secondary">
-                  {isGameCategory(manualEditForm.category)
-                    ? "游玩状态"
-                    : "追更状态"}
-                </label>
-                <Select
-                  value={manualEditForm.status}
-                  onValueChange={(val) =>
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, status: val as WorkStatus } : prev,
-                    )
-                  }
-                >
-                  <SelectTrigger
-                    aria-label={
-                      isGameCategory(manualEditForm.category)
-                        ? "选择游玩状态"
-                        : "选择追更状态"
-                    }
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getAllowedWorkStatuses(manualEditForm.category).map(
-                      (st) => (
-                        <SelectItem key={st} value={st}>
-                          {getWorkStatusLabel(st, manualEditForm.category)}
-                        </SelectItem>
-                      ),
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {isGameCategory(manualEditForm.category) ? (
-                <div className="sm:col-span-6 space-y-1">
-                  <label
-                    htmlFor="edit-manual-summary"
-                    className="block text-xs font-medium text-ink-secondary"
-                  >
-                    进度摘要（选填）
-                  </label>
-                  <Input
-                    id="edit-manual-summary"
-                    placeholder="一句进度摘要，如：一周目通关 · DLC 进行中"
-                    value={manualEditForm.progressSummary}
-                    onChange={(e) =>
-                      setManualEditForm((prev) =>
-                        prev
-                          ? { ...prev, progressSummary: e.target.value }
-                          : prev,
-                      )
-                    }
-                  />
-                </div>
-              ) : (
-                <>
-                  <div className="sm:col-span-3 space-y-1">
-                    <label
-                      htmlFor="edit-manual-cur"
-                      className="block text-xs font-medium text-ink-secondary"
-                    >
-                      已看集数
-                    </label>
-                    <Input
-                      id="edit-manual-cur"
-                      type="number"
-                      min={0}
-                      step={1}
-                      aria-invalid={Boolean(manualEditErrors.currentEpisode)}
-                      value={manualEditForm.currentEpisode}
-                      onChange={(e) => {
-                        setManualEditForm((prev) =>
-                          prev
-                            ? { ...prev, currentEpisode: e.target.value }
-                            : prev,
-                        );
-                        if (manualEditErrors.currentEpisode) {
-                          setManualEditErrors((prev) => ({
-                            ...prev,
-                            currentEpisode: undefined,
-                          }));
-                        }
-                      }}
-                      className="font-mono tabular-nums"
-                    />
-                    {manualEditErrors.currentEpisode ? (
-                      <p className="text-xs text-status-danger">
-                        {manualEditErrors.currentEpisode}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="sm:col-span-3 space-y-1">
-                    <label
-                      htmlFor="edit-manual-ep"
-                      className="block text-xs font-medium text-ink-secondary"
-                    >
-                      总集数（选填）
-                    </label>
-                    <Input
-                      id="edit-manual-ep"
-                      type="number"
-                      min={1}
-                      step={1}
-                      aria-invalid={Boolean(manualEditErrors.totalEpisodes)}
-                      value={manualEditForm.totalEpisodes}
-                      onChange={(e) => {
-                        setManualEditForm((prev) =>
-                          prev
-                            ? { ...prev, totalEpisodes: e.target.value }
-                            : prev,
-                        );
-                        if (manualEditErrors.totalEpisodes) {
-                          setManualEditErrors((prev) => ({
-                            ...prev,
-                            totalEpisodes: undefined,
-                          }));
-                        }
-                      }}
-                      className="font-mono tabular-nums"
-                    />
-                    {manualEditErrors.totalEpisodes ? (
-                      <p className="text-xs text-status-danger">
-                        {manualEditErrors.totalEpisodes}
-                      </p>
-                    ) : null}
-                  </div>
-                </>
-              )}
-
-              <div className="sm:col-span-6 space-y-1">
-                <label
-                  htmlFor="edit-manual-aliases"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  别称 / 原名（逗号分隔）
-                </label>
-                <Input
-                  id="edit-manual-aliases"
-                  value={manualEditForm.aliasesText}
-                  onChange={(e) =>
-                    setManualEditForm((prev) =>
-                      prev ? { ...prev, aliasesText: e.target.value } : prev,
-                    )
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="border-t border-line pt-4 space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <WorkPosterThumb
-                  orientation="landscape"
-                  coverUrl={manualEditForm.coverUrl}
-                  posterUrl={null}
-                  title={manualEditForm.title}
-                  categoryLabel="16:9 横图"
-                  size="md"
-                />
-                <div className="flex-1 min-w-0 space-y-1">
-                  <label
-                    htmlFor="edit-manual-cover"
-                    className="block text-xs font-medium text-ink-secondary"
-                  >
-                    横版封面 URL（16:9，选填）
-                  </label>
-                  <Input
-                    id="edit-manual-cover"
-                    type="url"
-                    placeholder="https://..."
-                    aria-invalid={Boolean(manualEditErrors.coverUrl)}
-                    value={manualEditForm.coverUrl}
-                    onChange={(e) => {
-                      setManualEditForm((prev) =>
-                        prev ? { ...prev, coverUrl: e.target.value } : prev,
-                      );
-                      if (manualEditErrors.coverUrl) {
-                        setManualEditErrors((prev) => ({
-                          ...prev,
-                          coverUrl: undefined,
-                        }));
-                      }
-                    }}
-                    className="font-mono text-xs"
-                  />
-                  {manualEditErrors.coverUrl ? (
-                    <p className="text-xs text-status-danger">
-                      {manualEditErrors.coverUrl}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center pt-3 border-t border-line">
-                <WorkPosterThumb
-                  orientation="portrait"
-                  posterUrl={manualEditForm.posterUrl}
-                  coverUrl={null}
-                  title={manualEditForm.title}
-                  categoryLabel="2:3 竖图"
-                  size="sm"
-                />
-                <div className="flex-1 min-w-0 space-y-1">
-                  <label
-                    htmlFor="edit-manual-poster"
-                    className="block text-xs font-medium text-ink-secondary"
-                  >
-                    竖版海报 URL（2:3，选填）
-                  </label>
-                  <Input
-                    id="edit-manual-poster"
-                    type="url"
-                    placeholder="https://..."
-                    aria-invalid={Boolean(manualEditErrors.posterUrl)}
-                    value={manualEditForm.posterUrl}
-                    onChange={(e) => {
-                      setManualEditForm((prev) =>
-                        prev ? { ...prev, posterUrl: e.target.value } : prev,
-                      );
-                      if (manualEditErrors.posterUrl) {
-                        setManualEditErrors((prev) => ({
-                          ...prev,
-                          posterUrl: undefined,
-                        }));
-                      }
-                    }}
-                    className="font-mono text-xs"
-                  />
-                  {manualEditErrors.posterUrl ? (
-                    <p className="text-xs text-status-danger">
-                      {manualEditErrors.posterUrl}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </form>
-        ) : null}
-      </AdminModal>
+      />
 
       {/* 弹窗 4：换图 */}
       <WorkArtworkModal
