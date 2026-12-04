@@ -17,6 +17,8 @@ import { BilibiliLookupError, fetchBilibiliVideoMetadata, fetchBilibiliUserProfi
 import { pollBilibiliLiveStatus, queryAdminLiveSessions, upsertLiveSessions } from "../services/liveSessions";
 import { requireOwner } from "../middleware/auth";
 import { recordAdminAudit } from "../services/adminAudit";
+import { adminSuggestionQuerySchema, adminSuggestionReviewSchema } from "../services/suggestionInput";
+import { deleteAdminSuggestion, getAdminSuggestionCounts, listAdminSuggestions, reviewAdminSuggestion, SuggestionError } from "../services/suggestions";
 import type { AdminAuditTargetType } from "../../shared/types";
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -89,6 +91,11 @@ async function checkBlocked(database: DbClient, data: { uid?: string | null; bvi
 }
 adminRoutes.onError((error, c) => {
   if (error instanceof ApiError) return c.json({ ok: false, error: error.message, ...(error.details ? { details: error.details } : {}) }, error.status);
+  if (error instanceof SuggestionError) return c.json({
+    ok: false, error: error.message,
+    ...(error.code ? { code: error.code } : {}),
+    ...(error.details ? { details: error.details } : {}),
+  }, error.status);
   if (error instanceof BilibiliLookupError) return c.json({ ok: false, error: error.message }, error.status);
   if (isUniqueConstraintError(error)) return c.json({ ok: false, error: "Unique constraint conflict" }, 409);
   return c.json({ ok: false, error: "Internal Server Error" }, 500);
@@ -96,6 +103,17 @@ adminRoutes.onError((error, c) => {
 adminRoutes.use("*", async (c, next) => { if (!getRequestDb(c)) return c.json({ ok: false, error: "Database is not configured" }, 503); await next(); });
 adminRoutes.use("/settings", requireOwner);
 adminRoutes.use("/settings/*", requireOwner);
+
+adminRoutes.get("/suggestions", c => {
+  const query = adminSuggestionQuerySchema.safeParse(c.req.query());
+  if (!query.success) invalid("反馈查询参数无效");
+  return c.json(listAdminSuggestions(db(c), query.data));
+});
+adminRoutes.get("/suggestions/counts", c => c.json({ ok: true, statusCounts: getAdminSuggestionCounts(db(c)) }));
+adminRoutes.post("/suggestions/:id/review", async c => c.json(await reviewAdminSuggestion(
+  db(c), c.get("adminUser")!, c.req.param("id"), await body(c, adminSuggestionReviewSchema),
+)));
+adminRoutes.delete("/suggestions/:id", c => c.json(deleteAdminSuggestion(db(c), c.get("adminUser")!, c.req.param("id"))));
 
 adminRoutes.get("/settings/work-lookup", async c => c.json({ ok: true, ...await getWorkLookupConfig(db(c)) }));
 adminRoutes.put("/settings/work-lookup", async c => { const result = await saveWorkLookupConfig(db(c), await body(c, workLookupConfigPatchSchema)); audit(c, "settings.update", "settings", "work-lookup", "作品检索配置"); return c.json({ ok: true, ...result }); });

@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   Check,
   HeartHandshake,
+  History,
+  MessageSquarePlus,
   RotateCcw,
   Scale,
   ShieldCheck,
@@ -12,8 +14,12 @@ import {
 import { siteConfig } from "@/config/site.config";
 import type { PublicAboutDto } from "@/shared/types";
 import { fetchPublicAbout, isAbortError } from "@/web/api/public";
-import { BiliUserCard } from "@/web/components/domain";
-import { Button, Skeleton } from "@/web/components/ui";
+import { BiliUserCard, FeedbackDialog } from "@/web/components/domain";
+import { Badge, Button, Skeleton } from "@/web/components/ui";
+import {
+  FEEDBACK_RECEIPTS_CHANGED_EVENT,
+  loadFeedbackReceipts,
+} from "@/web/lib/feedbackReceipts";
 
 const ROLE_LABEL = { archiver: "录播员", clipper: "切片同好" } as const;
 
@@ -104,6 +110,20 @@ export function AboutPage() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackTab, setFeedbackTab] = useState<"submit" | "receipts">(
+    "submit",
+  );
+  const [receiptCount, setReceiptCount] = useState(0);
+
+  useEffect(() => {
+    const syncCount = () => setReceiptCount(loadFeedbackReceipts().length);
+    syncCount();
+    window.addEventListener(FEEDBACK_RECEIPTS_CHANGED_EVENT, syncCount);
+    return () => {
+      window.removeEventListener(FEEDBACK_RECEIPTS_CHANGED_EVENT, syncCount);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -280,7 +300,72 @@ export function AboutPage() {
         )}
       </section>
 
-      {/* 4. 温和 Opt-out 说明 */}
+      {/* 4. 粉丝反馈与协助 */}
+      <section
+        aria-labelledby="about-feedback-heading"
+        className="border-t border-line pt-7 space-y-4"
+      >
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <MessageSquarePlus
+              className="size-4 text-ink-muted shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <h2
+              id="about-feedback-heading"
+              className="text-base sm:text-lg font-semibold ui-display-heading"
+            >
+              反馈与协助
+            </h2>
+          </div>
+          <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+            发现漏场、失效链接、作品进度偏差，或有页面改进建议，欢迎免登录提交反馈；回执保存在当前浏览器，可随时查看处理进展与站长回复。
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setFeedbackTab("submit");
+              setFeedbackOpen(true);
+            }}
+          >
+            <MessageSquarePlus
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>提交反馈</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setFeedbackTab("receipts");
+              setFeedbackOpen(true);
+            }}
+          >
+            <History
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>查看我的反馈记录</span>
+            {receiptCount > 0 && (
+              <Badge variant="default" className="ml-0.5 tabular-nums">
+                {receiptCount}
+              </Badge>
+            )}
+          </Button>
+        </div>
+      </section>
+
+      {/* 5. 温和 Opt-out 说明 */}
       <section
         aria-labelledby="about-optout-heading"
         className="border-t border-line pt-7 space-y-4"
@@ -400,6 +485,13 @@ export function AboutPage() {
           无官方隶属或认证关系。
         </p>
       </section>
+
+      <FeedbackDialog
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
+        context={{ kind: "site" }}
+        initialTab={feedbackTab}
+      />
     </div>
   );
 }

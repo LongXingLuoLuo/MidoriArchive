@@ -3,7 +3,7 @@ import { normalizeBvid } from "../../shared/bilibili";
 import { groupStreamVideos } from "../../shared/videoSources";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
 import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
-import type { DbClient } from "../db";
+import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { AdminUser } from "../../shared/types";
 import { recordAdminAudit } from "./adminAudit";
@@ -140,11 +140,11 @@ export function normalizeBlockTarget(type: BlocklistTargetType, value: string): 
   if (type === "bvid") return normalizeBvid(value);
   const uid = value.trim(); return /^\d+$/.test(uid) ? uid : null;
 }
-export async function isBlocked(db: DbClient, input: { uid?: string | null; bvid?: string | null }): Promise<boolean> {
+export function isBlocked(db: DbClient | DbTransaction, input: { uid?: string | null; bvid?: string | null }): boolean {
   for (const type of ["uid", "bvid"] as const) {
     const raw = input[type]; if (!raw) continue;
     const value = normalizeBlockTarget(type, raw); if (!value) continue;
-    const [row] = await db.select().from(blocklist).where(and(eq(blocklist.targetType, type), eq(blocklist.targetValue, value)));
+    const row = db.select().from(blocklist).where(and(eq(blocklist.targetType, type), eq(blocklist.targetValue, value))).get();
     if (row) return true;
   }
   return false;

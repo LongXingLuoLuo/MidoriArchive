@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Layers,
   ListVideo,
+  MessageSquarePlus,
   RotateCcw,
   Scissors,
   User,
@@ -41,6 +42,7 @@ import {
 import { cn } from "@/web/lib/utils";
 import { BiliUserChip } from "./BiliUser";
 import { ClipCollectionPanel } from "./ClipCollectionPanel";
+import { FeedbackDialog } from "./FeedbackDialog";
 import {
   BrokenRecordingsDisclosure,
   RecordingMissingNotice,
@@ -335,6 +337,11 @@ export function StreamDetailDialog({
   const [expandedChapters, setExpandedChapters] = useState<
     Record<string, boolean>
   >({});
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) setFeedbackOpen(false);
+  }, [open]);
 
   const activeTab: StreamDetailTab =
     tabState.streamId === activeStreamId ? tabState.tab : defaultTab;
@@ -613,62 +620,77 @@ export function StreamDetailDialog({
   ) : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="3xl" align="top" className="max-w-3xl">
-        <DialogHeader className={headerActions && activeDetail ? "pr-12" : undefined}>
-          {activeDetail ? (
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted tabular-nums">
-                  <span className="font-medium text-ink-secondary">
-                    {formattedDateWithWeekday}
-                  </span>
-                  {activeDetail.startTime && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="text-line-strong select-none"
-                      >
-                        ·
-                      </span>
-                      <span>{activeDetail.startTime} 开播</span>
-                    </>
-                  )}
-                  {durationLabel && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="text-line-strong select-none"
-                      >
-                        ·
-                      </span>
-                      <span>{durationLabel}</span>
-                    </>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent size="3xl" align="top" className="max-w-3xl">
+          <DialogHeader className={activeDetail ? "pr-12 sm:pr-14" : undefined}>
+            {activeDetail ? (
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted tabular-nums">
+                    <span className="font-medium text-ink-secondary">
+                      {formattedDateWithWeekday}
+                    </span>
+                    {activeDetail.startTime && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="text-line-strong select-none"
+                        >
+                          ·
+                        </span>
+                        <span>{activeDetail.startTime} 开播</span>
+                      </>
+                    )}
+                    {durationLabel && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="text-line-strong select-none"
+                        >
+                          ·
+                        </span>
+                        <span>{durationLabel}</span>
+                      </>
+                    )}
+                  </div>
+                  <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug break-words">
+                    {activeDetail.title}
+                  </DialogTitle>
+                  <DialogDescription className="sr-only">
+                    单场直播详情与录播源列表
+                  </DialogDescription>
+                  {activeDetail.quickTags.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {activeDetail.quickTags.map((tag) => (
+                        <Badge key={tag} variant="default">
+                          {tag}
+                        </Badge>
+                      ))}
+                    </div>
                   )}
                 </div>
-                <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug break-words">
-                  {activeDetail.title}
-                </DialogTitle>
-                <DialogDescription className="sr-only">
-                  单场直播详情与录播源列表
-                </DialogDescription>
-                {activeDetail.quickTags.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {activeDetail.quickTags.map((tag) => (
-                      <Badge key={tag} variant="default">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {headerActions ? (
                 <div className="flex items-center gap-1.5 shrink-0 -mt-0.5 sm:-mt-1">
                   {headerActions}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setFeedbackOpen(true)}
+                    aria-label={`纠错或补充本场资料：${activeDetail.title}`}
+                    title="纠错 / 补充"
+                    className="h-8 sm:h-7 px-2 sm:px-2.5 gap-1.5 text-ink-secondary hover:text-ink shrink-0"
+                  >
+                    <MessageSquarePlus
+                      className="size-3.5 shrink-0"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span className="hidden sm:inline">纠错 / 补充</span>
+                  </Button>
                 </div>
-              ) : null}
-            </div>
-          ) : (
+              </div>
+            ) : (
             <>
               <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug pr-8">
                 直播场次详情
@@ -873,5 +895,14 @@ export function StreamDetailDialog({
         </DialogBody>
       </DialogContent>
     </Dialog>
+
+    {activeDetail && (
+      <FeedbackDialog
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
+        context={{ kind: "stream", detail: activeDetail }}
+      />
+    )}
+    </>
   );
 }

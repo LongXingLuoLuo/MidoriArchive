@@ -130,6 +130,11 @@ export {
 
 export { WorkDetailDialog, type WorkDetailDialogProps } from "./WorkDetailDialog";
 export {
+  FeedbackDialog,
+  type FeedbackDialogProps,
+  type FeedbackContext,
+} from "./FeedbackDialog";
+export {
   WorkDetailHeaderSummary,
   type WorkDetailHeaderSummaryProps,
   WorkDetailStreamsAndClips,

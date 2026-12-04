@@ -26,8 +26,53 @@ export type AdminStreamStatusCounts = Record<StreamStatus, number>;
 export type VideoAvailability = "active" | "broken";
 export type TrackedUpRole = "archiver" | "clipper";
 export type BlocklistTargetType = "uid" | "bvid";
-export type SuggestionType = "progress_update" | "add_source" | "report_broken" | "correction";
+export const SUGGESTION_TYPE_VALUES = ["report_broken", "add_source", "progress_update", "correction", "site_feedback"] as const;
+export type SuggestionType = (typeof SUGGESTION_TYPE_VALUES)[number];
 export type SuggestionStatus = "pending" | "approved" | "rejected";
+export const SUGGESTION_TOPIC_VALUES = ["missing_stream", "bug", "feature_request", "other"] as const;
+export type SuggestionTopic = (typeof SUGGESTION_TOPIC_VALUES)[number];
+export interface SuggestionSubmitter { name?: string | null; uid?: string | null }
+export interface SuggestionPayload {
+  submitter?: SuggestionSubmitter;
+  pageUrl?: string;
+  note?: string;
+  targetKind?: "stream_video" | "clip";
+  targetSourceId?: string;
+  bvid?: string;
+  mode?: "progress" | "chapter_notes";
+  episodeEnd?: number;
+  currentEpisode?: number;
+  progressSummary?: string;
+  progressNote?: string;
+  timelineText?: string;
+  field?: string;
+  suggestedValue?: string;
+  reason?: string;
+  topic?: SuggestionTopic;
+  streamDate?: string;
+  summary?: string;
+}
+export interface SuggestionChallengeDto { turnstileSiteKey: string | null; mathChallenge: { token: string; prompt: string } | null }
+export interface SuggestionSubmitResponse { ok: true; id: string; receiptToken: string; merged: boolean; reportCount: number }
+export interface SuggestionReceiptQueryItem { id: string; receiptToken: string }
+export interface SuggestionReceiptDto {
+  id: string; type: SuggestionType; status: SuggestionStatus; reviewNote: string | null; reportCount: number;
+  contextLabel: string; summaryPreview: string; createdAt: string; updatedAt: string;
+}
+export type AdminSuggestionStatusCounts = Record<SuggestionStatus, number>;
+export interface AdminSuggestionDto {
+  id: string; type: SuggestionType; status: SuggestionStatus;
+  targetWorkId: string | null; targetWorkTitle: string | null; targetWorkSlug: string | null; targetWorkCategory: WorkCategory | null;
+  targetStreamId: string | null; targetStreamTitle: string | null; targetStreamDate: string | null;
+  payload: SuggestionPayload; reportCount: number; reviewNote: string | null; createdAt: string; updatedAt: string;
+}
+export interface AdminSuggestionListResponse { ok: true; items: AdminSuggestionDto[]; statusCounts: AdminSuggestionStatusCounts; total: number; page: number; pageSize: number }
+export interface AdminSuggestionReviewInput {
+  decision: "approve" | "reject"; reviewNote?: string | null; applyAutomatically?: boolean;
+  overwriteExisting?: boolean;
+  addToContributors?: boolean; contributorRole?: string | null;
+}
+export interface AdminSuggestionReviewResponse { ok: true; item: AdminSuggestionDto; appliedSummary?: string | null; contributor?: ContributorDto | null }
 export type IngestJobStatus = "running" | "succeeded" | "partial" | "failed" | "aborted_risk_control";
 export interface IngestJobDto {
   id: string; jobType: string; idempotencyKey: string; status: IngestJobStatus;
@@ -59,7 +104,7 @@ export interface AdminUserRecordDto {
   note: string | null; lastLoginAt: string | null; activeLoginCodeExpiresAt: string | null; createdAt: string; updatedAt: string;
 }
 export interface AdminLoginCodeIssueDto { targetUid: string; code: string; expiresAt: string }
-export type AdminAuditTargetType = "stream" | "work" | "video" | "clip" | "tracked_up" | "contributor" | "blocklist" | "admin_user" | "settings" | "auth";
+export type AdminAuditTargetType = "stream" | "work" | "video" | "clip" | "tracked_up" | "contributor" | "suggestion" | "blocklist" | "admin_user" | "settings" | "auth";
 export interface AdminAuditLogDto {
   id: string; actorUid: string | null; actorName: string; actorRole: AdminRole; actorAuthMode: AdminAuthMode;
   action: string; targetType: AdminAuditTargetType; targetId: string | null; targetLabel: string | null;

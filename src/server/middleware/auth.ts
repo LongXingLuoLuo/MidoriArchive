@@ -27,7 +27,13 @@ export function verifySessionCookie(cookieHeader: string | undefined, env: AppBi
   } catch { return null; }
 }
 export function isSecureRequest(c: Context<AppEnv>): boolean { const env = getRuntimeEnv(c); return env.NODE_ENV === "production" || (env.TRUST_PROXY === "true" && c.req.header("X-Forwarded-Proto") === "https") || c.req.url.startsWith("https://"); }
-export function getClientIp(c: Context<AppEnv>): string { if (getRuntimeEnv(c).TRUST_PROXY !== "true") return "direct"; return c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() || c.req.header("X-Real-IP")?.trim() || "direct"; }
+export function getClientIp(c: Context<AppEnv>): string {
+  const { TRUST_PROXY, peerIp } = getRuntimeEnv(c);
+  const forwardedIp = TRUST_PROXY === "true"
+    ? c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() || c.req.header("X-Real-IP")?.trim()
+    : undefined;
+  return (forwardedIp || peerIp || "direct").replace(/^::ffff:/i, "");
+}
 export function resolveSessionAdminUser(c: Context<AppEnv>): { user: AdminUser | null; cookiePresent: boolean } {
   const env = getRuntimeEnv(c), header = c.req.header("Cookie"), cookiePresent = header?.split(";").some(s => s.trim().startsWith(`${SESSION_COOKIE_NAME}=`)) ?? false, session = verifySessionCookie(header, env);
   if (session?.authMode === "emergency-password" && env.ADMIN_FALLBACK_PASSWORD?.trim()) return { user: { uid: null, name: "主管理员（应急）", avatarUrl: null, role: "owner", authMode: "emergency-password" }, cookiePresent };

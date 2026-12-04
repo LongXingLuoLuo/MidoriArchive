@@ -1698,7 +1698,7 @@ export function InboxManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部单行合并页头 + 一体化 h-8 筛选工具条（独立槽位清空筛选，零位移） */}
+      {/* 顶部单行合并页头 + 一体化 h-8 筛选工具条 */}
       <AdminPageHeader
         title="审核收件箱"
         count={!loading && total > 0 ? `共 ${total} 场` : null}

@@ -1,8 +1,10 @@
-import { ArrowLeft, Film } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, Film, MessageSquarePlus } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router";
 import { isGameCategory } from "@/shared/types";
 import {
   FavoriteWorkButton,
+  FeedbackDialog,
   RecordingCardSkeleton,
   WorkDetailHeaderSummary,
   WorkDetailStreamsAndClips,
@@ -42,6 +44,7 @@ export function WorkDetailPage() {
   const { detail, loading, notFound, error, retry, patchWork } = usePublicWorkDetail(slug || null);
   const { canEdit, editMode } = useAdminEditMode();
   const editors = useFrontendWorkEditors({ onWorkUpdated: patchWork, onStructuralChange: retry });
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   if (loading) {
     return (
@@ -110,11 +113,33 @@ export function WorkDetailPage() {
             title={work.title}
             variant="button"
           />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setFeedbackOpen(true)}
+            aria-label={`纠错或补充作品资料：${work.title}`}
+            title="纠错 / 补充"
+            className="h-8 sm:h-7 px-2.5 gap-1.5 text-ink-secondary hover:text-ink shrink-0"
+          >
+            <MessageSquarePlus
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>纠错 / 补充</span>
+          </Button>
           {canEdit && <WorkEditMenu work={work} onOpen={editors.openWork} />}
         </div>
       </div>
       <WorkDetailHeaderSummary work={work} clipCount={clips.length} variant="page" editControls={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={patchWork} onOpen={editors.openWork} detail /> : undefined} />
       <WorkDetailStreamsAndClips detail={detail} headingLevel="h2" onEditStream={canEdit && editMode ? editors.openStream : undefined} />
-    </div>{editors.hosts}</>
+    </div>
+    <FeedbackDialog
+      open={feedbackOpen}
+      onOpenChange={setFeedbackOpen}
+      context={{ kind: "work", detail }}
+    />
+    {editors.hosts}</>
   );
 }

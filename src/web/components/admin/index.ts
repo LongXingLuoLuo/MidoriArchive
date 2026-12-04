@@ -39,3 +39,8 @@ export { EditStreamDialog, type EditStreamDialogProps } from "./EditStreamDialog
 
 export { WorkReclassifyModal, WorkManualEditModal } from "./WorkEditModals";
 export type { WorkReclassifyModalProps, WorkManualEditModalProps } from "./WorkEditModals";
+
+export {
+  SuggestionsInboxPanel,
+  type SuggestionsInboxPanelProps,
+} from "./SuggestionsInboxPanel";

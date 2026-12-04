@@ -47,8 +47,8 @@ export const blocklist = sqliteTable("blocklist", { targetType: text("target_typ
 export const siteSettings = sqliteTable("site_settings", { key: text("key").primaryKey(), valueJson: text("value_json").notNull(), updatedAt: text("updated_at").notNull() });
 export const suggestions = sqliteTable("suggestions", {
   id: text("id").primaryKey(), type: text("type").notNull(), targetWorkId: text("target_work_id").references(() => works.id, { onDelete: "set null" }), targetStreamId: text("target_stream_id").references(() => streams.id, { onDelete: "set null" }),
-  payloadJson: text("payload_json").notNull(), status: text("status").notNull().default("pending"), ipHash: text("ip_hash").notNull(), reviewNote: text("review_note"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
-}, t => [index("idx_suggestions_status_created").on(t.status, t.createdAt), index("idx_suggestions_ip_created").on(t.ipHash, t.createdAt)]);
+  payloadJson: text("payload_json").notNull(), status: text("status").notNull().default("pending"), ipHash: text("ip_hash").notNull(), dedupeKey: text("dedupe_key"), reportCount: integer("report_count").notNull().default(1), reviewNote: text("review_note"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
+}, t => [index("idx_suggestions_status_created").on(t.status, t.createdAt), index("idx_suggestions_ip_created").on(t.ipHash, t.createdAt), index("idx_suggestions_dedupe_status").on(t.dedupeKey, t.status)]);
 export const ingestJobs = sqliteTable("ingest_jobs", { id: text("id").primaryKey(), jobType: text("job_type").notNull(), idempotencyKey: text("idempotency_key").notNull().unique(), status: text("status").notNull(), summaryJson: text("summary_json"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull() });
 
 export const adminUsers = sqliteTable("admin_users", {

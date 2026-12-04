@@ -16,6 +16,7 @@ import { BlocklistManager } from "@/web/pages/admin/BlocklistManager";
 import { ContributorsManager } from "@/web/pages/admin/ContributorsManager";
 import { InboxManager } from "@/web/pages/admin/InboxManager";
 import { SettingsManager } from "@/web/pages/admin/SettingsManager";
+import { SuggestionsManager } from "@/web/pages/admin/SuggestionsManager";
 import { TrackedUpsManager } from "@/web/pages/admin/TrackedUpsManager";
 import { WorksManager } from "@/web/pages/admin/WorksManager";
 
@@ -74,6 +75,7 @@ export function App() {
         )}
         <Route path="admin" element={<AdminStudio />}>
           <Route index element={<InboxManager />} />
+          <Route path="suggestions" element={<SuggestionsManager />} />
           <Route path="works" element={<WorksManager />} />
           <Route path="tracked-ups" element={<TrackedUpsManager />} />
           <Route path="contributors" element={<ContributorsManager />} />

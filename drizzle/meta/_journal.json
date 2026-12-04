@@ -57,6 +57,13 @@
       "when": 1796377831619,
       "tag": "0007_shrink_work_statuses",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796400574807,
+      "tag": "0008_nebulous_guardian",
+      "breakpoints": true
     }
   ]
 }

@@ -21,6 +21,12 @@ export interface AppBindings {
   IMAGE_CACHE_MAX_MB?: string;
   TRUST_PROXY?: string;
   DEV_BYPASS_ACCESS?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
+  IP_HASH_SALT?: string;
+  SUGGESTION_ALLOW_MATH_FALLBACK?: string;
+  SUGGESTION_RECEIPT_SECRET?: string;
+  peerIp?: string;
 }
 
 export interface AppEnv {

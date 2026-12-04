@@ -10,6 +10,8 @@ import {
   Info,
   Loader2,
   LogOut,
+  MessageSquarePlus,
+  MessageSquareText,
   Moon,
   Pencil,
   Radio,
@@ -25,6 +27,7 @@ import {
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { siteConfig } from "@/config/site.config";
 import type { AdminAuthMode } from "@/shared/types";
+import { FeedbackDialog } from "@/web/components/domain";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import {
   Badge,
@@ -65,6 +68,7 @@ const PUBLIC_NAV_ITEMS: readonly NavItem[] = [
 
 const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { to: "/admin", label: "收件箱", icon: Inbox, end: true },
+  { to: "/admin/suggestions", label: "粉丝反馈", icon: MessageSquareText, end: false },
   { to: "/admin/works", label: "作品", icon: Film, end: false },
   { to: "/admin/tracked-ups", label: "跟踪 UP", icon: Radio, end: false },
   { to: "/admin/contributors", label: "贡献者", icon: HeartHandshake, end: false },
@@ -105,6 +109,7 @@ function LayoutShellInner() {
   const { logout: sessionLogout } = useAdminSession();
   const { canEdit, editMode, toggleEditMode } = useAdminEditMode();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
 
@@ -418,13 +423,32 @@ function LayoutShellInner() {
               <p className="leading-relaxed max-w-2xl">
                 {siteConfig.disclaimer}
               </p>
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
                 <span>北京时间记录</span>
                 <span aria-hidden="true">·</span>
                 <span>{siteConfig.license} 开源</span>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackOpen(true)}
+                  className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink underline-offset-4 hover:underline cursor-pointer transition-colors duration-150 ui-focus-ring rounded-sm"
+                >
+                  <MessageSquarePlus
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>反馈与协助</span>
+                </button>
               </div>
             </div>
           </footer>
+
+          <FeedbackDialog
+            open={feedbackOpen}
+            onOpenChange={setFeedbackOpen}
+            context={{ kind: "site" }}
+          />
         </>
       )}
 

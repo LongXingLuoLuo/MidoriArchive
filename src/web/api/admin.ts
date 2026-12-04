@@ -3,6 +3,10 @@ import type {
   AdminAuditTargetType,
   AdminLoginCodeIssueDto,
   AdminStreamStatusCounts,
+  AdminSuggestionListResponse,
+  AdminSuggestionReviewInput,
+  AdminSuggestionReviewResponse,
+  AdminSuggestionStatusCounts,
   AdminUser,
   AdminUserRecordDto,
   BilibiliVideoLookupResult,
@@ -18,6 +22,8 @@ import type {
   StreamSummaryDto,
   StreamVideoDto,
   StreamWorkDto,
+  SuggestionStatus,
+  SuggestionType,
   TrackedUpDto,
   TrackedUpRole,
   VideoAvailability,
@@ -33,12 +39,19 @@ import type {
 
 export class AdminApiError extends Error {
   readonly status: number;
+  readonly code?: string;
   readonly details?: unknown;
 
-  constructor(status: number, message: string, details?: unknown) {
+  constructor(
+    status: number,
+    message: string,
+    details?: unknown,
+    code?: string,
+  ) {
     super(message);
     this.name = "AdminApiError";
     this.status = status;
+    this.code = code;
     this.details = details;
   }
 }
@@ -233,6 +246,7 @@ export async function listIngestJobs(limit = 20, signal?: AbortSignal): Promise<
 interface ApiErrorPayload {
   ok?: false;
   error?: string;
+  code?: string;
   details?: unknown;
 }
 
@@ -300,6 +314,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       response.status,
       errPayload?.error || fallbackMessage,
       errPayload?.details,
+      errPayload?.code,
     );
   }
 
@@ -1257,4 +1272,65 @@ export async function removeBlocklistEntry(
     targetType: data.targetType,
     targetValue: data.targetValue,
   };
+}
+
+// ============================================================================
+// Suggestions
+// ============================================================================
+
+export interface AdminSuggestionQuery {
+  status?: SuggestionStatus | "";
+  type?: SuggestionType | "";
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listAdminSuggestions(
+  params?: AdminSuggestionQuery,
+  signal?: AbortSignal,
+): Promise<AdminSuggestionListResponse> {
+  const query = buildQuery({
+    status: params?.status || undefined,
+    type: params?.type || undefined,
+    q: params?.q,
+    page: params?.page !== undefined ? String(params.page) : undefined,
+    pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
+  });
+  return requestJson<AdminSuggestionListResponse>(
+    `/api/admin/suggestions${query}`,
+    { method: "GET", signal },
+  );
+}
+
+export async function getAdminSuggestionCounts(
+  signal?: AbortSignal,
+): Promise<AdminSuggestionStatusCounts> {
+  const data = await requestJson<{
+    ok: true;
+    statusCounts: AdminSuggestionStatusCounts;
+  }>("/api/admin/suggestions/counts", { method: "GET", signal });
+  return data.statusCounts;
+}
+
+export async function reviewAdminSuggestion(
+  id: string,
+  input: AdminSuggestionReviewInput,
+): Promise<AdminSuggestionReviewResponse> {
+  return requestJson<AdminSuggestionReviewResponse>(
+    `/api/admin/suggestions/${encodeURIComponent(id)}/review`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteAdminSuggestion(
+  id: string,
+): Promise<{ ok: true; id: string }> {
+  return requestJson<{ ok: true; id: string }>(
+    `/api/admin/suggestions/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
 }

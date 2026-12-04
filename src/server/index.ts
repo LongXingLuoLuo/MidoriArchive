@@ -18,6 +18,7 @@ import { createSqliteConnection, runMigrations, type DbClient } from "./db";
 import { blocklist, contributors, trackedUps } from "./db/schema";
 import { toContributorDto, toTrackedUpDto } from "./services/admin";
 import { ingestRoutes } from "./routes/ingest";
+import { suggestionsRoutes } from "./routes/suggestions";
 import { startLivePollScheduler } from "./services/livePollScheduler";
 import { pruneImageCache } from "./services/mediaProxy";
 
@@ -39,6 +40,7 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
   app.route("/api/admin", adminRoutes);
   app.route("/api/health", healthRoutes);
   app.route("/api/ingest", ingestRoutes);
+  app.route("/api/suggestions", suggestionsRoutes);
   app.get("/api/public/meta", (c) => {
     const response: PublicMetaResponse = {
       name: siteConfig.name, subtitle: siteConfig.subtitle, streamerName: siteConfig.streamerName,
@@ -99,7 +101,12 @@ if (import.meta.main) {
   const { db, sqlite, close } = createSqliteConnection(join(dataDir, "midori.sqlite"));
   runMigrations(db);
   const serverApp = createServerApp({ db, sqlite, env: process.env as AppBindings, staticDir: join(process.cwd(), "dist", "client") });
-  const server = Bun.serve({ port, fetch: serverApp.fetch });
+  const server = Bun.serve({
+    port,
+    fetch(request, server) {
+      return serverApp.fetch(request, { peerIp: server.requestIP(request)?.address });
+    },
+  });
   console.log(`MidoriArchive listening on http://localhost:${server.port}`);
   const scheduler = process.env.ENABLE_LIVE_POLL_CRON !== "false" ? startLivePollScheduler(db) : undefined;
   let stopping = false;
