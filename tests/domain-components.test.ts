@@ -14,6 +14,7 @@ mock.module("@radix-ui/react-dialog", () => ({
     : createElement(ActualPortal, props),
 }));
 const { CoverMedia } = await import("../src/web/components/CoverMedia");
+const { extractTitleMonogram, resolveTitlePatternVariant } = await import("../src/web/components/TitleCoverArtwork");
 const { CoverBadge } = await import("../src/web/components/domain/CoverBadge");
 const { ClipRow, ClipRowSkeleton } = await import("../src/web/components/domain/ClipCard");
 const { BiliUserCard, BiliUserChip, BiliUserRow, resolveUserProfileUrl } = await import("../src/web/components/domain/BiliUser");
@@ -29,6 +30,7 @@ const { StreamRowSkeleton, WatchlistRowSkeleton } = await import("../src/web/com
 const { StreamDetailDialog } = await import("../src/web/components/domain/StreamDetailDialog");
 const { WorkDetailHeaderSummary, WorkDetailStreamsAndClips } = await import("../src/web/components/domain/WorkDetailSections");
 const { inferEpisodeEndFromRange } = await import("../src/web/pages/admin/adminUtils");
+const { WorkPosterThumb } = await import("../src/web/pages/admin/WorkPosterThumb");
 const { WorkDetailPage } = await import("../src/web/pages/WorkDetailPage");
 const { BrokenRecordingsDisclosure, ClipCard, ClipCollectionPanel, RecordingCard, RecordingCardSkeleton, RecordingJumpButton, RecordingMissingNotice, RecordingSourceRow, WatchlistRow, WorkCard, WorkDetailDialog, WorkCompactRow, groupWorksByFirstYear, WorkYearGrid } = await import("../src/web/components/domain");
 const { UploaderAvatar } = await import("../src/web/components/UploaderAvatar");
@@ -77,6 +79,72 @@ describe("CoverMedia pointer and orientation behavior", () => {
     expect(markup).toContain("after:absolute after:inset-0 after:z-0");
     expect(markup).toMatch(/class="relative z-10[^"]*"><button>编辑<\/button>/);
     expect(markup).toContain('href="/works/my-work"');
+  });
+});
+
+describe("Title cover fallbacks", () => {
+  it("renders the landscape title artwork by default when both images are missing", () => {
+    const markup = render(createElement(CoverMedia, {
+      coverUrl: null, posterUrl: null, title: "无图测试作品", fallbackLabel: "动画",
+    }));
+
+    expect(markup).toMatch(/data-slot="title-cover-artwork"[^>]*data-orientation="landscape"/);
+    expect(markup).toContain("ui-title-cover-landscape ");
+    expect(markup).not.toContain("ui-title-cover-portrait ");
+    expect(markup).toContain(">无图测试作品</span>");
+    expect(markup).toContain(">动画</span>");
+  });
+
+  it("renders a distinct 2:3 portrait title layout when images are missing", () => {
+    const markup = render(createElement(CoverMedia, {
+      orientation: "portrait", title: "竖版测试作品",
+    }));
+
+    expect(markup).toMatch(/data-slot="cover-media"[^>]*class="[^"]*aspect-\[2\/3\]/);
+    expect(markup).toMatch(/data-slot="title-cover-artwork"[^>]*data-orientation="portrait"/);
+    expect(markup).toContain("ui-title-cover-portrait ");
+    expect(markup).not.toContain("ui-title-cover-landscape ");
+    expect(markup).toContain(">竖版测试作品</span>");
+  });
+
+  it("renders the portrait title artwork through WorkPosterThumb when images are missing", () => {
+    const markup = render(createElement(WorkPosterThumb, {
+      orientation: "portrait", title: "后台海报测试作品", categoryLabel: "游戏",
+    }));
+
+    expect(markup).toMatch(/data-slot="cover-media"[^>]*class="[^"]*aspect-\[2\/3\]/);
+    expect(markup).toMatch(/data-slot="title-cover-artwork"[^>]*data-orientation="portrait"/);
+    expect(markup).toContain(">后台海报测试作品</span>");
+    expect(markup).toContain(">游戏</span>");
+  });
+
+  it.each([
+    { name: "omitted", props: {} },
+    { name: "empty", props: { title: "" } },
+    { name: "whitespace-only", props: { title: "   " } },
+  ])("renders the film placeholder when images are missing and the title is $name", ({ props }) => {
+    const markup = render(createElement(CoverMedia, { ...props, fallbackLabel: "无封面" }));
+
+    expect(markup).not.toContain('data-slot="title-cover-artwork"');
+    expect(markup).toMatch(/<svg\b[^>]*class="[^"]*\blucide-film\b/);
+    expect(markup).toContain(">无封面</span>");
+  });
+
+  it("skips leading punctuation and uppercases a lowercase ASCII monogram", () => {
+    expect(extractTitleMonogram("  《「【([alpha")).toBe("A");
+    expect(extractTitleMonogram("【明前奶绿】")).toBe("明");
+    expect(extractTitleMonogram("(2026)")).toBe("2");
+  });
+
+  it("assigns a stable pattern index from 0 to 3 to each title", () => {
+    const variants = ["a", "b", "c", "d", "无图测试作品"].map((title) => {
+      const variant = resolveTitlePatternVariant(title);
+      expect([0, 1, 2, 3]).toContain(variant);
+      expect(resolveTitlePatternVariant(title)).toBe(variant);
+      return variant;
+    });
+
+    expect(new Set(variants).size).toBeGreaterThan(1);
   });
 });
 

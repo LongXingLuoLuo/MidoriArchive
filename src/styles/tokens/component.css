@@ -633,6 +633,248 @@
     transition: width var(--motion-slow) ease;
   }
 
+  /* 无封面标题生成封面视觉（基于 @container 阶梯自适应，消费 Layer 2 语义变量） */
+  .ui-title-cover {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-surface-elevated);
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--bg-surface) 78%, var(--bg-surface-muted)),
+      var(--bg-surface-muted)
+    );
+    color: var(--text-primary);
+  }
+
+  .ui-title-cover-pattern {
+    color: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  }
+
+  .ui-title-cover-watermark {
+    color: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+  }
+
+  .ui-title-cover-micro {
+    display: flex;
+  }
+
+  .ui-title-cover-editorial {
+    display: none;
+  }
+
+  .ui-title-cover-micro-tile {
+    width: 1.25rem;
+    height: 1.25rem;
+    font-size: 0.6875rem;
+  }
+
+  .ui-title-cover[data-orientation="portrait"] .ui-title-cover-micro-tile {
+    width: 1.75rem;
+    height: 1.75rem;
+    font-size: 0.75rem;
+  }
+
+  @container (min-width: 64px) {
+    .ui-title-cover[data-orientation="landscape"] .ui-title-cover-micro-tile {
+      width: 1.5rem;
+      height: 1.5rem;
+      font-size: 0.75rem;
+    }
+  }
+
+  @container (min-width: 84px) {
+    .ui-title-cover-micro {
+      display: none;
+    }
+
+    .ui-title-cover-editorial {
+      display: flex;
+    }
+
+    /* 16:9 横版（84px–159px 中等缩略图） */
+    .ui-title-cover-landscape {
+      padding: 0.4375rem 0.625rem;
+    }
+
+    .ui-title-cover-landscape-body {
+      max-width: 100%;
+      gap: 0.4375rem;
+    }
+
+    .ui-title-cover-eyebrow {
+      font-size: 0.5625rem;
+      line-height: 1.1;
+      margin-bottom: 0.125rem;
+    }
+
+    .ui-title-cover-landscape-title {
+      font-size: 0.6875rem;
+      line-height: 1.25;
+    }
+
+    .ui-title-cover-watermark {
+      display: none;
+    }
+
+    /* 2:3 竖版（84px–159px 中等缩略图） */
+    .ui-title-cover-portrait {
+      padding: 0.625rem 0.5625rem;
+    }
+
+    .ui-title-cover-portrait-frame {
+      inset: 0.3125rem;
+    }
+
+    .ui-title-cover-portrait-rule {
+      width: 1rem;
+    }
+
+    .ui-title-cover-portrait-title {
+      font-size: 0.6875rem;
+      line-height: 1.35;
+    }
+
+    .ui-title-cover-portrait-seal {
+      width: 1.25rem;
+      height: 1.25rem;
+      font-size: 0.625rem;
+    }
+
+    .ui-title-cover-portrait-wing {
+      display: none;
+    }
+  }
+
+  @container (min-width: 160px) {
+    /* 16:9 横版（160px–219px 过渡卡片） */
+    .ui-title-cover-landscape {
+      padding: 1.125rem 0.9375rem;
+    }
+
+    .ui-title-cover-landscape-body {
+      max-width: 82%;
+      gap: 0.5625rem;
+    }
+
+    .ui-title-cover-eyebrow {
+      font-size: 0.625rem;
+      line-height: 1.2;
+      margin-bottom: 0.25rem;
+    }
+
+    .ui-title-cover-landscape-title {
+      font-size: 0.78125rem;
+      line-height: 1.32;
+    }
+
+    .ui-title-cover-watermark {
+      display: block;
+      right: 0.75rem;
+      font-size: 3.5rem;
+    }
+
+    /* 2:3 竖版（160px–219px） */
+    .ui-title-cover-portrait {
+      padding: 1.375rem 1rem;
+    }
+
+    .ui-title-cover-portrait-frame {
+      inset: 0.5rem;
+    }
+
+    .ui-title-cover-portrait-rule {
+      width: 1.5rem;
+    }
+
+    .ui-title-cover-portrait-title {
+      font-size: 0.8125rem;
+      line-height: 1.38;
+    }
+
+    .ui-title-cover-portrait-seal {
+      width: 1.5rem;
+      height: 1.5rem;
+      font-size: 0.6875rem;
+    }
+
+    .ui-title-cover-portrait-wing {
+      display: block;
+    }
+  }
+
+  @container (min-width: 220px) {
+    /* 16:9 横版（220px–279px 常规卡片与弹窗详情图，上下安全区严格避让角标与进度条） */
+    .ui-title-cover-landscape {
+      padding: 2.125rem 1.125rem;
+    }
+
+    .ui-title-cover-landscape-body {
+      max-width: 80%;
+      gap: 0.625rem;
+    }
+
+    .ui-title-cover-eyebrow {
+      font-size: 0.65625rem;
+      line-height: 1.2;
+      margin-bottom: 0.25rem;
+    }
+
+    .ui-title-cover-landscape-title {
+      font-size: 0.84375rem;
+      line-height: 1.34;
+    }
+
+    .ui-title-cover-watermark {
+      right: 1rem;
+      font-size: 4.5rem;
+    }
+
+    /* 2:3 竖版（220px+ 精装海报） */
+    .ui-title-cover-portrait {
+      padding: 1.75rem 1.25rem;
+    }
+
+    .ui-title-cover-portrait-title {
+      font-size: 0.9375rem;
+      line-height: 1.4;
+    }
+
+    .ui-title-cover-portrait-seal {
+      width: 1.625rem;
+      height: 1.625rem;
+      font-size: 0.75rem;
+    }
+  }
+
+  @container (min-width: 280px) {
+    /* 16:9 横版（280px+ 大图卡片与独立详情页主图） */
+    .ui-title-cover-landscape {
+      padding: 2.25rem 1.375rem;
+    }
+
+    .ui-title-cover-landscape-body {
+      max-width: 78%;
+      gap: 0.75rem;
+    }
+
+    .ui-title-cover-eyebrow {
+      font-size: 0.6875rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .ui-title-cover-landscape-title {
+      font-size: 0.96875rem;
+      line-height: 1.36;
+    }
+
+    .ui-title-cover-watermark {
+      right: 1.25rem;
+      font-size: 5.5rem;
+    }
+  }
+
   .ui-btn-primary:focus-visible,
   .ui-btn-secondary:focus-visible,
   .ui-btn-ghost:focus-visible,

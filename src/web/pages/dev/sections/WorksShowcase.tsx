@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { getWorkStatusLabel } from "@/config/site.config";
 import type { GameWorkStatus, WatchWorkStatus, WorkStatus } from "@/shared/types";
+import { CoverMedia } from "@/web/components/CoverMedia";
+import { TitleCoverArtwork } from "@/web/components/TitleCoverArtwork";
 import {
   CoverBadge,
   WorkCard,
@@ -652,6 +654,152 @@ export function WorksShowcase({ density }: WorksShowcaseProps) {
               </Button>
             }
           />
+        </div>
+      </ShowcaseItemBlock>
+
+      <ShowcaseItemBlock
+        id="title-cover-artwork"
+        title="CoverMedia & TitleCoverArtwork · 无封面标题视觉（16:9 横版 vs 2:3 竖版）"
+        note="按标题确定性哈希选择 4 种几何底纹（正交网格 / 斜向细线 / 几何角弧 / 标尺刻度），@container 阶梯适配微缩（<84px）、中图（84–159px）与常规卡片（>=160px），并与上下角标及底沿进度条保持安全间距。"
+      >
+        <div className={cn("min-w-0", isCompact ? "space-y-4" : "space-y-5")}>
+          <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-4 min-w-0">
+            {/* 16:9 横版样本 */}
+            <div className="rounded-card border border-line bg-surface p-3.5 space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink">
+                  16:9 横版刊头版式
+                </span>
+                <span className="text-[11px] font-mono text-ink-muted">
+                  landscape · 左对齐刊头 + 角标安全区
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <CoverMedia
+                  title="《黑暗之魂 3》环印城全收集"
+                  fallbackLabel="游戏"
+                  topLeftBadge={<CoverBadge>EP18</CoverBadge>}
+                  topRightBadge={
+                    <CoverBadge
+                      tone="warn"
+                      icon={
+                        <VideoOff
+                          className="size-3 shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      }
+                    >
+                      暂缺录播
+                    </CoverBadge>
+                  }
+                  badge={
+                    <CoverBadge
+                      tone="live"
+                      icon={
+                        <Play
+                          className="size-3 shrink-0 text-status-ok fill-current"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                      }
+                    >
+                      游玩中
+                    </CoverBadge>
+                  }
+                  progressPercent={42}
+                />
+                <div className="@container relative aspect-video w-full overflow-hidden rounded-control border border-line bg-surface-muted select-none">
+                  <TitleCoverArtwork
+                    title="STEINS;GATE 0（命运石之门 零）"
+                    orientation="landscape"
+                    eyebrow="番剧"
+                    imageFailed
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2:3 竖版样本 */}
+            <div className="rounded-card border border-line bg-surface p-3.5 space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink">
+                  2:3 竖版精装海报
+                </span>
+                <span className="text-[11px] font-mono text-ink-muted">
+                  portrait · 内框 + 居中排版 + 底部印记
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <CoverMedia
+                  orientation="portrait"
+                  title="「葬送的芙莉莲」一级魔法使篇"
+                  fallbackLabel="番剧"
+                />
+                <div className="@container relative aspect-[2/3] w-full overflow-hidden rounded-control border border-line bg-surface-muted select-none">
+                  <TitleCoverArtwork
+                    title="十三机兵防卫圈"
+                    orientation="portrait"
+                    eyebrow="游戏"
+                    imageFailed
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 尺寸阶梯对比：<84px 微缩 vs 84–159px 中图 */}
+          <div className="rounded-card border border-line bg-surface p-3.5 space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">
+                缩略图容器阶梯对比（@container）
+              </span>
+              <span className="text-[11px] font-mono text-ink-muted">
+                44px / 48px / 80px（微缩字标）· 96px / 128px（紧凑排版）
+              </span>
+            </div>
+            <div className="flex flex-wrap items-end gap-4">
+              <div className="space-y-1">
+                <CoverMedia
+                  title="《双人成行》"
+                  className="w-11"
+                />
+                <p className="text-[11px] font-mono text-ink-muted">44px 横</p>
+              </div>
+              <div className="space-y-1">
+                <CoverMedia
+                  orientation="portrait"
+                  title="《双人成行》"
+                  className="w-12"
+                />
+                <p className="text-[11px] font-mono text-ink-muted">48px 竖</p>
+              </div>
+              <div className="space-y-1">
+                <CoverMedia
+                  title="cyberpunk 2077"
+                  className="w-20"
+                />
+                <p className="text-[11px] font-mono text-ink-muted">80px 横</p>
+              </div>
+              <div className="space-y-1">
+                <CoverMedia
+                  orientation="portrait"
+                  title="cyberpunk 2077"
+                  fallbackLabel="游戏"
+                  className="w-24"
+                />
+                <p className="text-[11px] font-mono text-ink-muted">96px 竖</p>
+              </div>
+              <div className="space-y-1">
+                <CoverMedia
+                  title="甄嬛传 · 滴血验亲名场面"
+                  fallbackLabel="剧集"
+                  className="w-32"
+                />
+                <p className="text-[11px] font-mono text-ink-muted">128px 横</p>
+              </div>
+            </div>
+          </div>
         </div>
       </ShowcaseItemBlock>
 

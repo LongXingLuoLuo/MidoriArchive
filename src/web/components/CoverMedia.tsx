@@ -3,6 +3,7 @@ import { Film, ImageOff } from "lucide-react";
 import { cn } from "../lib/utils";
 import { buildBilibiliImageSourceSet, buildBilibiliImageUrl, COVER_IMAGE_PRESETS, type CoverMediaSizePreset } from "@/shared/bilibiliImage";
 import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
+import { TitleCoverArtwork } from "./TitleCoverArtwork";
 
 export interface CoverMediaProps {
   /** 首选 16:9 横版封面地址 */
@@ -93,6 +94,7 @@ export function CoverMedia({
     (isUsingPosterFallback || (measuredRatio !== null && measuredRatio < 1.15));
 
   const resolvedAlt = alt ?? (title ? `${title}封面` : "视频封面");
+  const trimmedTitle = (title ?? "").trim();
   const clampedProgress =
     typeof progressPercent === "number" &&
     Number.isFinite(progressPercent) &&
@@ -124,7 +126,7 @@ export function CoverMedia({
     <div
       data-slot="cover-media"
       className={cn(
-        "pointer-events-none relative w-full overflow-hidden bg-surface-muted select-none",
+        "@container pointer-events-none relative w-full overflow-hidden bg-surface-muted select-none",
         orientation === "portrait" ? "aspect-[2/3]" : "aspect-video",
         framed && "rounded-control border border-line",
         className,
@@ -182,6 +184,13 @@ export function CoverMedia({
             )}
           />}
         </>
+      ) : trimmedTitle ? (
+        <TitleCoverArtwork
+          title={trimmedTitle}
+          orientation={orientation}
+          eyebrow={fallbackLabel}
+          imageFailed={hasFailedAll}
+        />
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-ink-muted">
           {hasFailedAll ? (
