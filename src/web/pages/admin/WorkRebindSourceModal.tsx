@@ -44,9 +44,11 @@ import {
 } from "@/web/pages/admin/adminUtils";
 
 const PROVIDER_ORDER: readonly WorkLookupProvider[] = [
-  "bangumi",
-  "tmdb",
+  "igdb",
   "steam",
+  "bangumi",
+  "vndb",
+  "tmdb",
 ];
 
 interface WorkRebindSourceModalProps {
@@ -61,6 +63,8 @@ function formatExternalSourceLabel(externalRef: string | null): string {
   if (ref.startsWith("bgm:")) return `Bangumi · ${ref}`;
   if (ref.startsWith("steam:")) return `Steam · ${ref}`;
   if (ref.startsWith("tmdb:")) return `TMDB · ${ref}`;
+  if (ref.startsWith("igdb:")) return `IGDB · ${ref}`;
+  if (ref.startsWith("vndb:")) return `VNDB · ${ref}`;
   return ref;
 }
 
@@ -604,6 +608,11 @@ export function WorkRebindSourceModal({
                           <Badge variant="outline">
                             {WORK_LOOKUP_PROVIDER_LABEL[item.provider]}
                           </Badge>
+                          {item.mergedProviders && item.mergedProviders.length > 1 ? (
+                            <span className="text-xs text-ink-muted">
+                              合并 {item.mergedProviders.map((p) => WORK_LOOKUP_PROVIDER_LABEL[p]).join(" + ")}
+                            </span>
+                          ) : null}
                         </div>
 
                         {item.originalTitle &&
@@ -627,9 +636,22 @@ export function WorkRebindSourceModal({
                       </div>
                     </div>
 
-                    <div className="shrink-0 flex items-center justify-end sm:pt-0.5">
+                    <div className="shrink-0 flex items-center justify-end gap-2 sm:pt-0.5">
                       {isCurrent ? (
-                        <Badge variant="success">当前使用</Badge>
+                        <>
+                          <Badge variant="success">当前使用</Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() => void handleRebind(item)}
+                          >
+                            {isApplying ? (
+                              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            ) : null}
+                            刷新此源
+                          </Button>
+                        </>
                       ) : isOccupiedByOther ? (
                         <Badge>已被占用</Badge>
                       ) : (

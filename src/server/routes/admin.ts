@@ -121,9 +121,10 @@ adminRoutes.get("/works", async c => {
 adminRoutes.get("/works/lookup", async c => {
   const query = c.req.query("q")?.trim(); if (!query) invalid("Query is required");
   const parsed = z.enum([...WORK_CATEGORY_VALUES, "all"]).safeParse(c.req.query("category")?.trim() || "all"); if (!parsed.success) invalid("Invalid work category");
-  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: getRuntimeEnv(c).TMDB_API_TOKEN, config: (await getWorkLookupConfig(db(c))).config });
+  const env = getRuntimeEnv(c);
+  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: env.TMDB_API_TOKEN, igdbClientId: env.IGDB_CLIENT_ID ?? process.env.IGDB_CLIENT_ID, igdbClientSecret: env.IGDB_CLIENT_SECRET ?? process.env.IGDB_CLIENT_SECRET, steamGridDbApiKey: env.STEAMGRIDDB_API_KEY ?? process.env.STEAMGRIDDB_API_KEY, config: (await getWorkLookupConfig(db(c))).config });
   const rows = await db(c).select({ id: works.id, externalRef: works.externalRef }).from(works);
-  return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef === item.externalRef)?.id ?? null })), tmdbConfigured: !!getRuntimeEnv(c).TMDB_API_TOKEN?.trim(), warnings: result.warnings });
+  return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef && [item.externalRef, ...(item.alternateRefs ?? [])].includes(row.externalRef))?.id ?? null })), tmdbConfigured: !!env.TMDB_API_TOKEN?.trim(), warnings: result.warnings });
 });
 async function createWork(database: DbClient, data: z.infer<typeof workSchema>) {
   if (!isWorkStatusAllowed(data.category, data.status ?? "in_progress")) invalid("该分类不支持当前状态，请同时调整状态");
@@ -150,8 +151,11 @@ adminRoutes.post("/works/batch", async c => {
 adminRoutes.post("/works", async c => { const item = await createWork(db(c), await body(c, workSchema)); audit(c, "work.create", "work", item.id, item.title, { category: item.category }); return c.json({ ok: true, item }, 201); });
 adminRoutes.get("/works/:id/artwork", async c => {
   const work = await getWorkDto(db(c), c.req.param("id")); if (!work) missing();
+  const env = getRuntimeEnv(c);
   return c.json({ ok: true, item: await lookupWorkArtwork({ title: work.title, aliases: work.aliases, category: work.category, externalRef: work.externalRef,
-    query: c.req.query("q")?.trim() || undefined, tmdbToken: getRuntimeEnv(c).TMDB_API_TOKEN, config: (await getWorkLookupConfig(db(c))).config }) });
+    query: c.req.query("q")?.trim() || undefined, tmdbToken: env.TMDB_API_TOKEN,
+    igdbClientId: env.IGDB_CLIENT_ID ?? process.env.IGDB_CLIENT_ID, igdbClientSecret: env.IGDB_CLIENT_SECRET ?? process.env.IGDB_CLIENT_SECRET,
+    steamGridDbApiKey: env.STEAMGRIDDB_API_KEY ?? process.env.STEAMGRIDDB_API_KEY, config: (await getWorkLookupConfig(db(c))).config }) });
 });
 adminRoutes.get("/works/:id", async c => { const item = await getWorkDto(db(c), c.req.param("id")); if (!item) missing(); return c.json({ ok: true, item }); });
 adminRoutes.patch("/works/:id", async c => {

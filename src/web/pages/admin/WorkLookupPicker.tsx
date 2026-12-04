@@ -44,9 +44,11 @@ import {
 } from "@/web/pages/admin/adminUtils";
 
 const PROVIDER_ORDER: readonly WorkLookupProvider[] = [
-  "bangumi",
-  "tmdb",
+  "igdb",
   "steam",
+  "bangumi",
+  "vndb",
+  "tmdb",
 ];
 
 export interface SingleStreamProgressInput {
@@ -966,7 +968,7 @@ export function WorkLookupPicker({
               }}
               placeholder={
                 isLockedGame
-                  ? "输入游戏名称回车检索..."
+                  ? "搜索统一游戏目录（自动聚合跨源信息与双图）"
                   : isLockedWatch
                     ? "输入番剧、电影、剧集名称回车检索..."
                     : "输入游戏、电影、剧集、番剧名称回车检索..."
@@ -1258,6 +1260,11 @@ export function WorkLookupPicker({
                       <Badge variant="outline">
                         {WORK_LOOKUP_PROVIDER_LABEL[item.provider]}
                       </Badge>
+                      {item.mergedProviders && item.mergedProviders.length > 1 ? (
+                        <span className="text-xs text-ink-muted">
+                          合并 {item.mergedProviders.map((p) => WORK_LOOKUP_PROVIDER_LABEL[p]).join(" + ")}
+                        </span>
+                      ) : null}
                     </div>
 
                     {item.originalTitle && item.originalTitle !== item.title ? (

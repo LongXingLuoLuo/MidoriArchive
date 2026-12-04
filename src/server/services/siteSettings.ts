@@ -13,9 +13,12 @@ export const DEFAULT_WORK_LOOKUP_CONFIG: WorkLookupConfig = {
     steam: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 6 },
     tmdb: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 8 },
     anilist: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 8 },
+    igdb: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 10 },
+    vndb: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 8 },
+    steamgriddb: { enabled: true, apiBaseUrl: null, imageBaseUrl: null, maxResults: 10 },
   },
-  categoryProviders: { all: ["bangumi", "tmdb", "steam"], anime: ["bangumi", "tmdb"],
-    game: ["steam", "bangumi"], movie: ["tmdb", "bangumi"], series: ["tmdb", "bangumi"], other: ["bangumi", "tmdb", "steam"] },
+  categoryProviders: { all: ["bangumi", "tmdb", "igdb", "steam", "vndb"], anime: ["bangumi", "tmdb"],
+    game: ["igdb", "steam", "bangumi", "vndb"], movie: ["tmdb", "bangumi"], series: ["tmdb", "bangumi"], other: ["bangumi", "tmdb", "igdb", "steam", "vndb"] },
   enrichTmdbTvEpisodes: true,
   ranking: { hasEpisodesWeight: 40, hasReleaseDateWeight: 15, hasOriginalTitleWeight: 10, hasDualArtworkWeight: 15, hasAnyArtworkWeight: 5, demoteUnmatchedNoise: true },
 };
@@ -29,14 +32,14 @@ const baseUrl = z.string().trim().refine((value) => {
   } catch { return false; }
 }, "必须使用公开的 HTTPS 地址").transform((value) => value ? value.replace(/\/+$/, "") : null).nullable();
 const providerPatch = z.object({ enabled: z.boolean().optional(), apiBaseUrl: baseUrl.optional(), imageBaseUrl: baseUrl.optional(), maxResults: z.number().int().min(1).max(30).optional() }).strict();
-const order = z.array(z.enum(["bangumi", "steam", "tmdb"])).refine((x) => new Set(x).size === x.length, "不能重复");
+const order = z.array(z.enum(["bangumi", "steam", "tmdb", "igdb", "vndb"])).refine((x) => new Set(x).size === x.length, "不能重复");
 const weight = z.number().finite().min(0).max(200);
 const rankingPatch = z.object({ hasEpisodesWeight: weight.optional(), hasReleaseDateWeight: weight.optional(), hasOriginalTitleWeight: weight.optional(),
   hasDualArtworkWeight: weight.optional(), hasAnyArtworkWeight: weight.optional(), demoteUnmatchedNoise: z.boolean().optional() }).strict();
 const categoryOrderPatch = z.object({ all: order.optional(), anime: order.optional(),
   game: order.optional(), movie: order.optional(), series: order.optional(), other: order.optional() }).strict();
 export const workLookupConfigPatchSchema = z.object({
-  providers: z.object({ bangumi: providerPatch.optional(), steam: providerPatch.optional(), tmdb: providerPatch.optional(), anilist: providerPatch.optional() }).strict().optional(),
+  providers: z.object({ bangumi: providerPatch.optional(), steam: providerPatch.optional(), tmdb: providerPatch.optional(), anilist: providerPatch.optional(), igdb: providerPatch.optional(), vndb: providerPatch.optional(), steamgriddb: providerPatch.optional() }).strict().optional(),
   categoryProviders: categoryOrderPatch.optional(), enrichTmdbTvEpisodes: z.boolean().optional(), ranking: rankingPatch.optional(),
 }).strict();
 

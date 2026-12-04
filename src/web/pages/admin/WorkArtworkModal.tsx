@@ -4,7 +4,6 @@ import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 import type {
   WorkArtworkLookupResult,
   WorkArtworkOption,
-  WorkArtworkProvider,
   WorkDto,
 } from "@/shared/types";
 import { lookupWorkArtwork, updateWork } from "@/web/api/admin";
@@ -13,6 +12,7 @@ import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import {
+  WORK_ARTWORK_PROVIDER_LABEL,
   extractErrorMessage,
   getWorkCategoryLabel,
   isAbortError,
@@ -23,13 +23,6 @@ interface WorkArtworkModalProps {
   onClose: () => void;
   onUpdated: (updated: WorkDto) => void;
 }
-
-const ARTWORK_PROVIDER_LABEL: Record<WorkArtworkProvider, string> = {
-  tmdb: "TMDB",
-  steam: "Steam",
-  anilist: "AniList",
-  bangumi: "Bangumi",
-};
 
 function ArtworkOptionCard({
   option,
@@ -112,7 +105,7 @@ function ArtworkOptionCard({
 
       <div className="px-2.5 py-2 flex items-center justify-between gap-2 text-xs min-w-0">
         <span className="text-ink-secondary truncate" title={option.label}>
-          {ARTWORK_PROVIDER_LABEL[option.provider]} · {option.label}
+          {WORK_ARTWORK_PROVIDER_LABEL[option.provider]} · {option.label}
         </span>
         {resolution ? (
           <span className="font-mono tabular-nums text-ink-muted shrink-0">
@@ -218,8 +211,8 @@ export function WorkArtworkModal({
       onUpdated(updated);
       toast.success(
         isLandscape
-          ? `已切换 16:9 横图（${ARTWORK_PROVIDER_LABEL[option.provider]}）`
-          : `已切换 2:3 竖图（${ARTWORK_PROVIDER_LABEL[option.provider]}）`,
+          ? `已切换 16:9 横图（${WORK_ARTWORK_PROVIDER_LABEL[option.provider]}）`
+          : `已切换 2:3 竖图（${WORK_ARTWORK_PROVIDER_LABEL[option.provider]}）`,
       );
     } catch (err) {
       toast.error(extractErrorMessage(err));
@@ -299,7 +292,7 @@ export function WorkArtworkModal({
       open={Boolean(work)}
       onClose={isBusy ? () => {} : onClose}
       title={work ? `更换作品图 · 《${work.title}》` : "更换作品图"}
-      subtitle="点选候选图立即生效，分别维护 16:9 横图与 2:3 竖版海报。"
+      subtitle="点选候选图立即生效，自动按作品名与别名跨源检索并过滤重复图片。"
       size="lg"
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
@@ -616,6 +609,15 @@ export function WorkArtworkModal({
                 <p className="text-xs text-ink-muted">
                   可尝试输入英文或日文原名重搜，或手动贴入图片链接。
                 </p>
+                {tab === "landscape" && portraits.length > 0 ? (
+                  <Button variant="outline" size="sm" onClick={() => setTab("portrait")}>
+                    查看 {portraits.length} 张 2:3 竖图候选
+                  </Button>
+                ) : tab === "portrait" && landscapes.length > 0 ? (
+                  <Button variant="outline" size="sm" onClick={() => setTab("landscape")}>
+                    查看 {landscapes.length} 张 16:9 横图候选
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <div

@@ -69,14 +69,82 @@ it("uses batched Steam hashed assets and shares the landscape with matching Bang
   }) as typeof fetch;
   const result = await lookupExternalWorks({ query: "深空当铺", category: "game", fetcher });
   const steam = result.items.find((x) => x.provider === "steam")!;
-  const bangumi = result.items.find((x) => x.provider === "bangumi")!;
   expect(steam.coverUrl).toBe("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4348910/hash123/capsule_616x353_schinese.jpg?t=123");
   expect(steam.posterUrl).toContain("/hash123/library_capsule_schinese_2x.jpg?t=123");
-  expect(bangumi.coverUrl).toBe(steam.coverUrl);
-  expect(bangumi.posterUrl).toBe("https://lain.bgm.tv/portrait.jpg");
+  expect(steam.alternateRefs).toContain("bgm:42");
+  expect(result.items).toHaveLength(1);
   const batch = calls.filter((url) => url.includes("IStoreBrowseService"));
   expect(batch).toHaveLength(1);
   expect(JSON.parse(new URL(batch[0]).searchParams.get("input_json")!).ids).toEqual([{ appid: 4348910 }]);
+});
+
+it("links a Chinese title to original-name Steam and keeps DLC distinct", async () => {
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("api.bgm.tv")) return Response.json({ list: [{ id: 42, type: 4, name_cn: "星之旅", name: "Star Journey" }] });
+    if (url.includes("storesearch")) return Response.json({ items: url.includes("Star%20Journey") ? [{ id: 11, name: "Star Journey" }, { id: 12, name: "Star Journey Soundtrack" }] : [] });
+    if (url.includes("IStoreBrowseService")) return Response.json({ response: { store_items: [] } });
+    if (url.includes("api.vndb.org")) return Response.json({ results: [] });
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "星之旅", category: "game", fetcher });
+  const game = result.items.find((x) => x.externalRef === "steam:11")!;
+  expect(game.title).toBe("星之旅");
+  expect(game.alternateRefs).toContain("bgm:42");
+  expect(result.items.some((x) => x.externalRef === "steam:12")).toBe(true);
+});
+
+it("uses cached IGDB credentials and merges Steam-linked VNDB results", async () => {
+  let auth = 0;
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("id.twitch.tv")) { auth++; return Response.json({ access_token: "token", expires_in: 3600 }); }
+    if (url.includes("api.igdb.com")) return Response.json([{ id: 7, name: "Star Game", alternative_names: [{ name: "星之游戏" }], external_games: [{ category: 1, uid: "55" }], cover: { image_id: "cover" } }]);
+    if (url.includes("api.vndb.org")) return Response.json({ results: [{ id: "v10", title: "Different", titles: [{ title: "星之游戏", lang: "zh-Hans" }], extlinks: [{ name: "steam", id: "55" }], image: { url: "https://t.vndb.org/cv/a.jpg" } }] });
+    if (url.includes("storesearch")) return Response.json({ items: [{ id: 55, name: "Unrelated store name" }] });
+    if (url.includes("api.bgm.tv")) return Response.json({ list: [] });
+    if (url.includes("IStoreBrowseService")) return Response.json({ response: { store_items: [] } });
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+  const input = { query: "星之游戏", category: "game" as const, igdbClientId: "test-client-cache", igdbClientSecret: "test-secret", fetcher };
+  const result = await lookupExternalWorks(input);
+  await lookupExternalWorks(input);
+  expect(auth).toBe(1);
+  expect(result.items).toHaveLength(1);
+  expect(result.items[0].externalRef).toBe("igdb:7");
+  expect(result.items[0].alternateRefs).toContain("steam:55");
+  expect(result.items[0].alternateRefs).toContain("vndb:v10");
+  expect(result.items[0].posterUrl).toContain("/t_cover_big/cover.jpg");
+});
+
+it("searches VNDB without credentials and maps Chinese titles and cover", async () => {
+  const fetcher = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("api.vndb.org")) return Response.json({ results: [{ id: "v25", title: "Original VN", released: "2020-01-02", titles: [{ lang: "zh-Hans", title: "中文游戏" }], image: { url: "https://t.vndb.org/cv/25.jpg" } }] });
+    if (String(input).includes("storesearch")) return Response.json({ items: [] });
+    return Response.json({ list: [] });
+  }) as typeof fetch;
+  const result = await lookupExternalWorks({ query: "中文游戏", category: "game", fetcher });
+  expect(result.items[0]).toMatchObject({ externalRef: "vndb:v25", title: "中文游戏", originalTitle: "Original VN", releaseDate: "2020-01-02", posterUrl: "https://t.vndb.org/cv/25.jpg" });
+});
+
+it("marks a merged candidate using an existing alternate Bangumi ref", async () => {
+  const test = createTestDb();
+  try {
+    setWorkLookupFetcherForTest((async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("api.bgm.tv")) return Response.json({ list: [{ id: 42, type: 4, name: "Same Game" }] });
+      if (url.includes("storesearch")) return Response.json({ items: [{ id: 55, name: "Same Game" }] });
+      if (url.includes("api.vndb.org")) return Response.json({ results: [] });
+      if (url.includes("IStoreBrowseService")) return Response.json({ response: { store_items: [] } });
+      return new Response(null, { status: 404 });
+    }) as typeof fetch);
+    const env = { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" };
+    const created = await app.request("/api/admin/works", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Saved", category: "game", externalRef: "bgm:42" }) }, env);
+    const saved = await created.json() as any;
+    const response = await app.request("/api/admin/works/lookup?q=Same%20Game&category=game", {}, env);
+    const result = await response.json() as any;
+    expect(result.items[0]).toMatchObject({ externalRef: "steam:55", alternateRefs: ["bgm:42"], existingWorkId: saved.item.id });
+  } finally { test.close(); }
 });
 
 it("enriches up to eight Bangumi anime in a single optional AniList request", async () => {

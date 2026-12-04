@@ -109,7 +109,8 @@ ingestRoutes.get("/context", async c => {
 });
 ingestRoutes.post("/works/resolve", async c => {
   const data = await body(c, resolveSchema);
-  const result = await resolveIngestWorks(getRequestDb(c)!, { candidates: data.candidates, tmdbToken: getRuntimeEnv(c).TMDB_API_TOKEN });
+  const env = getRuntimeEnv(c);
+  const result = await resolveIngestWorks(getRequestDb(c)!, { candidates: data.candidates, tmdbToken: env.TMDB_API_TOKEN, igdbClientId: env.IGDB_CLIENT_ID ?? process.env.IGDB_CLIENT_ID, igdbClientSecret: env.IGDB_CLIENT_SECRET ?? process.env.IGDB_CLIENT_SECRET });
   return c.json({ ok: true, ...result });
 });
 ingestRoutes.post("/sync", async c => {

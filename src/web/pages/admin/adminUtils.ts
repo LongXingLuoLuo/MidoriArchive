@@ -105,6 +105,8 @@ export const WORK_LOOKUP_PROVIDER_LABEL: Record<WorkLookupProvider, string> = {
   bangumi: "Bangumi",
   steam: "Steam",
   tmdb: "TMDB",
+  igdb: "IGDB",
+  vndb: "VNDB",
 };
 
 export const WORK_ARTWORK_PROVIDER_LABEL: Record<WorkArtworkProvider, string> =
@@ -113,6 +115,9 @@ export const WORK_ARTWORK_PROVIDER_LABEL: Record<WorkArtworkProvider, string> =
     steam: "Steam",
     anilist: "AniList",
     bangumi: "Bangumi",
+    igdb: "IGDB",
+    vndb: "VNDB",
+    steamgriddb: "SteamGridDB",
   };
 
 export function getWorkCategoryLabel(cat: string): string {

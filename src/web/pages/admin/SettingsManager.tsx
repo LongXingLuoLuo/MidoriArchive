@@ -206,6 +206,9 @@ const ARTWORK_PROVIDERS: readonly WorkArtworkProvider[] = [
   "bangumi",
   "tmdb",
   "steam",
+  "igdb",
+  "vndb",
+  "steamgriddb",
   "anilist",
 ];
 

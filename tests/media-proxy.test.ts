@@ -14,6 +14,10 @@ it("rewrites only allowed secure artwork and identifies reserved hosts", () => {
   expect(resolveArtworkDisplayUrl(" https://image.tmdb.org/a ")).toBe("/api/media/proxy?url=https%3A%2F%2Fimage.tmdb.org%2Fa");
   expect(resolveArtworkDisplayUrl("https://i0.hdslb.com/a")).toBe("https://i0.hdslb.com/a");
   expect(resolveArtworkDisplayUrl("https://image.tmdb.org.evil.test/a")).toBe("https://image.tmdb.org.evil.test/a");
+  for (const host of ["images.igdb.com", "cdn2.steamgriddb.com", "cdn.steamgriddb.com", "t.vndb.org"]) {
+    const url = `https://${host}/a.jpg`;
+    expect(resolveArtworkDisplayUrl(url)).toBe(`/api/media/proxy?url=${encodeURIComponent(url)}`);
+  }
   for (const host of ["127.0.0.1", "10.1.2.3", "100.64.0.1", "172.16.1.1", "192.168.1.1", "169.254.1.1", "[::1]", "[::ffff:127.0.0.1]", "localhost"]) expect(isPrivateOrReservedHost(host)).toBe(true);
 });
 

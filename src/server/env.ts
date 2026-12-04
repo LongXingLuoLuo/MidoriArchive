@@ -14,6 +14,9 @@ export interface AppBindings {
   ADMIN_FALLBACK_PASSWORD?: string;
   LIVE_INGEST_TOKEN?: string;
   TMDB_API_TOKEN?: string;
+  IGDB_CLIENT_ID?: string;
+  IGDB_CLIENT_SECRET?: string;
+  STEAMGRIDDB_API_KEY?: string;
   ENABLE_LIVE_POLL_CRON?: string;
   IMAGE_CACHE_MAX_MB?: string;
   TRUST_PROXY?: string;

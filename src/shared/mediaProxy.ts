@@ -1,4 +1,4 @@
-export const MEDIA_PROXY_ALLOWED_HOSTS = ["image.tmdb.org", "lain.bgm.tv", "shared.fastly.steamstatic.com", "s4.anilist.co"] as const;
+export const MEDIA_PROXY_ALLOWED_HOSTS = ["image.tmdb.org", "lain.bgm.tv", "shared.fastly.steamstatic.com", "s4.anilist.co", "images.igdb.com", "cdn2.steamgriddb.com", "cdn.steamgriddb.com", "t.vndb.org"] as const;
 
 export function isProxyableArtworkUrl(rawUrl: string): boolean {
   try {

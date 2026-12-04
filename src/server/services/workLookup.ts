@@ -1,12 +1,75 @@
 import type { WorkCategory, WorkLookupCandidate, WorkLookupConfig } from "../../shared/types";
-import { enrichCandidatesArtwork } from "./workArtwork";
+import { enrichCandidatesArtwork, fetchSteamAssetsBatch } from "./workArtwork";
 import { DEFAULT_WORK_LOOKUP_CONFIG } from "./siteSettings";
+import { queryIgdb, queryVndb, igdbSteamId, vndbSteamId, igdbImage, vndbImage } from "./gameProviders";
 
 type Fetcher = typeof fetch;
 let testFetcher: Fetcher | undefined;
 export function setWorkLookupFetcherForTest(fetcher?: Fetcher): void { testFetcher = fetcher; }
 
 type Item = Record<string, any>;
+const steamIds = new WeakMap<WorkLookupCandidate, string>();
+const normalizeName = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "");
+const chinese = (s: string) => /[\u3400-\u9fff]/u.test(s);
+
+async function igdb(query: string, clientId: string, clientSecret: string, fetcher: Fetcher, config: WorkLookupConfig): Promise<WorkLookupCandidate[]> {
+  const rows = await queryIgdb({ query, clientId, clientSecret, fetcher, config });
+  return rows.flatMap((row) => {
+    const name = text(row.name); if (!name || row.id == null) return [];
+    const names: string[] = (Array.isArray(row.alternative_names) ? row.alternative_names : []).map((x: Item) => text(x.name)).filter((x): x is string => Boolean(x));
+    const title = names.find(chinese) ?? name;
+    const original = !chinese(name) ? name : names.find((x) => !chinese(x)) ?? null;
+    const date = typeof row.first_release_date === "number" && Number.isFinite(row.first_release_date) ? new Date(row.first_release_date * 1000) : null;
+    const item = candidate("igdb", `igdb:${row.id}`, "game", title, original === title ? null : original,
+      date && !isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : null, null,
+      igdbImage(row.artworks?.[0]?.image_id ?? row.screenshots?.[0]?.image_id, "t_screenshot_big", config),
+      igdbImage(row.cover?.image_id, "t_cover_big", config));
+    item.aliases = [...new Set([name, ...names].filter((x) => x !== title))];
+    const id = igdbSteamId(row); if (id) steamIds.set(item, id);
+    return [item];
+  });
+}
+async function vndb(query: string, fetcher: Fetcher, config: WorkLookupConfig): Promise<WorkLookupCandidate[]> {
+  return (await queryVndb({ query, fetcher, config })).flatMap((row) => {
+    const name = text(row.title); if (!name || !/^v\d+$/.test(String(row.id))) return [];
+    const names: string[] = (Array.isArray(row.titles) ? row.titles : []).map((x: Item) => text(x.title)).filter((x): x is string => Boolean(x));
+    const title = text(row.titles?.find((x: Item) => x.lang === "zh-Hans" || x.lang === "zh-Hant")?.title) ?? name;
+    const original = [text(row.alttitle), name, ...names].find((x): x is string => !!x && !chinese(x) && x !== title) ?? null;
+    const item = candidate("vndb", `vndb:${row.id}`, "game", title, original, cleanDate(row.released), null, null, vndbImage(row.image?.url, config));
+    item.aliases = [...new Set([name, text(row.alttitle), ...names].filter((x): x is string => !!x && x !== title))];
+    const id = vndbSteamId(row); if (id) steamIds.set(item, id);
+    return [item];
+  });
+}
+
+export function mergeGameCandidates(items: WorkLookupCandidate[]): WorkLookupCandidate[] {
+  const parent = items.map((_, i) => i);
+  const root = (i: number): number => parent[i] === i ? i : (parent[i] = root(parent[i]));
+  const names = items.map((x) => new Set([x.title, x.originalTitle, ...x.aliases].filter((v): v is string => !!v).map(normalizeName).filter(Boolean)));
+  const ids = items.map((x) => steamIds.get(x) ?? /^steam:(\d+)$/.exec(x.externalRef)?.[1]);
+  for (let i = 0; i < items.length; i++) for (let j = 0; j < i; j++) {
+    if (items[i].category !== "game" || items[j].category !== "game") continue;
+    if ((ids[i] && ids[i] === ids[j]) || [...names[i]].some((name) => names[j].has(name))) parent[root(i)] = root(j);
+  }
+  const groups = new Map<number, WorkLookupCandidate[]>();
+  items.forEach((item, i) => { const key = root(i); const group = groups.get(key) ?? []; group.push(item); groups.set(key, group); });
+  const refRank: Record<string, number> = { igdb: 4, steam: 3, bangumi: 2, vndb: 1 };
+  const imageRank: Record<string, number> = { steam: 4, igdb: 3, bangumi: 2, vndb: 1 };
+  return [...groups.values()].map((group) => {
+    if (group.length === 1) return group[0];
+    const ordered = [...group].sort((a, b) => (refRank[b.provider] ?? 0) - (refRank[a.provider] ?? 0));
+    const main = ordered[0];
+    const allNames = [...new Set(group.flatMap((x) => [x.title, x.originalTitle, ...x.aliases]).filter((x): x is string => !!x))];
+    const title = allNames.find(chinese) ?? [...allNames].sort((a, b) => b.length - a.length)[0];
+    const originalTitle = allNames.find((x) => !chinese(x) && x !== title) ?? null;
+    const images = [...group].sort((a, b) => (imageRank[b.provider] ?? 0) - (imageRank[a.provider] ?? 0));
+    return { ...main, title, originalTitle, aliases: allNames.filter((x) => x !== title),
+      releaseDate: group.find((x) => x.releaseDate)?.releaseDate ?? null,
+      coverUrl: images.find((x) => x.coverUrl)?.coverUrl ?? null, posterUrl: images.find((x) => x.posterUrl)?.posterUrl ?? null,
+      alternateRefs: [...new Set(group.flatMap((x) => [x.externalRef, ...(x.alternateRefs ?? [])]))].filter((x) => x !== main.externalRef),
+      mergedProviders: [...new Set(group.flatMap((x) => x.mergedProviders ?? [x.provider]))] };
+  });
+}
 const text = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
 function cleanDate(value: unknown): string | null {
   const date = text(value)?.match(/^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/ )?.[1];
@@ -95,17 +158,20 @@ export function rankLookupCandidates(items: WorkLookupCandidate[], input: { quer
   return items.map((item, index) => ({ item, index, ...score(item) })).sort((a, b) => b.relevance - a.relevance || b.quality - a.quality || a.index - b.index).map((x) => x.item);
 }
 export async function lookupExternalWorks(input: {
-  query: string; category: WorkCategory | "all"; tmdbToken?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig;
+  query: string; category: WorkCategory | "all"; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null; steamGridDbApiKey?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig;
 }): Promise<{ items: WorkLookupCandidate[]; warnings: string[] }> {
   const { query, category } = input;
   const fetcher = input.fetcher ?? testFetcher ?? fetch;
   const config = input.config ?? DEFAULT_WORK_LOOKUP_CONFIG;
   const jobs: Array<{ name: string; run: () => Promise<WorkLookupCandidate[]> }> = [];
   const token = input.tmdbToken?.trim();
+  const clientId = input.igdbClientId?.trim(), clientSecret = input.igdbClientSecret?.trim();
   for (const provider of config.categoryProviders[category]) {
     if (!config.providers[provider].enabled) continue;
     if (provider === "tmdb" && token) jobs.push({ name: "tmdb", run: () => tmdb(query, category, token, fetcher, config) });
     if (provider === "steam") jobs.push({ name: "steam", run: () => steam(query, fetcher, config) });
+    if (provider === "igdb" && clientId && clientSecret) jobs.push({ name: "igdb", run: () => igdb(query, clientId, clientSecret, fetcher, config) });
+    if (provider === "vndb") jobs.push({ name: "vndb", run: () => vndb(query, fetcher, config) });
     if (provider === "bangumi") {
       if (category === "all") for (const [type, limit] of [[2, 10], [6, 6], [4, 5]] as const)
         jobs.push({ name: `bangumi-${type}`, run: () => bangumi(query, category, fetcher, config, type, Math.min(limit, config.providers.bangumi.maxResults)) });
@@ -116,13 +182,32 @@ export async function lookupExternalWorks(input: {
     try { return { items: await job.run(), warning: null }; }
     catch { return { items: [] as WorkLookupCandidate[], warning: `${job.name} 查询失败` }; }
   }));
+  const first = results.flatMap((result) => result.items);
+  const terms = [...new Set(first.filter((x) => x.category === "game" && x.originalTitle && normalizeName(x.originalTitle) !== normalizeName(query)).map((x) => x.originalTitle!))].slice(0, 3);
+  const extra = await Promise.all(terms.flatMap((term) => {
+    const jobs: Promise<WorkLookupCandidate[]>[] = [];
+    const covered = (provider: string) => first.some((x) => x.provider === provider && [x.title, x.originalTitle, ...x.aliases].some((name) => name && normalizeName(name) === normalizeName(term)));
+    if (config.categoryProviders[category].includes("steam") && config.providers.steam.enabled && !covered("steam")) jobs.push(steam(term, fetcher, config).catch(() => []));
+    if (config.categoryProviders[category].includes("igdb") && config.providers.igdb.enabled && clientId && clientSecret && !covered("igdb")) jobs.push(igdb(term, clientId, clientSecret, fetcher, config).catch(() => []));
+    return jobs;
+  }));
   const seen = new Set<string>();
-  const items = results.flatMap((result) => result.items).filter((item) => {
+  const items = [...first, ...extra.flat()].filter((item) => {
     if (seen.has(item.externalRef)) return false;
     seen.add(item.externalRef); return true;
   });
   await Promise.all([
-    enrichCandidatesArtwork(items, { tmdbToken: token, fetcher, config }),
+    enrichCandidatesArtwork(items, { tmdbToken: token, steamGridDbApiKey: input.steamGridDbApiKey, resolveSteamId: (item) => steamIds.get(item), fetcher, config }),
+    (async () => {
+      if (!config.providers.steam.enabled) return;
+      const linked = items.filter((item) => steamIds.has(item));
+      const assets = await fetchSteamAssetsBatch(linked.map((item) => Number(steamIds.get(item))), { imgBase: config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com", fetcher });
+      for (const item of linked) {
+        const images = assets.get(Number(steamIds.get(item)));
+        if (images?.landscapes[0]) item.coverUrl = images.landscapes[0].url;
+        if (images?.portraits[0]) item.posterUrl = images.portraits[0].url;
+      }
+    })(),
     ...(config.enrichTmdbTvEpisodes && token && config.providers.tmdb.enabled ? items.filter((x) => /^tmdb:tv:\d+$/.test(x.externalRef) && x.totalEpisodes == null).slice(0, 4).map(async (item) => {
       try {
         const response = await fetcher(`${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/tv/${item.externalRef.split(":")[2]}?language=zh-CN`,
@@ -132,5 +217,5 @@ export async function lookupExternalWorks(input: {
       } catch { /* optional metadata */ }
     }) : []),
   ]);
-  return { items: rankLookupCandidates(items, { query, category, config }), warnings: results.flatMap((result) => result.warning ? [result.warning] : []) };
+  return { items: rankLookupCandidates(mergeGameCandidates(items), { query, category, config }), warnings: results.flatMap((result) => result.warning ? [result.warning] : []) };
 }

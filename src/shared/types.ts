@@ -43,14 +43,14 @@ export const CLIP_SCORING_DEFAULTS: Required<ClipScoringConfig> = {
   trackedClipperCredit: 30, repeatUploaderCredit: 15, repeatUploaderMinClips: 2,
 };
 export interface ClipFilterConfig { minDurationSec?: number | null; maxDurationSec?: number | null; minViews?: number | null; maxPerWork?: number | null; maxPerStream?: number | null; excludeKeywords?: string[]; scoring?: ClipScoringConfig }
-export type WorkLookupProvider = "bangumi" | "steam" | "tmdb";
-export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi";
-export interface WorkLookupCandidate { provider: WorkLookupProvider; externalRef: string; title: string; originalTitle: string | null; aliases: string[]; category: WorkCategory; releaseDate: string | null; totalEpisodes: number | null; coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean }
+export type WorkLookupProvider = "bangumi" | "steam" | "tmdb" | "igdb" | "vndb";
+export type WorkArtworkProvider = "tmdb" | "steam" | "anilist" | "bangumi" | "steamgriddb" | "igdb" | "vndb";
+export interface WorkLookupCandidate { provider: WorkLookupProvider; externalRef: string; alternateRefs?: string[]; mergedProviders?: WorkLookupProvider[]; title: string; originalTitle: string | null; aliases: string[]; category: WorkCategory; releaseDate: string | null; totalEpisodes: number | null; coverUrl: string | null; posterUrl: string | null; existingWorkId: string | null; categoryEditable?: boolean }
 export interface WorkProviderConfig { enabled: boolean; apiBaseUrl: string | null; imageBaseUrl: string | null; maxResults: number }
 export interface WorkLookupRankingConfig { hasEpisodesWeight: number; hasReleaseDateWeight: number; hasOriginalTitleWeight: number; hasDualArtworkWeight: number; hasAnyArtworkWeight: number; demoteUnmatchedNoise: boolean }
 export interface WorkLookupConfig { providers: Record<WorkArtworkProvider, WorkProviderConfig>; categoryProviders: Record<WorkCategory | "all", WorkLookupProvider[]>; enrichTmdbTvEpisodes: boolean; ranking: WorkLookupRankingConfig }
 export interface WorkArtworkOption { url: string; provider: WorkArtworkProvider; label: string; width: number | null; height: number | null }
-export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; warnings: string[] }
+export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; igdbConfigured?: boolean; steamGridDbConfigured?: boolean; warnings: string[] }
 export type AdminRole = "owner" | "editor";
 export type AdminAuthMode = "bilibili-qr" | "one-time-code" | "emergency-password" | "dev-bypass";
 export interface AdminUser { uid: string | null; name: string; avatarUrl: string | null; role: AdminRole; authMode: AdminAuthMode }

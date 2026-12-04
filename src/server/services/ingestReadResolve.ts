@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { siteConfig } from "../../config/site.config";
 import { normalizeBvid } from "../../shared/bilibili";
 import { stripBilibiliImageParams } from "../../shared/bilibiliImage";
@@ -106,19 +106,19 @@ export function selectHighConfidenceWorkCandidate(items: WorkLookupCandidate[], 
   return { match: winners[0].item, reason: null, topCandidates: domainItems.slice(0, 5) };
 }
 
-export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean }>; tmdbToken?: string | null }) {
+export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean }>; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null }) {
   const config = (await getWorkLookupConfig(db)).config;
   const resolved: Array<{ queryTitle: string; workId: string; created: boolean; title: string; category: WorkCategory; externalRef: string }> = [];
   const unresolved: Array<{ queryTitle: string; reason: string; topCandidates: WorkLookupCandidate[] }> = [];
   for (const candidate of input.candidates) {
     const hint = candidate.seasonHint?.trim();
     const trimmedQuery = candidate.queryTitle.trim();
-    const lookup = async (query: string) => selectHighConfidenceWorkCandidate((await lookupExternalWorks({ query, category: candidate.category, tmdbToken: input.tmdbToken, config })).items, { ...candidate, queryTitle: trimmedQuery });
+    const lookup = async (query: string) => selectHighConfidenceWorkCandidate((await lookupExternalWorks({ query, category: candidate.category, tmdbToken: input.tmdbToken, igdbClientId: input.igdbClientId, igdbClientSecret: input.igdbClientSecret, config })).items, { ...candidate, queryTitle: trimmedQuery });
     let selection = await lookup(hint && !trimmedQuery.includes(hint) ? `${trimmedQuery} ${hint}` : trimmedQuery);
     if (!selection.match && hint && !trimmedQuery.includes(hint)) selection = await lookup(trimmedQuery);
     const match = selection.match;
     if (!match) { unresolved.push({ queryTitle: candidate.queryTitle, reason: selection.reason ?? "no_external_match", topCandidates: selection.topCandidates }); continue; }
-    const findExisting = async () => (await db.select().from(works).where(eq(works.externalRef, match.externalRef)))[0];
+    const findExisting = async () => (await db.select().from(works).where(inArray(works.externalRef, [match.externalRef, ...(match.alternateRefs ?? [])])))[0];
     const addExisting = (existing: typeof works.$inferSelect) => resolved.push({ queryTitle: candidate.queryTitle, workId: existing.id, created: false, title: existing.title, category: existing.category as WorkCategory, externalRef: existing.externalRef! });
     const existing = await findExisting();
     if (existing) { addExisting(existing); continue; }

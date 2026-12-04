@@ -1,5 +1,7 @@
 import type { WorkArtworkLookupResult, WorkArtworkOption, WorkArtworkProvider, WorkCategory, WorkLookupCandidate, WorkLookupConfig } from "../../shared/types";
 import { DEFAULT_WORK_LOOKUP_CONFIG } from "./siteSettings";
+import { dedupeArtworkOptionsStructurally, dedupeArtworkOptionsVisually } from "./imageDedupe";
+import { queryIgdb, queryVndb, igdbSteamId, igdbImage, vndbImage } from "./gameProviders";
 
 type Fetcher = typeof fetch;
 type Json = Record<string, any>;
@@ -25,6 +27,31 @@ async function head(fetcher: Fetcher, url: string): Promise<boolean> {
 const gqlHeaders = { Accept: "application/json", "Content-Type": "application/json" };
 const bgmHeaders = { Accept: "application/json", "User-Agent": "MidoriArchive/1.0" };
 type SteamArtwork = { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[] };
+async function fetchSteamGridImages(input: { appId?: string | null; terms: string[]; apiKey: string; fetcher: Fetcher; config: WorkLookupConfig }): Promise<Json[][]> {
+  const base = input.config.providers.steamgriddb.apiBaseUrl ?? "https://www.steamgriddb.com";
+  const headers = { Authorization: `Bearer ${input.apiKey}`, Accept: "application/json" };
+  let id: unknown;
+  if (input.appId && /^\d+$/.test(input.appId)) {
+    try { id = (await getJson(input.fetcher, `${base}/api/v2/games/steam/${input.appId}`, { headers })).data?.id; } catch { /* fall back to names */ }
+  }
+  for (const term of input.terms.slice(0, 2)) {
+    if (id) break;
+    try {
+      const found = await getJson(input.fetcher, `${base}/api/v2/search/autocomplete/${encodeURIComponent(term)}`, { headers });
+      id = Array.isArray(found.data) ? found.data[0]?.id : found.data?.id;
+    } catch { /* try the next term */ }
+  }
+  if (!id || !/^\d+$/.test(String(id))) return [[], [], []];
+  const paths = [`heroes/game/${id}`, `grids/game/${id}?dimensions=600x900`, `grids/game/${id}?dimensions=460x215,920x430`];
+  const settled = await Promise.allSettled(paths.map((path) => getJson(input.fetcher, `${base}/api/v2/${path}`, { headers })));
+  if (settled.every((row) => row.status === "rejected")) throw new Error("SteamGridDB artwork unavailable");
+  return settled.map((row) => row.status === "fulfilled" && Array.isArray(row.value.data) ? row.value.data : []);
+}
+function steamGridUrl(value: unknown, config: WorkLookupConfig): string | null {
+  const url = https(value);
+  return url && config.providers.steamgriddb.imageBaseUrl
+    ? url.replace(/^https:\/\/cdn2?\.steamgriddb\.com(?=\/)/i, config.providers.steamgriddb.imageBaseUrl) : url;
+}
 const steamAssets = [
   ["main_capsule", "Steam 16:9 封面", 616, 353, true],
   ["header", "Steam 商店头图", 460, 215, true],
@@ -75,7 +102,7 @@ async function legacySteamAssets(id: string, config: WorkLookupConfig, fetcher: 
   return result;
 }
 
-export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[], options: { tmdbToken?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig } = {}): Promise<void> {
+export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[], options: { tmdbToken?: string | null; steamGridDbApiKey?: string | null; resolveSteamId?: (item: WorkLookupCandidate) => string | undefined; fetcher?: Fetcher; config?: WorkLookupConfig } = {}): Promise<void> {
   const fetcher = options.fetcher ?? testFetcher ?? fetch;
   const config = options.config ?? DEFAULT_WORK_LOOKUP_CONFIG;
   const backdrops = candidates.filter((item) => item.provider === "tmdb" && item.coverUrl?.startsWith(`${config.providers.tmdb.imageBaseUrl ?? "https://image.tmdb.org"}/t/p/w780/`))
@@ -104,7 +131,7 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
       for (const item of candidates) {
         if (item.provider !== "bangumi" || item.category !== "game" || item.coverUrl) continue;
         const names = [key(item.title), key(item.originalTitle)].filter((x) => [...x].length >= 2);
-        const match = matches.find((row) => names.some((a) => row.keys.some((b) => a.includes(b) || b.includes(a))));
+        const match = matches.find((row) => names.some((a) => row.keys.includes(a)));
         if (match) item.coverUrl = match.cover;
       }
     })(),
@@ -120,17 +147,36 @@ export async function enrichCandidatesArtwork(candidates: WorkLookupCandidate[],
       } catch { /* optional enrichment */ }
     })(),
   ]);
+  const gridKey = options.steamGridDbApiKey?.trim();
+  if (gridKey && config.providers.steamgriddb.enabled) {
+    const missing = candidates.filter((item) => item.category === "game" && (!item.coverUrl || !item.posterUrl)).slice(0, 4);
+    await Promise.all(missing.map(async (item) => {
+      try {
+        const appId = options.resolveSteamId?.(item) ?? /^steam:(\d+)$/.exec(item.externalRef)?.[1] ??
+          item.alternateRefs?.map((ref) => /^steam:(\d+)$/.exec(ref)?.[1]).find(Boolean);
+        const rows = await fetchSteamGridImages({ appId, terms: [item.originalTitle || item.title], apiKey: gridKey, fetcher, config });
+        item.coverUrl ??= [...rows[0], ...rows[2]].map((row) => steamGridUrl(row.url, config)).find(Boolean) ?? null;
+        item.posterUrl ??= rows[1].map((row) => steamGridUrl(row.url, config)).find(Boolean) ?? null;
+      } catch { /* optional enrichment */ }
+    }));
+  }
 }
 
 export async function lookupWorkArtwork(input: {
   title: string; aliases: string[]; category: WorkCategory; externalRef: string | null;
   query?: string; tmdbToken?: string | null; fetcher?: Fetcher; config?: WorkLookupConfig;
+  visualDedupe?: boolean; imageFetcher?: Fetcher;
+  igdbClientId?: string | null; igdbClientSecret?: string | null; steamGridDbApiKey?: string | null;
 }): Promise<WorkArtworkLookupResult> {
   const fetcher = input.fetcher ?? testFetcher ?? fetch;
   const config = input.config ?? DEFAULT_WORK_LOOKUP_CONFIG;
   const token = input.tmdbToken?.trim(); const custom = input.query?.trim();
+  const igdbClientId = input.igdbClientId?.trim(), igdbClientSecret = input.igdbClientSecret?.trim(), steamGridDbApiKey = input.steamGridDbApiKey?.trim();
   const query = custom || stripSeason(input.title) || input.aliases[0] || input.title;
+  const searchTerms = custom ? [custom] : [...new Set([input.title, ...input.aliases].map(stripSeason).filter(Boolean))]
+    .sort((a, b) => Number(!/^[\x00-\x7f]+$/.test(a)) - Number(!/^[\x00-\x7f]+$/.test(b)));
   const jobs: Array<{ name: string; run: () => Promise<{ landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[] }> }> = [];
+  const samples = new WeakMap<WorkArtworkOption, string>();
   const option = (url: string, provider: WorkArtworkProvider, label: string, width: number | null = null, height: number | null = null): WorkArtworkOption =>
     ({ url, provider, label, width, height });
   const empty = () => ({ landscapes: [] as WorkArtworkOption[], portraits: [] as WorkArtworkOption[] });
@@ -141,8 +187,11 @@ export async function lookupWorkArtwork(input: {
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     if (!id) {
       const searchKind = input.category === "movie" ? "movie" : ["series", "anime"].includes(input.category) ? "tv" : "multi";
-      const data = await getJson(fetcher, `${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/search/${searchKind}?query=${encodeURIComponent(query)}&language=zh-CN&page=1`, { headers });
-      selected = (Array.isArray(data.results) ? data.results : []).find((x: Json) => x.id != null && (searchKind !== "multi" || x.media_type === "movie" || x.media_type === "tv"));
+      for (const term of [...new Set([query, ...searchTerms])].slice(0, 2)) {
+        const data = await getJson(fetcher, `${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/search/${searchKind}?query=${encodeURIComponent(term)}&language=zh-CN&page=1`, { headers });
+        selected = (Array.isArray(data.results) ? data.results : []).find((x: Json) => x.id != null && (searchKind !== "multi" || x.media_type === "movie" || x.media_type === "tv"));
+        if (selected) break;
+      }
       if (!selected) return result;
       kind = searchKind === "multi" ? selected.media_type : searchKind; id = selected.id;
     }
@@ -157,10 +206,24 @@ export async function lookupWorkArtwork(input: {
     if (!result.portraits.length && selected?.poster_path) add([{ file_path: selected.poster_path }], result.portraits, "w500", "TMDB 海报");
     return result;
   } });
-  const steamRef = !custom && /^steam:(\d+)$/.exec(input.externalRef ?? "");
+  const steamRef = !custom ? /^steam:(\d+)$/.exec(input.externalRef ?? "") : null;
+  const igdbRef = !custom ? /^igdb:(\d+)$/.exec(input.externalRef ?? "") : null;
+  const vndbRef = !custom ? /^vndb:(v\d+)$/.exec(input.externalRef ?? "") : null;
+  const gameLike = input.category === "game" || input.category === "other" || !!steamRef || !!igdbRef || !!vndbRef;
+  const igdbRows = config.providers.igdb.enabled && igdbClientId && igdbClientSecret && gameLike
+    ? queryIgdb({ id: igdbRef?.[1], query: searchTerms[0] ?? query, clientId: igdbClientId, clientSecret: igdbClientSecret, fetcher, config }) : null;
+  // Attach a rejection handler immediately; jobs consume the same promise below.
+  igdbRows?.catch(() => {});
+  const resolvedSteamIds: Promise<string[]> = steamRef ? Promise.resolve([steamRef[1]]) :
+    config.providers.steam.enabled && (input.category === "game" || input.category === "other")
+      ? Promise.all(searchTerms.map(async (term) =>
+        (await getJson(fetcher, `${config.providers.steam.apiBaseUrl ?? "https://store.steampowered.com"}/api/storesearch/?term=${encodeURIComponent(term)}&l=schinese&cc=CN`).catch(() => ({} as Json))).items?.slice(0, Math.min(2, config.providers.steam.maxResults)).map((x: Json) => String(x.id)).filter((x: string) => /^\d+$/.test(x)) ?? []))
+        .then((lists) => [...new Set<string>(lists.flat())])
+      : Promise.resolve([]);
   if (config.providers.steam.enabled && (steamRef || input.category === "game" || input.category === "other")) jobs.push({ name: "Steam", run: async () => {
     const result = empty();
-    const ids: string[] = steamRef ? [steamRef[1]] : (await getJson(fetcher, `${config.providers.steam.apiBaseUrl ?? "https://store.steampowered.com"}/api/storesearch/?term=${encodeURIComponent(query)}&l=schinese&cc=CN`)).items?.slice(0, Math.min(2, config.providers.steam.maxResults)).map((x: Json) => String(x.id)).filter((x: string) => /^\d+$/.test(x)) ?? [];
+    const ids = [...await resolvedSteamIds];
+    if (igdbRows) for (const row of await igdbRows.catch(() => [])) { const id = igdbSteamId(row); if (id && !ids.includes(id)) ids.push(id); }
     const batch = await fetchSteamAssetsBatch(ids.map(Number), { imgBase: config.providers.steam.imageBaseUrl ?? "https://shared.fastly.steamstatic.com", fetcher });
     const all = await Promise.all(ids.map(async (id) => {
       const assets = batch.get(Number(id));
@@ -175,7 +238,7 @@ export async function lookupWorkArtwork(input: {
     const result = empty();
     const data = await getJson(fetcher, config.providers.anilist.apiBaseUrl ?? "https://graphql.anilist.co", { method: "POST", headers: gqlHeaders, body: JSON.stringify({
       query: "query ($q: String) { Page(perPage: 5) { media(search: $q, type: ANIME) { title { native romaji } bannerImage coverImage { extraLarge large } } } }",
-      variables: { q: query },
+      variables: { q: searchTerms[0] ?? query },
     }) }, 4000);
     for (const media of data.data?.Page?.media ?? []) {
       const banner = anilistUrl(media.bannerImage, config); const cover = anilistUrl(media.coverImage?.extraLarge, config) ?? anilistUrl(media.coverImage?.large, config);
@@ -193,13 +256,60 @@ export async function lookupWorkArtwork(input: {
     return result;
   };
   if (config.providers.bangumi.enabled) jobs.push({ name: "Bangumi", run: bgm });
+  if (igdbRows) jobs.push({ name: "IGDB", run: async () => {
+    const result = empty();
+    for (const row of await igdbRows) {
+      const cover = igdbImage(row.cover?.image_id, "t_cover_big", config);
+      if (cover) {
+        const item = option(cover, "igdb", "IGDB 封面");
+        const thumb = igdbImage(row.cover?.image_id, "t_thumb", config); if (thumb) samples.set(item, thumb);
+        result.portraits.push(item);
+      }
+      for (const image of [...(row.artworks ?? []), ...(row.screenshots ?? [])]) {
+        const url = igdbImage(image.image_id, "t_screenshot_big", config);
+        if (url) {
+          const item = option(url, "igdb", "IGDB 截图");
+          const thumb = igdbImage(image.image_id, "t_thumb", config); if (thumb) samples.set(item, thumb);
+          result.landscapes.push(item);
+        }
+      }
+    }
+    return result;
+  } });
+  if (config.providers.vndb.enabled && (input.category === "game" || vndbRef)) jobs.push({ name: "VNDB", run: async () => {
+    const result = empty();
+    for (const row of await queryVndb({ id: vndbRef?.[1], query: searchTerms[0] ?? query, fetcher, config, screenshots: true })) {
+      const cover = vndbImage(row.image?.url, config);
+      if (cover) result.portraits.push(option(cover, "vndb", "VNDB 封面"));
+      for (const image of row.screenshots ?? []) { const url = vndbImage(image.url, config); if (url) result.landscapes.push(option(url, "vndb", "VNDB 截图")); }
+    }
+    return result;
+  } });
+  if (config.providers.steamgriddb.enabled && steamGridDbApiKey && gameLike) jobs.push({ name: "SteamGridDB", run: async () => {
+    const result = empty();
+    const associated = steamRef?.[1] ?? (igdbRows ? (await igdbRows.catch(() => [])).map(igdbSteamId).find(Boolean) : null) ?? (await resolvedSteamIds)[0];
+    const rows = await fetchSteamGridImages({ appId: associated, terms: searchTerms, apiKey: steamGridDbApiKey, fetcher, config });
+    rows.forEach((data, i) => { for (const image of data) {
+      const url = steamGridUrl(image.url, config); if (!url) continue;
+      const item = option(url, "steamgriddb", "SteamGridDB", typeof image.width === "number" ? image.width : null, typeof image.height === "number" ? image.height : null);
+      const thumb = steamGridUrl(image.thumb, config); if (thumb) samples.set(item, thumb);
+      (i === 1 ? result.portraits : result.landscapes).push(item);
+    } });
+    return result;
+  } });
   const settled = await Promise.all(jobs.map(async (job) => {
     try { return { ...await job.run(), warning: null }; } catch { return { ...empty(), warning: `${job.name} 查询失败` }; }
   }));
   if (config.providers.bangumi.enabled && input.category === "game" && !jobs.some((job) => job.name === "Bangumi") && settled.every((result) => !result.landscapes.length && !result.portraits.length)) {
     try { settled.push({ ...await bgm(), warning: null }); } catch { settled.push({ ...empty(), warning: "Bangumi 查询失败" }); }
   }
-  const unique = (items: WorkArtworkOption[]) => { const seen = new Set<string>(); return items.filter((item) => !seen.has(item.url) && !!seen.add(item.url)); };
-  return { landscapes: unique(settled.flatMap((x) => x.landscapes)), portraits: unique(settled.flatMap((x) => x.portraits)),
-    tmdbConfigured: !!token, warnings: settled.flatMap((x) => x.warning ? [x.warning] : []) };
+  let landscapes = dedupeArtworkOptionsStructurally(settled.flatMap((x) => x.landscapes));
+  let portraits = dedupeArtworkOptionsStructurally(settled.flatMap((x) => x.portraits));
+  if (input.visualDedupe ?? (!!input.imageFetcher || (!input.fetcher && !testFetcher))) {
+    [landscapes, portraits] = await Promise.all([landscapes, portraits].map((items) =>
+      dedupeArtworkOptionsVisually(items, { fetcher: input.imageFetcher, resolveSampleUrl: (item) => samples.get(item) ?? item.url })));
+  }
+  return { landscapes, portraits,
+    tmdbConfigured: !!token, igdbConfigured: !!(igdbClientId && igdbClientSecret), steamGridDbConfigured: !!steamGridDbApiKey,
+    warnings: settled.flatMap((x) => x.warning ? [x.warning] : []) };
 }
