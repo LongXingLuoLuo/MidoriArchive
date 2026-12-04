@@ -360,7 +360,7 @@ export function WorkArtworkModal({
               <WorkPosterThumb
                 orientation="portrait"
                 posterUrl={work.posterUrl}
-                coverUrl={null}
+                coverUrl={work.coverUrl}
                 title={work.title}
                 categoryLabel="未设竖图"
                 size="md"
@@ -374,7 +374,7 @@ export function WorkArtworkModal({
                     {work.posterUrl ? "已设置" : "未设置"}
                   </Badge>
                 </div>
-                <p className="text-xs text-ink-muted">用于详情竖版海报展示。</p>
+                <p className="text-xs text-ink-muted">用于详情竖版海报展示，未设竖图时自动用横图居中裁切兜底。</p>
                 {work.posterUrl ? (
                   <Button
                     variant="ghost"

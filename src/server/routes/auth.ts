@@ -2,13 +2,18 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import type { AdminUser } from "../../shared/types";
 import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
-import { clearSessionCookieHeader, createSessionCookieHeader, getClientIp, getSessionSecret, isSecureRequest } from "../middleware/auth";
+import { clearSessionCookieHeader, createSessionCookieHeader, getClientIp, getSessionSecret, isSecureRequest, resolveSessionAdminUser } from "../middleware/auth";
 import { recordAdminAudit } from "../services/adminAudit";
 import { redeemEditorLoginCode } from "../services/adminLoginCodes";
 import { AdminServiceError, upsertBilibiliLoginUser } from "../services/adminUsers";
 import { checkAuthRateLimit, clearAuthRateLimit, generateBilibiliQrCode, pollBilibiliQrCode } from "../services/bilibiliAuth";
 
 export const authRoutes = new Hono<AppEnv>();
+authRoutes.get("/session", c => {
+  const { user } = resolveSessionAdminUser(c);
+  c.header("Cache-Control", "no-store");
+  return c.json({ ok: true, user });
+});
 authRoutes.post("/bilibili/qr", async c => {
   if (!checkAuthRateLimit("qr", getClientIp(c), true)) return c.json({ ok: false, error: "请求过于频繁，请稍后再试" }, 429);
   try { return c.json({ ok: true, ...await generateBilibiliQrCode() }); } catch { return c.json({ ok: false, error: "获取 B 站登录二维码失败" }, 502); }

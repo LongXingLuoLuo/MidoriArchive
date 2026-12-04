@@ -9,6 +9,7 @@ export interface CoverMediaProps {
   coverUrl?: string | null;
   /** 兜底 2:3 竖版海报地址（横图缺失或加载失败时以虚化铺底 + 居中完整展示） */
   posterUrl?: string | null;
+  orientation?: "landscape" | "portrait";
   /** 封面语义替代文本（未传时回退至 title） */
   alt?: string;
   /** 作品或视频标题，用于兜底 alt */
@@ -38,6 +39,7 @@ export interface CoverMediaProps {
 export function CoverMedia({
   coverUrl,
   posterUrl,
+  orientation = "landscape",
   alt,
   title,
   fallbackLabel,
@@ -63,9 +65,11 @@ export function CoverMedia({
   const normalizedPoster = (posterUrl ?? "").trim();
 
   const candidates: string[] = [];
-  if (normalizedCover) candidates.push(normalizedCover);
-  if (normalizedPoster && normalizedPoster !== normalizedCover) {
-    candidates.push(normalizedPoster);
+  const first = orientation === "portrait" ? normalizedPoster : normalizedCover;
+  const second = orientation === "portrait" ? normalizedCover : normalizedPoster;
+  if (first) candidates.push(first);
+  if (second && second !== first) {
+    candidates.push(second);
   }
 
   const activeUrl =
@@ -85,7 +89,8 @@ export function CoverMedia({
 
   // 横图缺失回退到竖图，或实测为竖图/近似方图（宽高比 < 1.15）时，采用同图虚化铺底 + 居中完整展示
   const useBlurredContain =
-    isUsingPosterFallback || (measuredRatio !== null && measuredRatio < 1.15);
+    orientation === "landscape" &&
+    (isUsingPosterFallback || (measuredRatio !== null && measuredRatio < 1.15));
 
   const resolvedAlt = alt ?? (title ? `${title}封面` : "视频封面");
   const clampedProgress =
@@ -119,7 +124,8 @@ export function CoverMedia({
     <div
       data-slot="cover-media"
       className={cn(
-        "relative w-full aspect-video overflow-hidden bg-surface-muted select-none",
+        "pointer-events-none relative w-full overflow-hidden bg-surface-muted select-none",
+        orientation === "portrait" ? "aspect-[2/3]" : "aspect-video",
         framed && "rounded-control border border-line",
         className,
       )}
@@ -156,7 +162,7 @@ export function CoverMedia({
             decoding="async"
             onLoad={handleLoad}
             onError={handleError}
-            className={cn(useBlurredContain ? "relative z-10 h-full w-full object-contain p-1" : "h-full w-full object-cover", imgClassName)}
+            className={cn("pointer-events-none", useBlurredContain ? "relative z-10 h-full w-full object-contain p-1" : "h-full w-full object-cover object-center", imgClassName)}
             />
           </picture> : <img
             key={`raw:${activeUrl}`}
@@ -168,9 +174,10 @@ export function CoverMedia({
             onLoad={handleLoad}
             onError={handleError}
             className={cn(
+              "pointer-events-none",
               useBlurredContain
                 ? "relative z-10 h-full w-full object-contain p-1"
-                : "h-full w-full object-cover",
+                : "h-full w-full object-cover object-center",
               imgClassName,
             )}
           />}

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
-import type { AdminAuthMode } from "../../shared/types";
+import type { AdminAuthMode, AdminUser } from "../../shared/types";
 import { getRequestDb, getRuntimeEnv, type AppBindings, type AppEnv } from "../env";
 import { resolveActiveAdminUser } from "../services/adminUsers";
 
@@ -28,12 +28,20 @@ export function verifySessionCookie(cookieHeader: string | undefined, env: AppBi
 }
 export function isSecureRequest(c: Context<AppEnv>): boolean { const env = getRuntimeEnv(c); return env.NODE_ENV === "production" || (env.TRUST_PROXY === "true" && c.req.header("X-Forwarded-Proto") === "https") || c.req.url.startsWith("https://"); }
 export function getClientIp(c: Context<AppEnv>): string { if (getRuntimeEnv(c).TRUST_PROXY !== "true") return "direct"; return c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() || c.req.header("X-Real-IP")?.trim() || "direct"; }
+export function resolveSessionAdminUser(c: Context<AppEnv>): { user: AdminUser | null; cookiePresent: boolean } {
+  const env = getRuntimeEnv(c), header = c.req.header("Cookie"), cookiePresent = header?.split(";").some(s => s.trim().startsWith(`${SESSION_COOKIE_NAME}=`)) ?? false, session = verifySessionCookie(header, env);
+  if (session?.authMode === "emergency-password" && env.ADMIN_FALLBACK_PASSWORD?.trim()) return { user: { uid: null, name: "主管理员（应急）", avatarUrl: null, role: "owner", authMode: "emergency-password" }, cookiePresent };
+  if (session && (session.authMode === "bilibili-qr" || session.authMode === "one-time-code")) {
+    const db = getRequestDb(c), user = db && session.uid ? resolveActiveAdminUser(db, env, session.uid, session.authMode) : null;
+    if (user) return { user, cookiePresent };
+  }
+  if (!cookiePresent && env.NODE_ENV !== "production" && env.DEV_BYPASS_ACCESS === "true") return { user: { uid: null, name: "Local Dev", avatarUrl: null, role: "owner", authMode: "dev-bypass" }, cookiePresent };
+  return { user: null, cookiePresent };
+}
 export function createAuthMiddleware(): MiddlewareHandler<AppEnv> { return async (c, next) => {
-  const env = getRuntimeEnv(c), header = c.req.header("Cookie"), present = header?.split(";").some(s => s.trim().startsWith(`${SESSION_COOKIE_NAME}=`)), session = verifySessionCookie(header, env);
-  if (session?.authMode === "emergency-password" && env.ADMIN_FALLBACK_PASSWORD?.trim()) { c.set("adminUser", { uid: null, name: "主管理员（应急）", avatarUrl: null, role: "owner", authMode: "emergency-password" }); await next(); return; }
-  if (session && (session.authMode === "bilibili-qr" || session.authMode === "one-time-code")) { const db = getRequestDb(c), user = db && session.uid ? resolveActiveAdminUser(db, env, session.uid, session.authMode) : null; if (user) { c.set("adminUser", user); await next(); return; } }
-  if (present) return c.json({ ok: false, error: "登录凭证已失效或权限已被吊销，请重新登录" }, 401);
-  if (env.NODE_ENV !== "production" && env.DEV_BYPASS_ACCESS === "true") { c.set("adminUser", { uid: null, name: "Local Dev", avatarUrl: null, role: "owner", authMode: "dev-bypass" }); await next(); return; }
+  const { user, cookiePresent } = resolveSessionAdminUser(c);
+  if (user) { c.set("adminUser", user); await next(); return; }
+  if (cookiePresent) return c.json({ ok: false, error: "登录凭证已失效或权限已被吊销，请重新登录" }, 401);
   return c.json({ ok: false, error: "登录状态已失效，请重新登录管理后台" }, 401);
 }; }
 export const authMiddleware = createAuthMiddleware();

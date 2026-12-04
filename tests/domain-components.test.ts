@@ -53,6 +53,33 @@ const work: WorkCardData = {
   activeVideoStreamCount: 1,
 };
 
+describe("CoverMedia pointer and orientation behavior", () => {
+  it("does not intercept pointer events in the default landscape layout", () => {
+    const markup = render(createElement(CoverMedia, { coverUrl: work.coverUrl }));
+    expect(markup).toMatch(/data-slot="cover-media"[^>]*class="[^"]*pointer-events-none[^"]*aspect-video/);
+    expect(markup).toMatch(/<img[^>]*class="[^"]*pointer-events-none/);
+  });
+
+  it("center-crops the landscape cover when a portrait is missing", () => {
+    const markup = render(createElement(CoverMedia, { orientation: "portrait", coverUrl: work.coverUrl }));
+    expect(markup).toContain(work.coverUrl!);
+    expect(markup).toContain("aspect-[2/3]");
+    expect(markup).toContain("object-cover object-center");
+    expect(markup).not.toContain("blur-md");
+  });
+
+  it("keeps the stretched link and admin actions with a poster-only cover", () => {
+    const markup = render(createElement(WorkCard, {
+      work: { ...work, coverUrl: null, posterUrl: "https://example.com/poster.jpg" },
+      adminActions: createElement("button", null, "编辑"),
+    }));
+    expect(markup).toMatch(/data-slot="cover-media"[^>]*class="[^"]*pointer-events-none/);
+    expect(markup).toContain("after:absolute after:inset-0 after:z-0");
+    expect(markup).toMatch(/class="relative z-10[^"]*"><button>编辑<\/button>/);
+    expect(markup).toContain('href="/works/my-work"');
+  });
+});
+
 const video: RecordingSourceData = {
   id: "video-1",
   bvid: "BV1xx411c7mD",

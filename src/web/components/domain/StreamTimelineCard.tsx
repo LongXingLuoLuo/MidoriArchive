@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Gamepad2, Radio, Tv, VideoOff } from "lucide-react";
 import { Link } from "react-router";
 import {
@@ -13,6 +14,7 @@ export interface StreamTimelineCardProps {
   stream: PublicStreamSummaryDto;
   onOpenDetail: (id: string) => void;
   priority?: boolean;
+  headerAction?: ReactNode;
   className?: string;
 }
 
@@ -106,6 +108,7 @@ export function StreamTimelineCard({
   stream,
   onOpenDetail,
   priority = false,
+  headerAction,
   className,
 }: StreamTimelineCardProps) {
   const dateMeta = formatCompactDateMeta(stream.streamDate, stream.startTime);
@@ -208,13 +211,22 @@ export function StreamTimelineCard({
         {/* 右侧正文区 */}
         <div className="min-w-0 flex-1 flex flex-col justify-between gap-2 self-stretch">
           <div className="space-y-1 min-w-0">
-            {/* 顶行：日期星期时刻 + 极简计数 */}
+            {/* 顶行：日期星期时刻 + 极简计数 + 可选操作槽 */}
             <div className="flex items-center justify-between gap-2 text-xs text-ink-muted tabular-nums min-w-0">
               <span className="truncate">{dateMeta}</span>
-              {metaCountText ? (
-                <span className="shrink-0 text-ink-secondary">
-                  {metaCountText}
-                </span>
+              {(metaCountText || headerAction) ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  {metaCountText ? (
+                    <span className="text-ink-secondary">
+                      {metaCountText}
+                    </span>
+                  ) : null}
+                  {headerAction ? (
+                    <div className="relative z-10 shrink-0">
+                      {headerAction}
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
             </div>
 

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -299,6 +299,7 @@ export interface StreamDetailDialogProps {
   onRetry?: () => void;
   onNavigateWork?: () => void;
   defaultTab?: StreamDetailTab;
+  headerActions?: ReactNode;
 }
 
 export function StreamDetailDialog({
@@ -310,6 +311,7 @@ export function StreamDetailDialog({
   onRetry,
   onNavigateWork,
   defaultTab = "recordings",
+  headerActions,
 }: StreamDetailDialogProps) {
   const headingIdBase = useId();
   const worksHeadingId = `${headingIdBase}-works`;
@@ -613,52 +615,59 @@ export function StreamDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="3xl" align="top" className="max-w-3xl">
-        <DialogHeader>
+        <DialogHeader className={headerActions && activeDetail ? "pr-12" : undefined}>
           {activeDetail ? (
-            <>
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted tabular-nums pr-8">
-                <span className="font-medium text-ink-secondary">
-                  {formattedDateWithWeekday}
-                </span>
-                {activeDetail.startTime && (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="text-line-strong select-none"
-                    >
-                      ·
-                    </span>
-                    <span>{activeDetail.startTime} 开播</span>
-                  </>
-                )}
-                {durationLabel && (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="text-line-strong select-none"
-                    >
-                      ·
-                    </span>
-                    <span>{durationLabel}</span>
-                  </>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted tabular-nums">
+                  <span className="font-medium text-ink-secondary">
+                    {formattedDateWithWeekday}
+                  </span>
+                  {activeDetail.startTime && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="text-line-strong select-none"
+                      >
+                        ·
+                      </span>
+                      <span>{activeDetail.startTime} 开播</span>
+                    </>
+                  )}
+                  {durationLabel && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="text-line-strong select-none"
+                      >
+                        ·
+                      </span>
+                      <span>{durationLabel}</span>
+                    </>
+                  )}
+                </div>
+                <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug break-words">
+                  {activeDetail.title}
+                </DialogTitle>
+                <DialogDescription className="sr-only">
+                  单场直播详情与录播源列表
+                </DialogDescription>
+                {activeDetail.quickTags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {activeDetail.quickTags.map((tag) => (
+                      <Badge key={tag} variant="default">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
                 )}
               </div>
-              <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug break-words pr-8">
-                {activeDetail.title}
-              </DialogTitle>
-              <DialogDescription className="sr-only">
-                单场直播详情与录播源列表
-              </DialogDescription>
-              {activeDetail.quickTags.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  {activeDetail.quickTags.map((tag) => (
-                    <Badge key={tag} variant="default">
-                      {tag}
-                    </Badge>
-                  ))}
+              {headerActions ? (
+                <div className="flex items-center gap-1.5 shrink-0 -mt-0.5 sm:-mt-1">
+                  {headerActions}
                 </div>
-              )}
-            </>
+              ) : null}
+            </div>
           ) : (
             <>
               <DialogTitle className="text-base sm:text-[17px] font-semibold leading-snug pr-8">

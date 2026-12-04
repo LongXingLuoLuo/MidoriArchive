@@ -40,12 +40,14 @@ export interface WorkClipsModalProps {
   work: WorkDto | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onChanged?: () => void;
 }
 
 export function WorkClipsModal({
   work,
   open,
   onOpenChange,
+  onChanged,
 }: WorkClipsModalProps) {
   const [clips, setClips] = useState<ClipDto[]>([]);
   const [loading, setLoading] = useState(false);
@@ -132,6 +134,7 @@ export function WorkClipsModal({
         bvid,
         workId: work.id,
       });
+      onChanged?.();
       setBvidInput("");
       toast.success(merged ? "已合并关联到本作品" : "已添加切片");
       await loadClips(work.id, { silent: hasLoaded });
@@ -152,6 +155,7 @@ export function WorkClipsModal({
       const updated = await updateAdminClip(clip.id, {
         availability: nextAvailability,
       });
+      onChanged?.();
       setClips((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
@@ -173,6 +177,7 @@ export function WorkClipsModal({
     setBusyClipId(clip.id);
     try {
       await updateAdminClip(clip.id, { workId: null });
+      onChanged?.();
       setClips((prev) => prev.filter((item) => item.id !== clip.id));
       toast.success("已从本作品解绑切片");
     } catch (err) {
@@ -189,6 +194,7 @@ export function WorkClipsModal({
     setDeleting(true);
     try {
       await deleteAdminClip(target.id);
+      onChanged?.();
       setClips((prev) => prev.filter((item) => item.id !== target.id));
       setDeleteTarget(null);
       toast.success("已永久删除切片");

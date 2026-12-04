@@ -38,6 +38,47 @@ it("enforces authentication and production bypass rules", async () => {
   expect((await request("GET", "/api/admin/me")).status).toBe(401);
 });
 
+it("silently resolves sessions consistently with protected routes", async () => {
+  const anonymous = await app.request("/api/auth/session", {}, env);
+  expect(anonymous.status).toBe(200);
+  expect(anonymous.headers.get("Cache-Control")).toBe("no-store");
+  expect(await anonymous.json()).toEqual({ ok: true, user: null });
+
+  seed("2");
+  for (const mode of ["bilibili-qr", "one-time-code"] as const) {
+    const session = cookie("2", mode);
+    const probe = await request("GET", "/api/auth/session", undefined, session);
+    const protectedResponse = await request("GET", "/api/admin/me", undefined, session);
+    expect(probe.status).toBe(200);
+    expect(probe.data.user).toEqual(protectedResponse.data.user);
+    expect(probe.data.user).toMatchObject({ uid: "2", role: "editor", authMode: mode });
+  }
+  const editor = cookie("2", "one-time-code");
+  await request("PATCH", "/api/admin/users/2", { isActive: false }, owner());
+  expect((await request("GET", "/api/auth/session", undefined, editor)).data).toEqual({ ok: true, user: null });
+  expect((await request("GET", "/api/admin/me", undefined, editor)).data.error).toBe("登录凭证已失效或权限已被吊销，请重新登录");
+
+  env.ADMIN_FALLBACK_PASSWORD = "secret";
+  const emergency = createSessionCookieHeader({ uid: null, authMode: "emergency-password" }, env).split(";")[0];
+  const emergencyProbe = await request("GET", "/api/auth/session", undefined, emergency);
+  expect(emergencyProbe.data.user).toEqual((await request("GET", "/api/admin/me", undefined, emergency)).data.user);
+  expect(emergencyProbe.data.user).toMatchObject({ role: "owner", authMode: "emergency-password" });
+  env.ADMIN_FALLBACK_PASSWORD = "";
+  expect((await request("GET", "/api/auth/session", undefined, emergency)).data.user).toBeNull();
+
+  env.DEV_BYPASS_ACCESS = "true";
+  const bypass = await request("GET", "/api/auth/session");
+  expect(bypass.data.user).toEqual((await request("GET", "/api/admin/me")).data.user);
+  expect(bypass.data.user).toMatchObject({ role: "owner", authMode: "dev-bypass" });
+  for (const invalid of [editor, "midori_admin_session=invalid"]) {
+    expect((await request("GET", "/api/auth/session", undefined, invalid)).data.user).toBeNull();
+    expect((await request("GET", "/api/admin/me", undefined, invalid)).data.error).toBe("登录凭证已失效或权限已被吊销，请重新登录");
+  }
+  env.NODE_ENV = "production";
+  expect((await request("GET", "/api/auth/session")).data.user).toBeNull();
+  expect((await request("GET", "/api/admin/me")).status).toBe(401);
+});
+
 it("handles QR states and always destroys Bilibili credentials", async () => {
   let state = 86101, uid = 1, navFails = false; const exits: RequestInit[] = [];
   setBilibiliAuthFetcherForTest((async (input, init) => {

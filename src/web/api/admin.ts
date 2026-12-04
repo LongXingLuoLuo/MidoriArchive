@@ -354,6 +354,11 @@ export async function logoutAdmin(): Promise<void> {
   await requestJson<{ ok: true }>("/api/auth/logout", { method: "POST" });
 }
 
+export async function getAuthSession(signal?: AbortSignal): Promise<AdminUser | null> {
+  const data = await requestJson<{ ok: true; user: AdminUser | null }>("/api/auth/session", { method: "GET", signal });
+  return data.user;
+}
+
 export async function getAdminMe(signal?: AbortSignal): Promise<AdminUser> {
   const data = await requestJson<{ ok: true; user: AdminUser }>(
     "/api/admin/me",
@@ -977,10 +982,10 @@ export async function createWork(input: CreateWorkInput): Promise<WorkDto> {
   return data.item;
 }
 
-export async function getWork(id: string): Promise<WorkDto> {
+export async function getWork(id: string, signal?: AbortSignal): Promise<WorkDto> {
   const data = await requestJson<{ ok: true; item: WorkDto }>(
     `/api/admin/works/${encodeURIComponent(id)}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   return data.item;
 }

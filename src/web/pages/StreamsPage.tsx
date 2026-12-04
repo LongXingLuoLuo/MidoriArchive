@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Clock } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Clock, Pencil } from "lucide-react";
 import { useSearchParams } from "react-router";
 import type {
   PublicStreamActivityDayDto,
@@ -32,7 +32,14 @@ import {
   PopoverTrigger,
   Skeleton,
 } from "@/web/components/ui";
+import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
 import { cn } from "@/web/lib/utils";
+
+const LazyStreamEditorHost = lazy(() =>
+  import("@/web/components/admin/FrontendAdminEditors").then((m) => ({
+    default: m.StreamEditorHost,
+  })),
+);
 
 const LIST_PAGE_SIZE = 30;
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -102,6 +109,7 @@ function groupStreamsByMonth(
 
 export function StreamsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { canEdit, editMode } = useAdminEditMode();
 
   const currentMonthBeijing = useMemo(() => getCurrentBeijingMonth(), []);
 
@@ -137,6 +145,8 @@ export function StreamsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [silentReloadTick, setSilentReloadTick] = useState(0);
+  const requestKeyRef = useRef<string | null>(null);
   const [detailState, setDetailState] = useState<{
     streamId: string | null;
     detail: PublicStreamDetailDto | null;
@@ -149,6 +159,7 @@ export function StreamsPage() {
     error: null,
   });
   const [detailReloadTick, setDetailReloadTick] = useState(0);
+  const [editingStreamId, setEditingStreamId] = useState<string | null>(null);
 
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -232,7 +243,10 @@ export function StreamsPage() {
   useEffect(() => {
     loadMoreControllerRef.current?.abort();
     const controller = new AbortController();
-    setLoading(true);
+    const requestKey = JSON.stringify([activeMonth, activeDate, hasActiveVideo, quickTag, qParam, reloadTick]);
+    const silent = requestKeyRef.current === requestKey;
+    requestKeyRef.current = requestKey;
+    if (!silent) setLoading(true);
     setError(null);
 
     fetchPublicStreams(
@@ -281,7 +295,7 @@ export function StreamsPage() {
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
-        setError(
+        if (!silent) setError(
           err instanceof Error && err.message
             ? err.message
             : "直播记录加载失败，请稍后重试。",
@@ -296,7 +310,7 @@ export function StreamsPage() {
     return () => {
       controller.abort();
     };
-  }, [activeMonth, activeDate, hasActiveVideo, quickTag, qParam, reloadTick]);
+  }, [activeMonth, activeDate, hasActiveVideo, quickTag, qParam, reloadTick, silentReloadTick]);
 
   useLayoutEffect(() => {
     if (!settledRangeRef.current) return;
@@ -354,12 +368,12 @@ export function StreamsPage() {
     }
 
     const controller = new AbortController();
-    setDetailState({
+    setDetailState((prev) => prev.streamId === activeStreamId && prev.detail ? { ...prev, loading: false, error: null } : ({
       streamId: activeStreamId,
       detail: null,
       loading: true,
       error: null,
-    });
+    }));
 
     fetchPublicStreamDetail(activeStreamId, controller.signal)
       .then((item) => {
@@ -732,6 +746,25 @@ export function StreamsPage() {
                           stream={stream}
                           priority={groupIndex === 0 && itemIndex < 3}
                           onOpenDetail={openStreamDetail}
+                          headerAction={
+                            canEdit && editMode ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`编辑场次：${stream.title}`}
+                                onClick={() => setEditingStreamId(stream.id)}
+                                className="h-7 px-2 sm:px-2.5 -my-1 text-xs text-ink-secondary hover:text-ink"
+                              >
+                                <Pencil
+                                  className="size-3.5 shrink-0"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                <span className="hidden sm:inline">编辑</span>
+                              </Button>
+                            ) : undefined
+                          }
                         />
                       ))}
                     </div>
@@ -768,7 +801,62 @@ export function StreamsPage() {
         error={activeDetailError}
         onRetry={handleDetailRetry}
         onNavigateWork={closeStreamDetail}
+        headerActions={
+          canEdit && activeDetail ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingStreamId(activeDetail.id)}
+              className="h-7 px-2.5 text-xs"
+            >
+              <Pencil
+                className="size-3.5 shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>编辑场次</span>
+            </Button>
+          ) : undefined
+        }
       />
+
+      {canEdit && editingStreamId ? (
+        <Suspense fallback={null}>
+          <LazyStreamEditorHost
+            streamId={editingStreamId}
+            onClose={() => setEditingStreamId(null)}
+            onStreamSaved={(updated) => {
+              setItems((prev) => prev.map((item) => item.id !== updated.id ? item : {
+                ...item,
+                title: updated.title, streamDate: updated.streamDate, startTime: updated.startTime,
+                durationSec: updated.durationSec, quickTags: updated.quickTags,
+                status: updated.status, updatedAt: updated.updatedAt,
+                works: updated.works.map(({ work, episodeEnd, progressNote }) => ({
+                  id: work.id, slug: work.slug, title: work.title, category: work.category,
+                  coverUrl: work.coverUrl, posterUrl: work.posterUrl, episodeEnd: work.category === "game" ? null : episodeEnd, progressNote,
+                })),
+                activeVideoCount: updated.videos.filter((video) => video.availability === "active").length,
+                totalVideoCount: updated.videos.length,
+                clipCount: updated.clips.filter((clip) => clip.availability === "active").length,
+                firstVideoCoverUrl: updated.videos[0]?.coverUrl ?? null,
+              }));
+              if (activeStreamId === updated.id) {
+                setDetailReloadTick((n) => n + 1);
+              }
+              if (activeDate || activeMonth) setSilentReloadTick((n) => n + 1);
+            }}
+            onStreamRemoved={(removedId) => {
+              setItems((prev) => prev.filter((item) => item.id !== removedId));
+              setTotal((prev) => Math.max(0, prev - 1));
+              if (activeStreamId === removedId) {
+                closeStreamDetail();
+              }
+              setSilentReloadTick((n) => n + 1);
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

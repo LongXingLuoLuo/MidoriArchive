@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, User, VideoOff } from "lucide-react";
+import { ChevronDown, Pencil, User, VideoOff } from "lucide-react";
 import type { PublicWorkStreamEntryDto, StreamVideoDto } from "@/shared/types";
 import type { VideoSourceSlot } from "@/shared/videoSources";
 import {
@@ -9,6 +9,7 @@ import {
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
   Popover,
+  Button,
   PopoverContent,
   PopoverTrigger,
   Skeleton,
@@ -33,6 +34,7 @@ export interface RecordingCardProps {
   fallbackCoverUrl?: string | null;
   fallbackPosterUrl?: string | null;
   className?: string;
+  onEditStream?: (streamId: string) => void;
 }
 
 export interface RecordingCardSkeletonProps {
@@ -148,6 +150,7 @@ export function RecordingCard({
   fallbackCoverUrl,
   fallbackPosterUrl,
   className,
+  onEditStream,
 }: RecordingCardProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
 
@@ -377,6 +380,11 @@ export function RecordingCard({
         resolveAnchor={resolveAnchorForVideo}
       />
     ) : null;
+  const editButton = onEditStream ? (
+    <Button variant="ghost" size="icon" className="relative z-10 size-7 text-ink-muted hover:text-ink" aria-label={`编辑场次：${entry.title}`} title="编辑场次" onClick={() => onEditStream(entry.streamId)}>
+      <Pencil className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+    </Button>
+  ) : null;
 
   if (layout === "horizontal") {
     return (
@@ -433,6 +441,7 @@ export function RecordingCard({
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 {uploaderOrSourceControl}
                 {partPillsNode}
+                {editButton}
               </div>
             </div>
           </div>
@@ -491,6 +500,7 @@ export function RecordingCard({
             {partPillsNode}
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {uploaderOrSourceControl}
+              {editButton}
             </div>
           </div>
         </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CalendarDays,
+  ChevronDown,
   Film,
   Gamepad2,
   HeartHandshake,
@@ -10,6 +11,7 @@ import {
   Loader2,
   LogOut,
   Moon,
+  Pencil,
   Radio,
   ScrollText,
   Search,
@@ -31,11 +33,23 @@ import {
 import { siteConfig } from "@/config/site.config";
 import type { AdminAuthMode } from "@/shared/types";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
-import { Badge, Button, Toaster } from "@/web/components/ui";
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Toaster,
+  toast,
+} from "@/web/components/ui";
 import {
   AdminHeaderProvider,
+  useAdminEditMode,
   useAdminHeaderLogout,
   useAdminHeaderUser,
+  useAdminSession,
 } from "@/web/contexts/AdminHeaderContext";
 import { useTheme } from "@/web/hooks/useTheme";
 import { cn } from "@/web/lib/utils";
@@ -104,6 +118,8 @@ function LayoutShellInner() {
   const [searchParams, setSearchParams] = useSearchParams();
   const adminUser = useAdminHeaderUser();
   const adminLogout = useAdminHeaderLogout();
+  const { logout: sessionLogout } = useAdminSession();
+  const { canEdit, editMode, toggleEditMode } = useAdminEditMode();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
@@ -200,11 +216,13 @@ function LayoutShellInner() {
     });
   };
 
+  const effectiveLogout = adminLogout ?? sessionLogout;
+
   const handleAdminLogoutClick = async () => {
-    if (!adminLogout || loggingOut) return;
+    if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await adminLogout();
+      await effectiveLogout();
     } finally {
       setLoggingOut(false);
     }
@@ -227,9 +245,9 @@ function LayoutShellInner() {
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
       <header className="sticky top-0 z-30 h-12 w-full border-b border-line bg-surface transition-colors duration-150">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center h-full w-full px-3 sm:px-5 gap-2">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-full w-full px-3 sm:px-5">
           {/* 左槽：前台为品牌标识，后台为返回前台 */}
-          <div className="flex items-center justify-start min-w-0">
+          <div className="flex items-center justify-start min-w-0 shrink-0 lg:shrink">
             {isAdminRoute ? (
               <Link
                 to="/"
@@ -266,7 +284,7 @@ function LayoutShellInner() {
           {/* 中槽：前台 4 入口 / 后台按角色动态裁剪模块，统一底沿 2px 指示线 */}
           <nav
             aria-label={isAdminRoute ? "后台模块导航" : "主导航"}
-            className="h-full flex items-center gap-0.5 sm:gap-1"
+            className="h-full flex items-center gap-0.5 sm:gap-1 min-w-0"
           >
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -289,7 +307,7 @@ function LayoutShellInner() {
                     "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring",
                     isAdminRoute
                       ? "gap-1 xl:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 text-xs xl:text-[13px]"
-                      : "gap-1.5 px-2 sm:px-2.5 text-[13px]",
+                      : "gap-1.5 px-1.5 sm:px-2.5 text-[13px]",
                     isActive
                       ? "text-ink font-medium"
                       : "text-ink-secondary hover:text-ink",
@@ -312,8 +330,8 @@ function LayoutShellInner() {
             })}
           </nav>
 
-          {/* 右槽：前台搜索+主题+管理 / 后台主题+管理员登录态 */}
-          <div className="flex items-center justify-end gap-0.5 sm:gap-1 min-w-0">
+          {/* 右槽：前台搜索+主题+已登录管理员控制区 / 后台主题+管理员登录态 */}
+          <div className="flex items-center justify-end gap-0.5 sm:gap-1 shrink-0 min-w-0">
             {!isAdminRoute && searchConfig ? (
               <>
                 {/* 桌面宽屏（lg+）常驻定宽搜索框 */}
@@ -425,49 +443,156 @@ function LayoutShellInner() {
                     ) : null}
                   </div>
 
-                  {adminLogout ? (
-                    <Button
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={loggingOut}
+                    onClick={() => void handleAdminLogoutClick()}
+                    aria-label="退出登录"
+                    title="退出登录"
+                    className="size-8 text-ink-secondary hover:text-status-danger shrink-0"
+                  >
+                    {loggingOut ? (
+                      <Loader2
+                        className="size-3.5 animate-spin"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <LogOut
+                        className="size-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </Button>
+                </div>
+              ) : null
+            ) : adminUser ? (
+              <div className="inline-flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0">
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={toggleEditMode}
+                    aria-pressed={editMode}
+                    aria-label={editMode ? "退出编辑模式" : "开启编辑模式"}
+                    title={editMode ? "退出编辑模式" : "开启编辑模式"}
+                    className={cn(
+                      "relative h-8 w-8 px-0 sm:w-auto sm:px-2.5 gap-1.5 text-xs shrink-0",
+                      editMode
+                        ? "bg-accent-soft text-accent-soft-text border-line-accent hover:bg-accent-soft/80 hover:text-accent-soft-text"
+                        : "text-ink-secondary hover:text-ink",
+                    )}
+                  >
+                    <Pencil
+                      className="size-3.5 shrink-0"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span className="hidden sm:inline">
+                      {editMode ? "编辑中" : "编辑"}
+                    </span>
+                    {editMode ? (
+                      <span
+                        aria-hidden="true"
+                        className="sm:hidden pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-status-ok"
+                      />
+                    ) : null}
+                  </Button>
+                ) : null}
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
                       type="button"
-                      variant="ghost"
-                      size="icon"
+                      aria-label={`管理员菜单：${adminUser.name}（${adminRoleLabel}）`}
+                      title={`${adminUser.name} · ${adminRoleLabel}`}
+                      className="inline-flex items-center gap-1.5 h-8 w-8 justify-center sm:w-auto sm:pl-1 sm:pr-1.5 xl:pr-2 rounded-md border border-transparent text-xs text-ink-secondary hover:text-ink hover:bg-surface-muted/70 data-[state=open]:bg-surface-muted data-[state=open]:text-ink cursor-pointer transition-colors duration-150 shrink-0 min-w-0 ui-focus-ring"
+                    >
+                      <UploaderAvatar
+                        url={adminUser.avatarUrl}
+                        name={adminUser.name}
+                        size="xs"
+                        className="size-6 text-[11px]"
+                      />
+                      <span className="hidden xl:inline truncate max-w-[6.5rem] font-medium text-ink">
+                        {adminUser.name}
+                      </span>
+                      <ChevronDown
+                        className="hidden sm:block size-3.5 text-ink-muted shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-60">
+                    <div className="px-2.5 py-2 flex items-center gap-2.5 min-w-0">
+                      <UploaderAvatar
+                        url={adminUser.avatarUrl}
+                        name={adminUser.name}
+                        size="sm"
+                        className="size-8 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="truncate text-[13px] font-medium text-ink">
+                            {adminUser.name}
+                          </span>
+                          <Badge
+                            variant={
+                              adminUser.role === "owner" ? "accent" : "default"
+                            }
+                            className="shrink-0"
+                          >
+                            {adminRoleLabel}
+                          </Badge>
+                        </div>
+                        <p className="truncate text-[11px] text-ink-muted leading-tight mt-0.5">
+                          {ADMIN_AUTH_MODE_LABEL[adminUser.authMode]}
+                          {adminUser.uid ? ` · UID ${adminUser.uid}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem asChild>
+                      <Link to="/admin">
+                        <Shield
+                          className="size-4 text-ink-secondary"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <span>进入管理后台</span>
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
                       disabled={loggingOut}
-                      onClick={() => void handleAdminLogoutClick()}
-                      aria-label="退出登录"
-                      title="退出登录"
-                      className="size-8 text-ink-secondary hover:text-status-danger shrink-0"
+                      onSelect={() => {
+                        void handleAdminLogoutClick();
+                      }}
                     >
                       {loggingOut ? (
                         <Loader2
-                          className="size-3.5 animate-spin"
+                          className="size-4 animate-spin"
                           strokeWidth={1.75}
                           aria-hidden="true"
                         />
                       ) : (
                         <LogOut
-                          className="size-3.5"
+                          className="size-4"
                           strokeWidth={1.75}
                           aria-hidden="true"
                         />
                       )}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null
-            ) : (
-              <NavLink
-                to="/admin"
-                title="管理后台"
-                aria-label="进入管理后台"
-                className="inline-flex items-center justify-center gap-1.5 h-8 min-w-8 px-2 text-xs rounded-md text-ink-muted hover:text-ink hover:bg-surface-muted/70 whitespace-nowrap transition-colors duration-150 shrink-0 ui-focus-ring"
-              >
-                <Shield
-                  className="size-3.5 shrink-0"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="hidden sm:inline">管理</span>
-              </NavLink>
-            )}
+                      <span>{loggingOut ? "正在退出…" : "退出登录"}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ) : null}
           </div>
         </div>
 

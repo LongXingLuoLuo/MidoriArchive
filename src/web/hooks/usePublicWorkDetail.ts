@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { PublicWorkDetailDto } from "@/shared/types";
+import type { PublicWorkDetailDto, WorkDto } from "@/shared/types";
 import {
   fetchPublicWorkDetail,
   isAbortError,
@@ -12,6 +12,7 @@ export interface UsePublicWorkDetailResult {
   notFound: boolean;
   error: string | null;
   retry: () => void;
+  patchWork: (updated: WorkDto) => void;
 }
 
 interface DetailState {
@@ -34,6 +35,11 @@ export function usePublicWorkDetail(
   });
   const [reloadTick, setReloadTick] = useState(0);
   const retry = useCallback(() => setReloadTick((tick) => tick + 1), []);
+  const patchWork = useCallback((updated: WorkDto) => {
+    setState((prev) => prev.detail?.work.id === updated.id
+      ? { ...prev, detail: { ...prev.detail, work: { ...prev.detail.work, ...updated } } }
+      : prev);
+  }, []);
 
   useEffect(() => {
     if (!slug) {
@@ -48,7 +54,9 @@ export function usePublicWorkDetail(
     }
 
     const controller = new AbortController();
-    setState({ slug, detail: null, loading: true, notFound: false, error: null });
+    setState((prev) => prev.slug === slug && prev.detail
+      ? { ...prev, loading: false, error: null }
+      : { slug, detail: null, loading: true, notFound: false, error: null });
 
     fetchPublicWorkDetail(slug, controller.signal)
       .then((detail) => {
@@ -58,7 +66,7 @@ export function usePublicWorkDetail(
       .catch((err: unknown) => {
         if (controller.signal.aborted || isAbortError(err)) return;
         const notFound = err instanceof PublicApiError && err.status === 404;
-        setState({
+        setState((prev) => prev.slug === slug && prev.detail ? prev : ({
           slug,
           detail: null,
           loading: false,
@@ -68,17 +76,17 @@ export function usePublicWorkDetail(
             : err instanceof Error && err.message
               ? err.message
               : "作品详情加载失败，请稍后重试。",
-        });
+        }));
       });
 
     return () => controller.abort();
   }, [slug, reloadTick]);
 
   if (!slug) {
-    return { detail: null, loading: false, notFound: false, error: null, retry };
+    return { detail: null, loading: false, notFound: false, error: null, retry, patchWork };
   }
   if (state.slug !== slug) {
-    return { detail: null, loading: true, notFound: false, error: null, retry };
+    return { detail: null, loading: true, notFound: false, error: null, retry, patchWork };
   }
   return {
     detail: state.detail,
@@ -86,5 +94,6 @@ export function usePublicWorkDetail(
     notFound: state.notFound,
     error: state.error,
     retry,
+    patchWork,
   };
 }

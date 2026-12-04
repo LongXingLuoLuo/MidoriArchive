@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gamepad2 } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
@@ -6,6 +6,7 @@ import {
   GAME_STATUS_VALUES,
   type GameWorkStatus,
   type PublicWorkSummaryDto,
+  type WorkDto,
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import {
@@ -26,6 +27,8 @@ import {
   SelectValue,
 } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
+import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
+import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
 
 type StatusFilter = GameWorkStatus | "all";
 
@@ -73,10 +76,23 @@ export function GamesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [silentReloadTick, setSilentReloadTick] = useState(0);
+  const requestKeyRef = useRef<string | null>(null);
   const {
     detail: workDetail, loading: workDetailLoading, notFound: workDetailNotFound,
-    error: workDetailError, retry: retryWorkDetail,
+    error: workDetailError, retry: retryWorkDetail, patchWork: patchWorkDetail,
   } = usePublicWorkDetail(activeWorkSlug);
+  const { canEdit, editMode } = useAdminEditMode();
+  const handleWorkUpdated = useCallback((updated: WorkDto) => {
+    setItems((prev) => prev.flatMap((item) => item.id !== updated.id ? [item]
+      : updated.category !== "game" ? [] : [{ ...item, ...updated }]));
+    patchWorkDetail(updated);
+  }, [patchWorkDetail]);
+  const handleStructuralChange = useCallback(() => {
+    setSilentReloadTick((n) => n + 1);
+    retryWorkDetail();
+  }, [retryWorkDetail]);
+  const editors = useFrontendWorkEditors({ onWorkUpdated: handleWorkUpdated, onStructuralChange: handleStructuralChange });
   const previewWork = activeWorkSlug
     ? items.find((item) => item.slug === activeWorkSlug) ?? null
     : null;
@@ -129,7 +145,10 @@ export function GamesPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const requestKey = JSON.stringify([status, hasActiveVideo, qParam, reloadTick]);
+    const silent = requestKeyRef.current === requestKey;
+    requestKeyRef.current = requestKey;
+    if (!silent) setLoading(true);
     setError(null);
 
     fetchPublicWorks(
@@ -146,7 +165,7 @@ export function GamesPage() {
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
-        setError(
+        if (!silent) setError(
           err instanceof Error && err.message
             ? err.message
             : "游戏列表加载失败，请稍后重试。",
@@ -161,7 +180,7 @@ export function GamesPage() {
     return () => {
       controller.abort();
     };
-  }, [status, hasActiveVideo, qParam, reloadTick]);
+  }, [status, hasActiveVideo, qParam, reloadTick, silentReloadTick]);
 
   const hasFilters =
     status !== "all" || hasActiveVideo || qParam.trim().length > 0;
@@ -261,6 +280,7 @@ export function GamesPage() {
                   work={work}
                   priority={index < 3}
                   onSelect={(selected) => updateParams({ work: selected.slug })}
+                  adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
                 />
               ))}
             </div>
@@ -277,7 +297,11 @@ export function GamesPage() {
         error={workDetailError}
         onRetry={retryWorkDetail}
         returnTo={returnTo}
+        headerActions={canEdit && workDetail ? <WorkEditMenu work={workDetail.work} onOpen={editors.openWork} /> : undefined}
+        headerSummaryActions={canEdit && editMode && workDetail ? <WorkQuickControls work={workDetail.work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} detail /> : undefined}
+        onEditStream={canEdit && editMode ? editors.openStream : undefined}
       />
+      {editors.hosts}
     </div>
   );
 }

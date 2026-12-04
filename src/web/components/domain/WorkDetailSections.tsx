@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { ArrowUpDown, ArrowUpRight, Scissors } from "lucide-react";
 import { Link } from "react-router";
 import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
@@ -81,12 +81,14 @@ export interface WorkDetailHeaderSummaryProps {
   clipCount?: number;
   variant?: "page" | "dialog";
   className?: string;
+  editControls?: ReactNode;
 }
 
 export function WorkDetailHeaderSummary({
   work,
   variant = "page",
   className,
+  editControls,
 }: WorkDetailHeaderSummaryProps) {
   const {
     categoryLabel,
@@ -129,6 +131,7 @@ export function WorkDetailHeaderSummary({
       {work.streamCount > 0 && work.activeVideoStreamCount > 0 && work.activeVideoStreamCount < work.streamCount && (
         <p className="text-xs text-status-warn tabular-nums">其中 {work.streamCount - work.activeVideoStreamCount} 场暂缺可用录播</p>
       )}
+      {editControls}
     </div>
   );
 
@@ -209,6 +212,7 @@ export interface WorkDetailStreamsAndClipsProps {
   standaloneHref?: string;
   returnTo?: string;
   className?: string;
+  onEditStream?: (streamId: string) => void;
 }
 
 interface WorkDetailPanelState {
@@ -226,6 +230,7 @@ export function WorkDetailStreamsAndClips({
   standaloneHref,
   returnTo,
   className,
+  onEditStream,
 }: WorkDetailStreamsAndClipsProps) {
   const { work, streams, clips } = detail;
   const isGame = isGameCategory(work.category);
@@ -327,6 +332,7 @@ export function WorkDetailStreamsAndClips({
               isGame={isGame}
               fallbackCoverUrl={work.coverUrl}
               fallbackPosterUrl={work.posterUrl}
+              onEditStream={onEditStream}
             />
           ))}
         </div>
@@ -342,6 +348,7 @@ export function WorkDetailStreamsAndClips({
               isGame={isGame}
               fallbackCoverUrl={work.coverUrl}
               fallbackPosterUrl={work.posterUrl}
+              onEditStream={onEditStream}
             />
           ))}
         </div>

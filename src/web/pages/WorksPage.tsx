@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Film } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
@@ -6,6 +6,7 @@ import {
   WATCH_CATEGORY_VALUES,
   WATCH_STATUS_VALUES,
   type PublicWorkSummaryDto,
+  type WorkDto,
   type WatchCategory,
   type WatchWorkStatus,
 } from "@/shared/types";
@@ -30,6 +31,8 @@ import {
   SelectValue,
 } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
+import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
+import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
 
 type CategoryFilter = WatchCategory | "all";
 type StatusFilter = WatchWorkStatus | "all";
@@ -94,10 +97,24 @@ export function WorksPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [silentReloadTick, setSilentReloadTick] = useState(0);
+  const requestKeyRef = useRef<string | null>(null);
   const {
     detail: workDetail, loading: workDetailLoading, notFound: workDetailNotFound,
-    error: workDetailError, retry: retryWorkDetail,
+    error: workDetailError, retry: retryWorkDetail, patchWork: patchWorkDetail,
   } = usePublicWorkDetail(activeWorkSlug);
+  const { canEdit, editMode } = useAdminEditMode();
+  const handleWorkUpdated = useCallback((updated: WorkDto) => {
+    setItems((prev) => prev.flatMap((item) => item.id !== updated.id ? [item]
+      : updated.category === "game" || (category !== "all" && updated.category !== category) ? []
+      : [{ ...item, ...updated }]));
+    patchWorkDetail(updated);
+  }, [category, patchWorkDetail]);
+  const handleStructuralChange = useCallback(() => {
+    setSilentReloadTick((n) => n + 1);
+    retryWorkDetail();
+  }, [retryWorkDetail]);
+  const editors = useFrontendWorkEditors({ onWorkUpdated: handleWorkUpdated, onStructuralChange: handleStructuralChange });
   const previewWork = activeWorkSlug
     ? items.find((item) => item.slug === activeWorkSlug) ?? null
     : null;
@@ -156,7 +173,10 @@ export function WorksPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const requestKey = JSON.stringify([category, status, hasActiveVideo, qParam, reloadTick]);
+    const silent = requestKeyRef.current === requestKey;
+    requestKeyRef.current = requestKey;
+    if (!silent) setLoading(true);
     setError(null);
 
     fetchPublicWorks(
@@ -174,7 +194,7 @@ export function WorksPage() {
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
-        setError(
+        if (!silent) setError(
           err instanceof Error && err.message
             ? err.message
             : "影音列表加载失败，请稍后重试。",
@@ -189,7 +209,7 @@ export function WorksPage() {
     return () => {
       controller.abort();
     };
-  }, [category, status, hasActiveVideo, qParam, reloadTick]);
+  }, [category, status, hasActiveVideo, qParam, reloadTick, silentReloadTick]);
 
   const hasFilters =
     category !== "all" ||
@@ -304,6 +324,7 @@ export function WorksPage() {
                   work={work}
                   priority={index < 3}
                   onSelect={(selected) => updateParams({ work: selected.slug })}
+                  adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
                 />
               ))}
             </div>
@@ -320,7 +341,11 @@ export function WorksPage() {
         error={workDetailError}
         onRetry={retryWorkDetail}
         returnTo={returnTo}
+        headerActions={canEdit && workDetail ? <WorkEditMenu work={workDetail.work} onOpen={editors.openWork} /> : undefined}
+        headerSummaryActions={canEdit && editMode && workDetail ? <WorkQuickControls work={workDetail.work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} detail /> : undefined}
+        onEditStream={canEdit && editMode ? editors.openStream : undefined}
       />
+      {editors.hosts}
     </div>
   );
 }

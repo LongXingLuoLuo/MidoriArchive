@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { buildBilibiliImageSourceSet } from "@/shared/bilibiliImage";
+import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 import { Film, ImageOff } from "lucide-react";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import { cn } from "@/web/lib/utils";
@@ -96,10 +97,10 @@ export function WorkPosterThumb({
           <img src={sourceSet.fallbackSrc} srcSet={sourceSet.fallbackSrcSet} sizes={sourceSet.sizes}
             alt={`${title || "作品"}竖版海报`} referrerPolicy="no-referrer" loading="lazy" decoding="async"
             onError={() => setFallbackUrls((prev) => [...prev, activeUrl])}
-            className="h-full w-full object-cover" />
+            className="h-full w-full object-cover object-center" />
         </picture> : <img
           key={`raw:${activeUrl}`}
-          src={sourceSet?.originalSrc ?? activeUrl}
+          src={sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
           alt={`${title || "作品"}竖版海报`}
           referrerPolicy="no-referrer"
           loading="lazy"
@@ -109,7 +110,7 @@ export function WorkPosterThumb({
               prev.includes(activeUrl) ? prev : [...prev, activeUrl],
             )
           }
-          className="h-full w-full object-cover"
+          className="h-full w-full object-cover object-center"
         />
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-1.5 text-center text-ink-muted">

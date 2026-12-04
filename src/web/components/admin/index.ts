@@ -34,3 +34,8 @@ export {
   InboxClipRow,
   type InboxClipRowProps,
 } from "./InboxClipRow";
+export { DurationFields, type DurationFieldsProps } from "./DurationFields";
+export { EditStreamDialog, type EditStreamDialogProps } from "./EditStreamDialog";
+
+export { WorkReclassifyModal, WorkManualEditModal } from "./WorkEditModals";
+export type { WorkReclassifyModalProps, WorkManualEditModalProps } from "./WorkEditModals";

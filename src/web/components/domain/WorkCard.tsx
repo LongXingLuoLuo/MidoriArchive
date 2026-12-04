@@ -57,6 +57,7 @@ export interface WorkCardProps {
   priority?: boolean;
   className?: string;
   onSelect?: (work: WorkCardData) => void;
+  adminActions?: ReactNode;
 }
 
 function renderGameCoverBadge(work: WorkCardData): ReactNode {
@@ -326,6 +327,7 @@ export function WorkCard({
   priority = false,
   className,
   onSelect,
+  adminActions,
 }: WorkCardProps) {
   const isGame = isGameCategory(work.category);
   const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
@@ -336,6 +338,37 @@ export function WorkCard({
     ? work.progressSummary?.trim() || null
     : null;
 
+  const linkClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onSelect || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onSelect(work);
+  };
+  const cover = (
+      <CoverMedia
+        coverUrl={work.coverUrl}
+        posterUrl={work.posterUrl}
+        title={work.title}
+        fallbackLabel={categoryLabel}
+        badge={coverBadge}
+        topRightBadge={isMissingRecording ? <CoverBadge tone="warn" icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}>暂缺录播</CoverBadge> : null}
+        progressPercent={progressPercent}
+        priority={priority}
+        className="transition-[border-color] duration-150 group-hover:border-line-strong"
+      />
+  );
+  if (adminActions) return (
+    <div className={cn("group relative min-w-0 rounded-control", className)}>
+      {cover}
+      <div className="pt-2.5 space-y-1 min-w-0">
+        <h2 className="text-sm sm:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
+          <Link to={`/works/${encodeURIComponent(work.slug)}`} onClick={linkClick} className="rounded-control ui-focus-ring after:content-[''] after:absolute after:inset-0 after:z-0">{work.title}</Link>
+        </h2>
+        {gameProgressSummary && <p title={gameProgressSummary} className="text-xs text-ink-secondary truncate">{gameProgressSummary}</p>}
+        {!isGame && <p className="text-xs text-ink-secondary truncate">{categoryLabel}</p>}
+      </div>
+      <div className="relative z-10 mt-2 flex flex-wrap items-center gap-1">{adminActions}</div>
+    </div>
+  );
   return (
     <Link
       to={`/works/${encodeURIComponent(work.slug)}`}

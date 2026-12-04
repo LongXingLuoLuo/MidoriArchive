@@ -9,6 +9,8 @@ import {
 import { StateView } from "@/web/components/domain/StateView";
 import { Button, Skeleton } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
+import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
+import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
 
 function WorkDetailSkeleton() {
   return (
@@ -36,19 +38,21 @@ function WorkDetailSkeleton() {
 export function WorkDetailPage() {
   const { slug = "" } = useParams();
   const location = useLocation();
-  const { detail, loading, notFound, error, retry } = usePublicWorkDetail(slug || null);
+  const { detail, loading, notFound, error, retry, patchWork } = usePublicWorkDetail(slug || null);
+  const { canEdit, editMode } = useAdminEditMode();
+  const editors = useFrontendWorkEditors({ onWorkUpdated: patchWork, onStructuralChange: retry });
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+      <><div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
         <WorkDetailSkeleton />
-      </div>
+      </div>{editors.hosts}</>
     );
   }
 
   if (!slug || notFound) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+      <><div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
         <StateView
           variant="empty"
           icon={<Film className="size-5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />}
@@ -63,20 +67,20 @@ export function WorkDetailPage() {
           }
           className="py-16"
         />
-      </div>
+      </div>{editors.hosts}</>
     );
   }
 
   if (error || !detail) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+      <><div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
         <StateView
           variant="error"
           message={error ?? "作品详情加载失败，请稍后重试。"}
           onRetry={retry}
           className="py-16"
         />
-      </div>
+      </div>{editors.hosts}</>
     );
   }
 
@@ -90,8 +94,8 @@ export function WorkDetailPage() {
   const backLabel = isGame ? "返回游戏库" : "返回影音库";
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 space-y-7">
-      <div>
+    <><div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 space-y-7">
+      <div className="flex items-center justify-between gap-3">
         <Link
           to={resolvedBackTo}
           className="inline-flex items-center gap-1.5 text-sm text-ink-secondary hover:text-ink transition-colors duration-150 rounded-control ui-focus-ring"
@@ -99,9 +103,10 @@ export function WorkDetailPage() {
           <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
           <span>{backLabel}</span>
         </Link>
+        {canEdit && <WorkEditMenu work={work} onOpen={editors.openWork} />}
       </div>
-      <WorkDetailHeaderSummary work={work} clipCount={clips.length} variant="page" />
-      <WorkDetailStreamsAndClips detail={detail} headingLevel="h2" />
-    </div>
+      <WorkDetailHeaderSummary work={work} clipCount={clips.length} variant="page" editControls={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={patchWork} onOpen={editors.openWork} detail /> : undefined} />
+      <WorkDetailStreamsAndClips detail={detail} headingLevel="h2" onEditStream={canEdit && editMode ? editors.openStream : undefined} />
+    </div>{editors.hosts}</>
   );
 }

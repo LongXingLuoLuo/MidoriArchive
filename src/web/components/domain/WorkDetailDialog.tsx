@@ -1,4 +1,5 @@
 import { AlertCircle, ArrowUpRight, Film, RotateCcw } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
 import { isGameCategory, type PublicWorkDetailDto } from "@/shared/types";
@@ -36,6 +37,9 @@ export interface WorkDetailDialogProps {
   onRetry?: () => void;
   returnTo?: string;
   defaultTab?: WorkDetailTab;
+  headerActions?: ReactNode;
+  headerSummaryActions?: ReactNode;
+  onEditStream?: (streamId: string) => void;
 }
 
 function WorkDetailDialogSkeleton() {
@@ -83,6 +87,9 @@ export function WorkDetailDialog({
   onRetry,
   returnTo,
   defaultTab,
+  headerActions,
+  headerSummaryActions,
+  onEditStream,
 }: WorkDetailDialogProps) {
   const activeDetail = !loading && !error && !notFound ? detail : null;
   const headerWork =
@@ -130,6 +137,8 @@ export function WorkDetailDialog({
                 </DialogTitle>
               </div>
 
+              <div className="flex shrink-0 items-center gap-1">
+              {headerActions}
               {headerWork.slug && (
                 <Button
                   asChild
@@ -152,6 +161,7 @@ export function WorkDetailDialog({
                   </Link>
                 </Button>
               )}
+              </div>
             </div>
           ) : (
             <DialogTitle>作品详情</DialogTitle>
@@ -201,6 +211,7 @@ export function WorkDetailDialog({
                 work={activeDetail.work}
                 clipCount={activeDetail.clips.length}
                 variant="dialog"
+                editControls={headerSummaryActions}
               />
               <WorkDetailStreamsAndClips
                 detail={activeDetail}
@@ -209,6 +220,7 @@ export function WorkDetailDialog({
                 defaultTab={defaultTab}
                 standaloneHref={`/works/${encodeURIComponent(activeDetail.work.slug)}`}
                 returnTo={returnTo}
+                onEditStream={onEditStream}
               />
             </>
           )}

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { AlertCircle, Lock, RefreshCw } from "lucide-react";
 import type { AdminUser } from "@/shared/types";
-import { AdminApiError, getAdminMe, logoutAdmin } from "@/web/api/admin";
+import { AdminApiError, getAdminMe } from "@/web/api/admin";
 import { Badge, Button, Skeleton, toast } from "@/web/components/ui";
 import {
   useSetAdminHeaderLogout,
-  useSetAdminHeaderUser,
+  useAdminSession,
 } from "@/web/contexts/AdminHeaderContext";
 import { AdminLoginView } from "@/web/pages/admin/AdminLoginView";
 import { extractErrorMessage, isAbortError } from "@/web/pages/admin/adminUtils";
@@ -33,7 +33,7 @@ export function AdminStudio() {
   const { pathname } = useLocation();
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const abortRef = useRef<AbortController | null>(null);
-  const setAdminHeaderUser = useSetAdminHeaderUser();
+  const { setUser } = useAdminSession();
   const setAdminHeaderLogout = useSetAdminHeaderLogout();
 
   const checkIdentity = useCallback(async () => {
@@ -44,10 +44,12 @@ export function AdminStudio() {
 
     try {
       const user = await getAdminMe(controller.signal);
+      setUser(user);
       setAuth({ status: "authenticated", user });
     } catch (err: unknown) {
       if (isAbortError(err)) return;
       if (err instanceof AdminApiError && err.status === 401) {
+        setUser(null);
         setAuth({
           status: "unauthorized",
           message: err.message || "登录状态已失效，请重新登录管理后台",
@@ -56,23 +58,14 @@ export function AdminStudio() {
       }
       setAuth({ status: "error", message: extractErrorMessage(err) });
     }
-  }, []);
+  }, [setUser]);
 
   const handleAuthenticated = useCallback((user: AdminUser) => {
     abortRef.current?.abort();
+    setUser(user);
     setAuth({ status: "authenticated", user });
     toast.success(`欢迎回来，${user.name}`);
-  }, []);
-
-  const handleLogout = useCallback(async () => {
-    try {
-      await logoutAdmin();
-      toast.success("已退出管理后台");
-    } catch (err: unknown) {
-      toast.error(extractErrorMessage(err));
-    }
-    await checkIdentity();
-  }, [checkIdentity]);
+  }, [setUser]);
 
   useEffect(() => {
     void checkIdentity();
@@ -82,18 +75,9 @@ export function AdminStudio() {
   }, [checkIdentity]);
 
   useEffect(() => {
-    if (auth.status === "authenticated") {
-      setAdminHeaderUser(auth.user);
-      setAdminHeaderLogout(handleLogout);
-    } else {
-      setAdminHeaderUser(null);
-      setAdminHeaderLogout(null);
-    }
-    return () => {
-      setAdminHeaderUser(null);
-      setAdminHeaderLogout(null);
-    };
-  }, [auth, handleLogout, setAdminHeaderLogout, setAdminHeaderUser]);
+    setAdminHeaderLogout(checkIdentity);
+    return () => setAdminHeaderLogout(null);
+  }, [checkIdentity, setAdminHeaderLogout]);
 
   if (auth.status === "loading") {
     return (
