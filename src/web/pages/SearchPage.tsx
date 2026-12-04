@@ -43,6 +43,7 @@ import {
 import { Button, Skeleton, toast } from "@/web/components/ui";
 import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
 import { useFavoriteWorks } from "@/web/hooks/useFavoriteWorks";
+import { useProgressiveReveal } from "@/web/hooks/useInViewLoad";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 import { cn } from "@/web/lib/utils";
 
@@ -585,6 +586,18 @@ export function SearchPage() {
   const hasSearchResults =
     visibleSearchWorks.length > 0 || visibleSearchStreams.length > 0;
 
+  const {
+    visibleCount: visibleSearchWorkCount,
+    hasMore: hasMoreSearchWorks,
+    showMore: showMoreSearchWorks,
+    sentinelRef: searchWorksSentinelRef,
+  } = useProgressiveReveal({
+    total: visibleSearchWorks.length,
+    initial: 24,
+    step: 24,
+    resetKey: JSON.stringify([trimmedQ, scope]),
+  });
+
   const isOverviewInitialLoading =
     overviewLoading &&
     (scope === "streams" ? !overviewStreamsLoaded : !overviewWorksLoaded);
@@ -785,10 +798,28 @@ export function SearchPage() {
                     </div>
                   </header>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
-                    {visibleSearchWorks.map((work, index) =>
-                      renderWorkCard(work, index),
-                    )}
+                    {visibleSearchWorks
+                      .slice(0, visibleSearchWorkCount)
+                      .map((work, index) => renderWorkCard(work, index))}
                   </div>
+                  {hasMoreSearchWorks ? (
+                    <div
+                      ref={searchWorksSentinelRef}
+                      className="pt-2 flex flex-col items-center justify-center gap-2 text-center"
+                    >
+                      <p className="text-xs text-ink-muted tabular-nums">
+                        已显示 {visibleSearchWorkCount} / {visibleSearchWorks.length} 部
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={showMoreSearchWorks}
+                      >
+                        加载更多（剩余 {visibleSearchWorks.length - visibleSearchWorkCount} 部）
+                      </Button>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
 

@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
+import { useProgressiveReveal } from "@/web/hooks/useInViewLoad";
 import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
 import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
 import { cn } from "@/web/lib/utils";
@@ -184,6 +185,13 @@ export function GamesPage() {
   const hasFilters =
     status !== "all" || hasActiveVideo || qParam.trim().length > 0;
 
+  const { visibleCount, hasMore, showMore, sentinelRef } = useProgressiveReveal({
+    total: items.length,
+    initial: 24,
+    step: 24,
+    resetKey: JSON.stringify([status, hasActiveVideo, sort, qParam]),
+  });
+
   const handleClearFilters = () => {
     updateParams({ status: "all", hasActiveVideo: false, q: "" });
   };
@@ -290,19 +298,39 @@ export function GamesPage() {
                 className="py-16"
               />
             ) : (
-              <WorkYearGrid
-                items={items}
-                ariaLabel="游戏列表"
-                renderCard={(work, index) => (
-                  <WorkCard
-                    key={work.id}
-                    work={work}
-                    priority={index < 4}
-                    onSelect={(selected) => updateParams({ work: selected.slug })}
-                    adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
-                  />
-                )}
-              />
+              <>
+                <WorkYearGrid
+                  items={items.slice(0, visibleCount)}
+                  ariaLabel="游戏列表"
+                  renderCard={(work, index) => (
+                    <WorkCard
+                      key={work.id}
+                      work={work}
+                      priority={index < 4}
+                      onSelect={(selected) => updateParams({ work: selected.slug })}
+                      adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
+                    />
+                  )}
+                />
+                {hasMore ? (
+                  <div
+                    ref={sentinelRef}
+                    className="mt-7 flex flex-col items-center justify-center gap-2 text-center"
+                  >
+                    <p className="text-xs text-ink-muted tabular-nums">
+                      已显示 {visibleCount} / {items.length} 部
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={showMore}
+                    >
+                      加载更多（剩余 {items.length - visibleCount} 部）
+                    </Button>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         )}

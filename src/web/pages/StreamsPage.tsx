@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Clock, Pencil } from "lucide-react";
+import { CalendarDays, Clock, Loader2, Pencil } from "lucide-react";
 import { useSearchParams } from "react-router";
 import type {
   PublicStreamActivityDayDto,
@@ -33,6 +33,7 @@ import {
   Skeleton,
 } from "@/web/components/ui";
 import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
+import { useInfiniteScrollSentinel } from "@/web/hooks/useInViewLoad";
 import { cn } from "@/web/lib/utils";
 
 const LazyStreamEditorHost = lazy(() =>
@@ -321,7 +322,7 @@ export function StreamsPage() {
     }
   }, [items]);
 
-  const handleLoadMore = async () => {
+  const handleLoadMore = useCallback(async () => {
     if (loadingMore || items.length >= total) return;
     loadMoreControllerRef.current?.abort();
     const controller = new AbortController();
@@ -354,7 +355,23 @@ export function StreamsPage() {
         setLoadingMore(false);
       }
     }
-  };
+  }, [
+    loadingMore,
+    items.length,
+    total,
+    activeMonth,
+    activeDate,
+    hasActiveVideo,
+    quickTag,
+    qParam,
+  ]);
+
+  const sentinelRef = useInfiniteScrollSentinel({
+    enabled: items.length < total,
+    loading: loading || loadingMore,
+    onLoadMore: handleLoadMore,
+    recheckKey: items.length,
+  });
 
   useEffect(() => {
     if (!activeStreamId) {
@@ -772,16 +789,25 @@ export function StreamsPage() {
                 ))}
 
                 {items.length < total && (
-                  <div className="flex justify-center pt-1">
+                  <div ref={sentinelRef} className="flex justify-center pt-1">
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={loadingMore}
+                      aria-busy={loadingMore || undefined}
                       onClick={handleLoadMore}
                     >
-                      {loadingMore
-                        ? "加载中…"
-                        : `展开更多（剩余 ${total - items.length} 场）`}
+                      {loadingMore ? (
+                        <>
+                          <Loader2
+                            className="size-3.5 animate-spin motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                          <span>加载中…</span>
+                        </>
+                      ) : (
+                        `展开更多（剩余 ${total - items.length} 场）`
+                      )}
                     </Button>
                   </div>
                 )}

@@ -8,6 +8,7 @@ import type {
 } from "@/shared/types";
 import { lookupWorkArtwork, updateWork } from "@/web/api/admin";
 import { Badge, Button, Input, Skeleton, toast } from "@/web/components/ui";
+import { useInViewLoad } from "@/web/hooks/useInViewLoad";
 import { cn } from "@/web/lib/utils";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
@@ -40,6 +41,7 @@ function ArtworkOptionCard({
   onSelect: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const { ref, shouldLoad } = useInViewLoad();
   const aspectClass =
     orientation === "portrait" ? "aspect-[2/3]" : "aspect-video";
   const resolution =
@@ -62,6 +64,7 @@ function ArtworkOptionCard({
       )}
     >
       <div
+        ref={ref}
         className={cn(
           "relative w-full bg-surface-muted border-b border-line overflow-hidden",
           aspectClass,
@@ -72,7 +75,7 @@ function ArtworkOptionCard({
             <ImageOff className="size-5 opacity-70" strokeWidth={1.75} aria-hidden="true" />
             <span className="text-xs">加载失败</span>
           </div>
-        ) : (
+        ) : shouldLoad ? (
           <img
             src={resolveArtworkDisplayUrl(option.url) ?? undefined}
             alt={option.label}
@@ -82,7 +85,7 @@ function ArtworkOptionCard({
             onError={() => setFailed(true)}
             className="h-full w-full object-cover"
           />
-        )}
+        ) : null}
 
         {isCurrent && !applying ? (
           <div className="pointer-events-none absolute right-2 bottom-2 z-10">

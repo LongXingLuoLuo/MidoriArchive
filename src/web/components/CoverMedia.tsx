@@ -4,6 +4,7 @@ import { cn } from "../lib/utils";
 import { buildBilibiliImageSourceSet, buildBilibiliImageUrl, COVER_IMAGE_PRESETS, type CoverMediaSizePreset } from "@/shared/bilibiliImage";
 import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 import { TitleCoverArtwork } from "./TitleCoverArtwork";
+import { useInViewLoad } from "@/web/hooks/useInViewLoad";
 
 export interface CoverMediaProps {
   /** 首选 16:9 横版封面地址 */
@@ -55,6 +56,7 @@ export function CoverMedia({
   sizePreset = "card",
   sizes,
 }: CoverMediaProps) {
+  const { ref: containerRef, shouldLoad } = useInViewLoad({ eager: priority });
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
   const [fallbackOriginalUrls, setFallbackOriginalUrls] = useState<string[]>([]);
   const [ratioState, setRatioState] = useState<{
@@ -125,6 +127,7 @@ export function CoverMedia({
   return (
     <div
       data-slot="cover-media"
+      ref={containerRef}
       className={cn(
         "@container pointer-events-none relative w-full overflow-hidden bg-surface-muted select-none",
         orientation === "portrait" ? "aspect-[2/3]" : "aspect-video",
@@ -132,7 +135,7 @@ export function CoverMedia({
         className,
       )}
     >
-      {activeUrl ? (
+      {activeUrl ? shouldLoad && (
         <>
           {useBlurredContain && (
             <>
@@ -141,6 +144,8 @@ export function CoverMedia({
                 src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
                 alt=""
                 referrerPolicy="no-referrer"
+                loading={priority ? "eager" : "lazy"}
+                fetchPriority={priority ? "high" : "low"}
                 decoding="async"
                 className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-md"
               />
@@ -160,7 +165,7 @@ export function CoverMedia({
             alt={resolvedAlt}
             referrerPolicy="no-referrer"
             loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : undefined}
+            fetchPriority={priority ? "high" : "low"}
             decoding="async"
             onLoad={handleLoad}
             onError={handleError}
@@ -172,6 +177,7 @@ export function CoverMedia({
             alt={resolvedAlt}
             referrerPolicy="no-referrer"
             loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "low"}
             decoding="async"
             onLoad={handleLoad}
             onError={handleError}

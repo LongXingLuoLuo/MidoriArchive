@@ -54,6 +54,7 @@ import {
   toast,
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
+import { useProgressiveReveal } from "@/web/hooks/useInViewLoad";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { WorkArtworkModal } from "@/web/pages/admin/WorkArtworkModal";
 import { WorkClipsModal } from "@/web/pages/admin/WorkClipsModal";
@@ -450,6 +451,19 @@ export function WorksManager() {
       searchInput.trim(),
   );
 
+  const { visibleCount, hasMore, showMore, sentinelRef } = useProgressiveReveal({
+    total: works.length,
+    initial: 30,
+    step: 30,
+    resetKey: JSON.stringify([
+      activeDomain,
+      categoryFilter,
+      statusFilter,
+      onlyActiveVideo,
+      debouncedQuery,
+    ]),
+  });
+
   return (
     <div className="space-y-4 min-w-0">
       {/* 顶部合并页头 + 左锚定一体化控制栏（确保切换域与筛选时搜索框 0px 漂移） */}
@@ -714,44 +728,64 @@ export function WorksManager() {
             />
           </div>
         ) : (
-          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
-            {works.map((work) => (
-              <AdminWorkCard
-                key={work.id}
-                work={work}
-                episodeDraft={episodeDrafts[work.id]}
-                progressSummaryDraft={progressSummaryDrafts[work.id]}
-                statusBusy={statusBusyId === work.id}
-                episodeBusy={episodeBusyId === work.id}
-                progressSummaryBusy={progressSummaryBusyId === work.id}
-                onStatusChange={(target, nextStatus) =>
-                  void handleInlineStatusChange(target, nextStatus)
-                }
-                onEpisodeChange={(target, value) =>
-                  setEpisodeDrafts((prev) => ({ ...prev, [target.id]: value }))
-                }
-                onEpisodeCommit={(target) => void handleSaveInlineEpisode(target)}
-                onEpisodeStep={(target, delta) =>
-                  void handleStepEpisode(target, delta)
-                }
-                onProgressSummaryChange={(target, value) =>
-                  setProgressSummaryDrafts((prev) => ({
-                    ...prev,
-                    [target.id]: value,
-                  }))
-                }
-                onProgressSummaryCommit={(target) =>
-                  void handleSaveInlineProgressSummary(target)
-                }
-                onOpenArtwork={setArtworkWork}
-                onOpenRebind={setRebindWork}
-                onOpenClips={setClipsModalWork}
-                onOpenReclassify={setReclassifyingWork}
-                onOpenEdit={setEditingManualWork}
-                onRequestDelete={setDeleteTarget}
-              />
-            ))}
-          </div>
+          <>
+            <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+              {works.slice(0, visibleCount).map((work) => (
+                <AdminWorkCard
+                  key={work.id}
+                  work={work}
+                  episodeDraft={episodeDrafts[work.id]}
+                  progressSummaryDraft={progressSummaryDrafts[work.id]}
+                  statusBusy={statusBusyId === work.id}
+                  episodeBusy={episodeBusyId === work.id}
+                  progressSummaryBusy={progressSummaryBusyId === work.id}
+                  onStatusChange={(target, nextStatus) =>
+                    void handleInlineStatusChange(target, nextStatus)
+                  }
+                  onEpisodeChange={(target, value) =>
+                    setEpisodeDrafts((prev) => ({ ...prev, [target.id]: value }))
+                  }
+                  onEpisodeCommit={(target) => void handleSaveInlineEpisode(target)}
+                  onEpisodeStep={(target, delta) =>
+                    void handleStepEpisode(target, delta)
+                  }
+                  onProgressSummaryChange={(target, value) =>
+                    setProgressSummaryDrafts((prev) => ({
+                      ...prev,
+                      [target.id]: value,
+                    }))
+                  }
+                  onProgressSummaryCommit={(target) =>
+                    void handleSaveInlineProgressSummary(target)
+                  }
+                  onOpenArtwork={setArtworkWork}
+                  onOpenRebind={setRebindWork}
+                  onOpenClips={setClipsModalWork}
+                  onOpenReclassify={setReclassifyingWork}
+                  onOpenEdit={setEditingManualWork}
+                  onRequestDelete={setDeleteTarget}
+                />
+              ))}
+            </div>
+            {hasMore ? (
+              <div
+                ref={sentinelRef}
+                className="mt-4 flex flex-col items-center justify-center gap-2 text-center"
+              >
+                <p className="text-xs text-ink-muted tabular-nums">
+                  已显示 {visibleCount} / {works.length} 部
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={showMore}
+                >
+                  加载更多（剩余 {works.length - visibleCount} 部）
+                </Button>
+              </div>
+            ) : null}
+          </>
         )}
       </section>
 
