@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Film } from "lucide-react";
+import { ArrowUpDown, Film } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
 import {
@@ -18,8 +18,10 @@ import {
   CatalogSwitchToggle,
   CatalogToolbar,
   WorkCard,
-  WorkCardSkeleton,
   WorkDetailDialog,
+  WorkGridSkeleton,
+  WorkYearGrid,
+  type WorkSortOrder,
 } from "@/web/components/domain";
 import { StateView } from "@/web/components/domain/StateView";
 import {
@@ -33,6 +35,7 @@ import {
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
 import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
+import { cn } from "@/web/lib/utils";
 
 type CategoryFilter = WatchCategory | "all";
 type StatusFilter = WatchWorkStatus | "all";
@@ -71,30 +74,19 @@ function parseHasActiveVideo(raw: string | null): boolean {
   return raw === "1" || raw === "true";
 }
 
-function WorkGridSkeleton() {
-  return (
-    <div
-      aria-label="正在加载影音列表"
-      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6"
-    >
-      {Array.from({ length: 6 }).map((_, idx) => (
-        <WorkCardSkeleton key={idx} />
-      ))}
-    </div>
-  );
-}
-
 export function WorksPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const category = parseCategory(searchParams.get("category"));
   const status = parseStatus(searchParams.get("status"));
   const hasActiveVideo = parseHasActiveVideo(searchParams.get("hasActiveVideo"));
+  const sort: WorkSortOrder = searchParams.get("sort") === "asc" ? "asc" : "desc";
   const qParam = searchParams.get("q") ?? "";
   const activeWorkSlug = searchParams.get("work")?.trim() || null;
 
   const [items, setItems] = useState<PublicWorkSummaryDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [silentReloadTick, setSilentReloadTick] = useState(0);
@@ -130,6 +122,7 @@ export function WorksPage() {
       category?: CategoryFilter;
       status?: StatusFilter;
       hasActiveVideo?: boolean;
+      sort?: WorkSortOrder;
       q?: string;
       work?: string | null;
     }) => {
@@ -152,6 +145,9 @@ export function WorksPage() {
             else next.delete("hasActiveVideo");
           }
 
+          if (patch.sort === "asc") next.set("sort", "asc");
+          else if (patch.sort === "desc") next.delete("sort");
+
           if (patch.q !== undefined) {
             const trimmed = patch.q.trim();
             if (trimmed) next.set("q", trimmed);
@@ -173,7 +169,7 @@ export function WorksPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const requestKey = JSON.stringify([category, status, hasActiveVideo, qParam, reloadTick]);
+    const requestKey = JSON.stringify([category, status, hasActiveVideo, sort, qParam, reloadTick]);
     const silent = requestKeyRef.current === requestKey;
     requestKeyRef.current = requestKey;
     if (!silent) setLoading(true);
@@ -185,15 +181,18 @@ export function WorksPage() {
         category,
         status,
         hasActiveVideo,
+        sort,
         q: qParam,
       },
       controller.signal,
     )
       .then((res) => {
+        if (controller.signal.aborted) return;
         setItems(res.items);
+        setHasLoadedOnce(true);
       })
       .catch((err: unknown) => {
-        if (isAbortError(err)) return;
+        if (controller.signal.aborted || isAbortError(err)) return;
         if (!silent) setError(
           err instanceof Error && err.message
             ? err.message
@@ -209,7 +208,7 @@ export function WorksPage() {
     return () => {
       controller.abort();
     };
-  }, [category, status, hasActiveVideo, qParam, reloadTick, silentReloadTick]);
+  }, [category, status, hasActiveVideo, sort, qParam, reloadTick, silentReloadTick]);
 
   const hasFilters =
     category !== "all" ||
@@ -263,6 +262,20 @@ export function WorksPage() {
               </SelectContent>
             </Select>
 
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => updateParams({ sort: sort === "asc" ? "desc" : "asc" })}
+              aria-label={sort === "asc"
+                ? "按首次开播时间排序，当前最早优先，点击切换为最新优先"
+                : "按首次开播时间排序，当前最新优先，点击切换为最早优先"}
+              className="h-8 px-2.5 bg-surface-muted/75 hover:bg-surface-muted text-xs font-medium text-ink-secondary hover:text-ink"
+            >
+              <ArrowUpDown className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span>{sort === "asc" ? "最早开播" : "最新开播"}</span>
+            </Button>
+
             <CatalogSwitchToggle
               id="works-has-active-video"
               checked={hasActiveVideo}
@@ -282,53 +295,60 @@ export function WorksPage() {
 
       {/* 主内容流 */}
       <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-5 pb-8 min-w-0">
-        {loading ? (
-          <WorkGridSkeleton />
-        ) : error ? (
-          <StateView
-            variant="error"
-            message={error}
-            onRetry={() => setReloadTick((n) => n + 1)}
-            className="py-16"
-          />
-        ) : items.length === 0 ? (
-          <StateView
-            variant="empty"
-            icon={
-              <Film
-                className="size-5 text-ink-muted"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            }
-            message={
-              hasFilters
-                ? "没有找到符合当前筛选条件的影音作品。"
-                : "影音库暂未收录公开作品。"
-            }
-            action={
-              hasFilters ? (
-                <Button variant="outline" size="sm" onClick={handleClearFilters}>
-                  清空筛选
-                </Button>
-              ) : undefined
-            }
-            className="py-16"
-          />
+        {loading && !hasLoadedOnce ? (
+          <WorkGridSkeleton ariaLabel="正在加载影音列表" />
         ) : (
-          <section aria-label="影音列表">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
-              {items.map((work, index) => (
-                <WorkCard
-                  key={work.id}
-                  work={work}
-                  priority={index < 3}
-                  onSelect={(selected) => updateParams({ work: selected.slug })}
-                  adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
-                />
-              ))}
-            </div>
-          </section>
+          <div className={cn(
+            "transition-opacity duration-150 motion-reduce:duration-0",
+            loading && hasLoadedOnce && "opacity-65 delay-150",
+          )}>
+            {error ? (
+              <StateView
+                variant="error"
+                message={error}
+                onRetry={() => setReloadTick((n) => n + 1)}
+                className="py-16"
+              />
+            ) : items.length === 0 ? (
+              <StateView
+                variant="empty"
+                icon={
+                  <Film
+                    className="size-5 text-ink-muted"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                }
+                message={
+                  hasFilters
+                    ? "没有找到符合当前筛选条件的影音作品。"
+                    : "影音库暂未收录公开作品。"
+                }
+                action={
+                  hasFilters ? (
+                    <Button variant="outline" size="sm" onClick={handleClearFilters}>
+                      清空筛选
+                    </Button>
+                  ) : undefined
+                }
+                className="py-16"
+              />
+            ) : (
+              <WorkYearGrid
+                items={items}
+                ariaLabel="影音列表"
+                renderCard={(work, index) => (
+                  <WorkCard
+                    key={work.id}
+                    work={work}
+                    priority={index < 4}
+                    onSelect={(selected) => updateParams({ work: selected.slug })}
+                    adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
+                  />
+                )}
+              />
+            )}
+          </div>
         )}
       </div>
       <WorkDetailDialog

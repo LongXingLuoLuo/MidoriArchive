@@ -57,6 +57,7 @@ export interface FetchPublicWorksParams {
   status?: WorkStatus | "all";
   hasActiveVideo?: boolean;
   q?: string;
+  sort?: "desc" | "asc";
 }
 
 export async function fetchPublicWorks(
@@ -65,6 +66,7 @@ export async function fetchPublicWorks(
 ): Promise<PublicWorkListResponse> {
   const query = new URLSearchParams();
   if (params.group) query.set("group", params.group);
+  if (params.sort === "asc") query.set("sort", "asc");
   if (params.category && params.category !== "all") {
     query.set("category", params.category);
   }

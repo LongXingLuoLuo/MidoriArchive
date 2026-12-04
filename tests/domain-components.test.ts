@@ -30,7 +30,7 @@ const { StreamDetailDialog } = await import("../src/web/components/domain/Stream
 const { WorkDetailHeaderSummary, WorkDetailStreamsAndClips } = await import("../src/web/components/domain/WorkDetailSections");
 const { inferEpisodeEndFromRange } = await import("../src/web/pages/admin/adminUtils");
 const { WorkDetailPage } = await import("../src/web/pages/WorkDetailPage");
-const { BrokenRecordingsDisclosure, ClipCard, ClipCollectionPanel, RecordingCard, RecordingCardSkeleton, RecordingJumpButton, RecordingMissingNotice, RecordingSourceRow, WatchlistRow, WorkCard, WorkDetailDialog, WorkCompactRow } = await import("../src/web/components/domain");
+const { BrokenRecordingsDisclosure, ClipCard, ClipCollectionPanel, RecordingCard, RecordingCardSkeleton, RecordingJumpButton, RecordingMissingNotice, RecordingSourceRow, WatchlistRow, WorkCard, WorkDetailDialog, WorkCompactRow, groupWorksByFirstYear, WorkYearGrid } = await import("../src/web/components/domain");
 const { UploaderAvatar } = await import("../src/web/components/UploaderAvatar");
 
 const render = (element: ReactElement) =>
@@ -119,7 +119,7 @@ const watchlistEntry: PublicWorkStreamEntryDto = {
 const workDetail: PublicWorkDetailDto = {
   work: {
     ...work, aliases: [], progressSummary: null, externalRef: null,
-    createdAt: "", updatedAt: "", latestStreamDate: null, clipCount: 1,
+    createdAt: "", updatedAt: "", firstStreamDate: null, latestStreamDate: null, clipCount: 1,
   },
   streams: [watchlistEntry],
   clips: [{
@@ -127,6 +127,50 @@ const workDetail: PublicWorkDetailDto = {
     availability: "active", createdAt: "", updatedAt: "",
   }],
 };
+
+describe("WorkYearGrid & groupWorksByFirstYear", () => {
+  const makeWork = (id: string, firstStreamDate: string | null) => ({
+    ...workDetail.work, id, firstStreamDate,
+  });
+  const items = [
+    makeWork("first", "2026-01-02"),
+    makeWork("unlinked", null),
+    makeWork("older", "2025-03-04"),
+    makeWork("second", "2026-05-06"),
+    makeWork("invalid", "2026-1-01"),
+  ];
+
+  it("groups by first stream year in input order, with unlinked works last", () => {
+    const groups = groupWorksByFirstYear(items);
+    expect(groups.map(({ key, label, items: works }) => ({
+      key, label, ids: works.map(({ id }) => id),
+    }))).toEqual([
+      { key: "2026", label: "2026 年", ids: ["first", "second"] },
+      { key: "2025", label: "2025 年", ids: ["older"] },
+      { key: "unlinked", label: "未关联场次", ids: ["unlinked", "invalid"] },
+    ]);
+  });
+
+  it("renders headings without counts and assigns global card indexes", () => {
+    const calls: Array<[string, number]> = [];
+    const markup = render(createElement(WorkYearGrid, {
+      items,
+      ariaLabel: "作品",
+      renderCard: (item, index) => {
+        calls.push([item.id, index]);
+        return createElement("div", { key: item.id }, item.id);
+      },
+    }));
+
+    expect(markup).toContain(">2026 年</h2>");
+    expect(markup).toContain(">未关联场次</h2>");
+    expect(markup).not.toMatch(/<header\b[^>]*>.*?<(?:span|sup)\b/);
+    expect(markup).toContain("lg:grid-cols-4");
+    expect(calls).toEqual([
+      ["first", 0], ["second", 1], ["older", 2], ["unlinked", 3], ["invalid", 4],
+    ]);
+  });
+});
 
 function renderWorkDialog(props: Partial<ComponentProps<typeof WorkDetailDialog>> = {}) {
   dialogSsr.inlinePortal = true;
@@ -829,7 +873,7 @@ describe("domain components", () => {
     const markup = render(createElement(WorkCard, { work: seriesWork }));
     expect(markup).toContain('href="/works/my-work"');
     expect(markup).toContain("测试作品");
-    expect(markup).toContain(">剧集</p>");
+    expect(markup).not.toContain(">剧集</p>");
     expect(markup).not.toContain("场");
     expect(markup).not.toContain("已看 18/76 集");
     expect(markup).toContain("tabular-nums");
@@ -847,7 +891,7 @@ describe("domain components", () => {
     }));
     expect(markup).toMatch(/absolute right-2 z-20 bottom-2\.5"><span[^>]*class="[^"]*ui-cover-badge[^"]*"[^>]*><svg[^>]*>.*<\/svg>已看完<\/span>/);
     expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:100%"/);
-    expect(markup).toContain(">剧集</p>");
+    expect(markup).not.toContain(">剧集</p>");
     expect(markup).not.toContain("场");
     expect(markup.match(/已看完/g)).toHaveLength(1);
   });
@@ -918,7 +962,7 @@ describe("domain components", () => {
     expect(markup).toContain(`>${label}</span>`);
     expect(markup).not.toContain("ui-cover-badge-dot");
     expect(markup).not.toContain("ui-cover-progress-fill");
-    expect(markup).toContain(">剧集</p>");
+    expect(markup).not.toContain(">剧集</p>");
     expect(markup).not.toContain("场");
     expect(markup).not.toContain("已看 18/76 集");
     expect(markup.match(/暂缺录播/g)).toHaveLength(1);

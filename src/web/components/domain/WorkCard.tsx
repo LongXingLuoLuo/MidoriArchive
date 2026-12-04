@@ -359,12 +359,11 @@ export function WorkCard({
   if (adminActions) return (
     <div className={cn("group relative min-w-0 rounded-control", className)}>
       {cover}
-      <div className="pt-2.5 space-y-1 min-w-0">
-        <h2 className="text-sm sm:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
+      <div className="pt-2 space-y-1 min-w-0">
+        <h2 className="text-sm font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
           <Link to={`/works/${encodeURIComponent(work.slug)}`} onClick={linkClick} className="rounded-control ui-focus-ring after:content-[''] after:absolute after:inset-0 after:z-0">{work.title}</Link>
         </h2>
         {gameProgressSummary && <p title={gameProgressSummary} className="text-xs text-ink-secondary truncate">{gameProgressSummary}</p>}
-        {!isGame && <p className="text-xs text-ink-secondary truncate">{categoryLabel}</p>}
       </div>
       <div className="relative z-10 mt-2 flex flex-wrap items-center gap-1">{adminActions}</div>
     </div>
@@ -372,52 +371,15 @@ export function WorkCard({
   return (
     <Link
       to={`/works/${encodeURIComponent(work.slug)}`}
-      onClick={(event) => {
-        if (
-          !onSelect ||
-          event.defaultPrevented ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) return;
-        event.preventDefault();
-        onSelect(work);
-      }}
+      onClick={linkClick}
       className={cn(
         "group block min-w-0 rounded-control ui-focus-ring",
         className,
       )}
     >
-      <CoverMedia
-        coverUrl={work.coverUrl}
-        posterUrl={work.posterUrl}
-        title={work.title}
-        fallbackLabel={categoryLabel}
-        badge={coverBadge}
-        topRightBadge={
-          isMissingRecording ? (
-            <CoverBadge
-              tone="warn"
-              icon={
-                <VideoOff
-                  className="size-3 shrink-0"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              }
-            >
-              暂缺录播
-            </CoverBadge>
-          ) : null
-        }
-        progressPercent={progressPercent}
-        priority={priority}
-        className="transition-[border-color] duration-150 group-hover:border-line-strong"
-      />
-      <div className="pt-2.5 space-y-1 min-w-0">
-        <h2 className="text-sm sm:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
+      {cover}
+      <div className="pt-2 space-y-1 min-w-0">
+        <h2 className="text-sm font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
           {work.title}
         </h2>
         {gameProgressSummary && (
@@ -428,7 +390,6 @@ export function WorkCard({
             {gameProgressSummary}
           </p>
         )}
-        {!isGame && <p className="text-xs text-ink-secondary truncate">{categoryLabel}</p>}
       </div>
     </Link>
   );
@@ -530,12 +491,9 @@ export interface WorkCardSkeletonProps {
 
 export function WorkCardSkeleton({ className }: WorkCardSkeletonProps) {
   return (
-    <div className={cn("min-w-0 space-y-2.5", className)}>
+    <div className={cn("min-w-0 space-y-2", className)}>
       <Skeleton className="w-full aspect-video rounded-control" />
-      <div className="space-y-1.5">
-        <Skeleton className="h-4 w-4/5" />
-        <Skeleton className="h-3.5 w-3/5" />
-      </div>
+      <Skeleton className="h-4 w-4/5" />
     </div>
   );
 }

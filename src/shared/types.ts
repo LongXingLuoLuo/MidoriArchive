@@ -77,7 +77,7 @@ export interface ClaimedIngestVideoDto { streamId: string; streamTitle: string; 
 export interface DanmakusLiveDto { liveId: string; title: string; streamDate: string; startTime: string; durationSec: number; startMs: number; stopMs: number; existingStreamId: string | null; source?: string; area?: string | null; coverUrl?: string | null; titleHistory?: Array<{ title: string; area?: string | null; at: number }> }
 export type LiveSessionDto = DanmakusLiveDto;
 export interface StreamDetailDto extends StreamSummaryDto { aiDraftJson: string | null; works: StreamWorkDto[]; videos: StreamVideoDto[]; clips: ClipDto[] }
-export interface PublicWorkSummaryDto extends WorkDto { latestStreamDate: string | null; clipCount: number }
+export interface PublicWorkSummaryDto extends WorkDto { firstStreamDate: string | null; latestStreamDate: string | null; clipCount: number }
 export interface PublicWorkListResponse { ok: true; items: PublicWorkSummaryDto[]; counts: Record<WorkCategory | "all", number>; statusCounts: Record<WorkStatus | "all", number> }
 export interface PublicWorkStreamEntryDto { streamId: string; streamDate: string; startTime: string | null; durationSec: number | null; title: string; quickTags: string[]; episodeEnd: number | null; progressNote: string | null; videos: StreamVideoDto[]; primaryVideo: StreamVideoDto | null; primaryAnchor: WorkAnchor | null; hasActiveVideo: boolean }
 export interface PublicWorkDetailDto { work: PublicWorkSummaryDto; streams: PublicWorkStreamEntryDto[]; clips: ClipDto[] }

@@ -33,7 +33,7 @@ async function snapshot(db: DbClient) {
     const dates = linked.map(x => streamRows.find(s => s.id === x.streamId)!.streamDate).sort().reverse();
     return { ...toWorkDto(row), streamCount: linked.length,
       activeVideoStreamCount: linked.filter(x => videos.some(v => v.streamId === x.streamId && v.availability === "active" && isVideoIncludedForWork(v, row.id))).length,
-      latestStreamDate: dates[0] ?? null, clipCount: publicClips.filter(x => x.workId === row.id && x.availability === "active").length };
+      firstStreamDate: dates[dates.length - 1] ?? null, latestStreamDate: dates[0] ?? null, clipCount: publicClips.filter(x => x.workId === row.id && x.availability === "active").length };
   };
   const summary = (row: typeof streams.$inferSelect): PublicStreamSummaryDto => {
     const vs = videos.filter(x => x.streamId === row.id);
@@ -58,11 +58,19 @@ export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
     if ((WORK_STATUS_VALUES as readonly string[]).includes(row.status)) statusCounts[row.status as WorkStatus]++;
   }
   const q = normalizeSearchText([params.get("q")]);
+  const sortDir = params.get("sort") === "asc" ? "asc" : "desc";
   const category = params.get("category"), status = params.get("status");
   const items = scopedRows.filter(x => (!category || category === "all" || x.category === category) &&
     (!status || status === "all" || x.status === status) && (!q || x.searchText.includes(q)))
     .map(data.workSummary).filter(x => !["1", "true"].includes(params.get("hasActiveVideo") ?? "") || x.activeVideoStreamCount > 0)
-    .sort((a,b) => (b.latestStreamDate ?? "").localeCompare(a.latestStreamDate ?? "") || b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => {
+      if (a.firstStreamDate === null) return b.firstStreamDate === null ? b.updatedAt.localeCompare(a.updatedAt) : 1;
+      if (b.firstStreamDate === null) return -1;
+      const compare = (left: string, right: string) => sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
+      return compare(a.firstStreamDate, b.firstStreamDate) ||
+        compare(a.latestStreamDate ?? "", b.latestStreamDate ?? "") ||
+        compare(a.updatedAt, b.updatedAt);
+    });
   return { ok: true as const, items, counts, statusCounts };
 }
 

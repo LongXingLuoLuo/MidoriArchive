@@ -29,6 +29,16 @@ export {
 } from "./WorkCard";
 
 export {
+  WorkYearGrid,
+  WorkGridSkeleton,
+  groupWorksByFirstYear,
+  type WorkSortOrder,
+  type WorkYearGroup,
+  type WorkYearGridProps,
+  type WorkGridSkeletonProps,
+} from "./WorkYearGrid";
+
+export {
   RecordingJumpButton,
   RecordingMissingNotice,
   RecordingSourceRow,

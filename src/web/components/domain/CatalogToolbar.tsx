@@ -31,7 +31,7 @@ export function CatalogToolbar({
           </div>
         ) : null}
         {right ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:shrink-0 sm:ml-auto">
             {right}
           </div>
         ) : null}

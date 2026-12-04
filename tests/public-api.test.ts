@@ -90,7 +90,7 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
     expect(watch.counts).toMatchObject({ all: 4, game: 0, movie: 1 });
     expect(watch.statusCounts).toMatchObject({ all: 4, tried: 0, completed_offline: 1 });
     expect((await get("/works/w0")).body.item.work.progressSummary).toBe("第三章");
-    expect(list.items[0]).toMatchObject({ streamCount: 2, activeVideoStreamCount: 1, latestStreamDate: "2026-01-02" });
+    expect(list.items[0]).toMatchObject({ streamCount: 2, activeVideoStreamCount: 1, firstStreamDate: "2026-01-01", latestStreamDate: "2026-01-02" });
     expect((await get("/works?hasActiveVideo=1")).body.items).toHaveLength(1);
     expect((await get("/works/w1")).body.item.clips).toHaveLength(1);
     const work = (await get("/works/w0")).body.item;
@@ -109,6 +109,42 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
     const calendar = (await get("/streams?month=2026-01&quickTag=歌回")).body;
     expect(calendar.total).toBe(1);
     expect(calendar.calendarDays).toMatchObject([{ date: "2026-01-01", streamCount: 1, hasActiveVideo: true, streamIds: ["p"] }]);
+  } finally { db.close(); }
+});
+
+it("sorts works by first published stream date and keeps unlinked works last", async () => {
+  const db = createTestDb();
+  try {
+    db.sqlite.exec(`
+      INSERT INTO works(id,slug,title,category,search_text,created_at,updated_at) VALUES
+        ('early','early','Early','series','early','t','a'),
+        ('late','late','Late','series','late','t','a'),
+        ('tie-old','tie-old','Tie old','series','tie old','t','a'),
+        ('tie-new','tie-new','Tie new','series','tie new','t','b'),
+        ('none-old','none-old','None old','series','none old','t','a'),
+        ('none-new','none-new','None new','series','none new','t','z');
+      INSERT INTO streams(id,title,status,stream_date,search_text,created_at,updated_at) VALUES
+        ('s1','s1','published','2026-01-01','s1','t','t'),
+        ('s2','s2','published','2026-02-01','s2','t','t'),
+        ('s3','s3','published','2026-03-01','s3','t','t'),
+        ('draft','draft','draft','2026-04-01','draft','t','t');
+      INSERT INTO stream_works(stream_id,work_id,created_at,updated_at) VALUES
+        ('s1','early','t','t'),('s3','early','t','t'),
+        ('s2','late','t','t'),('s2','tie-old','t','t'),('s2','tie-new','t','t'),
+        ('s3','tie-old','t','t'),('s3','tie-new','t','t'),
+        ('draft','none-new','t','t');
+    `);
+    const get = async (query: string) => {
+      const response = await app.request(`/api/public/works${query}`, {}, { db: db.db, sqlite: db.sqlite });
+      expect(response.status).toBe(200);
+      return (await response.json() as any).items as Array<{ id: string; firstStreamDate: string | null }>;
+    };
+    const desc = await get("");
+    const asc = await get("?sort=asc");
+    expect(desc.map(item => item.id)).toEqual(["tie-new", "tie-old", "late", "early", "none-new", "none-old"]);
+    expect(asc.map(item => item.id)).toEqual(["early", "late", "tie-old", "tie-new", "none-new", "none-old"]);
+    expect(desc.slice(-2).map(item => item.firstStreamDate)).toEqual([null, null]);
+    expect(asc.slice(-2).map(item => item.firstStreamDate)).toEqual([null, null]);
   } finally { db.close(); }
 });
 
