@@ -4,6 +4,49 @@ import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
 import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => setBilibiliFetcherForTest());
+it("filters and paginates inbox streams and assembles batched details", async () => {
+  const db = createTestDb();
+  try {
+    setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "Video", pubdate: 1, owner: { name: "Up", mid: 1 }, pages: [] } })) as typeof fetch);
+    const req = async (method: string, path: string, body?: unknown, expected = 200) => {
+      const response = await app.request(`/api/admin${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
+      const result = await response.json() as any; expect(response.status, JSON.stringify(result)).toBe(expected); return result;
+    };
+    const game = (await req("POST", "/works", { title: "Game", category: "game" }, 201)).item;
+    const watch = (await req("POST", "/works", { title: "Watch", category: "anime" }, 201)).item;
+    const first = (await req("POST", "/streams", { title: "First", streamDate: "2026-01-01", status: "draft" }, 201)).item;
+    const second = (await req("POST", "/streams", { title: "Second", streamDate: "2026-01-02", status: "published" }, 201)).item;
+    await req("POST", "/streams", { title: "Third", streamDate: "2026-01-03", status: "archived" }, 201);
+    await req("PUT", `/streams/${first.id}/works/${game.id}`, {});
+    await req("PUT", `/streams/${first.id}/works/${watch.id}`, { episodeEnd: 4 });
+    await req("PUT", `/streams/${second.id}/works/${game.id}`, {});
+    db.sqlite.prepare("UPDATE stream_works SET episode_end=7 WHERE stream_id=? AND work_id=?").run(first.id, game.id);
+    await req("POST", `/streams/${first.id}/videos`, { bvid: "BV1234567890" }, 201);
+    db.sqlite.prepare("INSERT INTO clips(id,bvid,stream_id,title,uploader_name,availability,pub_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").run("c1", "BV1234567891", first.id, "C", "U", "broken", "2026-01-03", "t", "t");
+    db.sqlite.prepare("INSERT INTO clips(id,bvid,stream_id,title,uploader_name,availability,pub_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").run("c2", "BV1234567892", first.id, "C", "U", "active", "2026-01-01", "t", "t");
+    const result = await req("GET", "/streams?dateFrom=2026-01-01&dateTo=2026-01-02&includeDetail=1");
+    expect(result.total).toBe(2);
+    expect(result.statusCounts).toEqual({ draft: 1, published: 1, archived: 1 });
+    expect(result.items.map((item: any) => item.id)).toEqual([second.id, first.id]);
+    expect(result.items[1]).toEqual((await req("GET", `/streams/${first.id}`)).item);
+    expect(result.items[1].works.find((link: any) => link.workId === game.id)).toMatchObject({ episodeEnd: null, work: { streamCount: 2, activeVideoStreamCount: 1 } });
+    expect(result.items[1].videos).toHaveLength(1);
+    expect(result.items[1].clips.map((clip: any) => clip.id)).toEqual(["c2", "c1"]);
+    expect((await req("GET", "/streams?dateFrom=2026-01-02")).total).toBe(2);
+    expect((await req("GET", "/streams?dateTo=2026-01-02")).total).toBe(2);
+    for (const query of ["dateFrom=2026-02-30", "dateTo=bad", "dateFrom=2026-01-03&dateTo=2026-01-02", "page=0", "page=-1", "page=1.5", "page=", "pageSize=0", "pageSize=101", "pageSize=abc"]) await req("GET", `/streams?${query}`, undefined, 400);
+    const page = await req("GET", "/streams?page=2&pageSize=1&includeDetail=1");
+    expect(page).toMatchObject({ total: 3, page: 2, pageSize: 1, items: [{ id: second.id }], statusCounts: { draft: 1, published: 1, archived: 1 } });
+    expect(await req("GET", "/streams?page=99&pageSize=2")).toMatchObject({ total: 3, page: 2, pageSize: 2, items: [{ id: first.id }] });
+    expect(await req("GET", "/streams?page=1")).toMatchObject({ page: 1, pageSize: 25 });
+    expect(await req("GET", "/streams?pageSize=2")).toMatchObject({ page: 1, pageSize: 2 });
+    expect(await req("GET", "/streams?status=missing&page=9")).toMatchObject({ total: 0, page: 1, items: [] });
+    await req("POST", "/streams", { title: "Older", streamDate: "2024-05-01", status: "archived" }, 201);
+    for (const query of ["", "?status=draft", "?dateFrom=2026-01-01&dateTo=2026-01-02", "?status=missing&page=9"]) {
+      expect((await req("GET", `/streams${query}`)).availableYears).toEqual([2024, 2026]);
+    }
+  } finally { db.close(); }
+});
 it("clears linked episode progress permanently when changing category to game", async () => {
   const db = createTestDb();
   try {

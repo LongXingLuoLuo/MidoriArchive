@@ -41,6 +41,7 @@ parseDurationFields
 } from "@/web/pages/admin/adminUtils";
 import {
 ArrowLeft,
+ChevronLeft,
 ChevronRight,
 Loader2,
 Search,
@@ -894,11 +895,47 @@ function DanmakusImportDialog({
 // Main InboxManager
 // ============================================================================
 
+const PAGE_SIZE = 25;
+
 const EMPTY_STATUS_COUNTS: AdminStreamStatusCounts = {
   draft: 0,
   published: 0,
   archived: 0,
 };
+
+type PaginationItem = number | "ellipsis-left" | "ellipsis-right";
+
+function buildPaginationItems(
+  currentPage: number,
+  totalPages: number,
+): PaginationItem[] {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+  }
+  if (currentPage <= 4) {
+    return [1, 2, 3, 4, 5, "ellipsis-right", totalPages];
+  }
+  if (currentPage >= totalPages - 3) {
+    return [
+      1,
+      "ellipsis-left",
+      totalPages - 4,
+      totalPages - 3,
+      totalPages - 2,
+      totalPages - 1,
+      totalPages,
+    ];
+  }
+  return [
+    1,
+    "ellipsis-left",
+    currentPage - 1,
+    currentPage,
+    currentPage + 1,
+    "ellipsis-right",
+    totalPages,
+  ];
+}
 
 function formatMonthGroupLabel(monthKey: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
@@ -909,12 +946,16 @@ function formatMonthGroupLabel(monthKey: string): string {
 export function InboxManager() {
   const [statusTab, setStatusTab] = useState<StreamStatus>("draft");
   const [quickTagFilter, setQuickTagFilter] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>(EMPTY_DATE_RANGE);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [page, setPage] = useState(1);
 
   const [streams, setStreams] = useState<StreamDetailDto[]>([]);
+  const [total, setTotal] = useState(0);
   const [statusCounts, setStatusCounts] =
     useState<AdminStreamStatusCounts>(EMPTY_STATUS_COUNTS);
+  const [availableYears, setAvailableYears] = useState<number[]>([]);
   const [quickTagOptions, setQuickTagOptions] = useState<string[]>([
     ...siteConfig.defaultStreamQuickTags,
   ]);
@@ -981,11 +1022,14 @@ export function InboxManager() {
   const [deletingAction, setDeletingAction] = useState(false);
 
   useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedQuery) return;
     const timer = window.setTimeout(() => {
-      setDebouncedQuery(searchInput.trim());
+      setDebouncedQuery(trimmed);
+      setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, debouncedQuery]);
 
   const loadAuxData = useCallback(async () => {
     try {
@@ -1008,17 +1052,32 @@ export function InboxManager() {
     setLoading(true);
     setLoadError(null);
     try {
-      const { items, statusCounts: nextCounts } =
-        await listStreamsWithDetailAndCounts(
-          {
-            status: statusTab,
-            q: debouncedQuery,
-            quickTag: quickTagFilter,
-          },
-          controller.signal,
+      const res = await listStreamsWithDetailAndCounts(
+        {
+          status: statusTab,
+          q: debouncedQuery,
+          quickTag: quickTagFilter,
+          dateFrom: dateRange.from || undefined,
+          dateTo: dateRange.to || undefined,
+          page,
+          pageSize: PAGE_SIZE,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setStreams(res.items);
+      setStatusCounts(res.statusCounts);
+      setTotal(res.total);
+      if ("availableYears" in res && Array.isArray(res.availableYears)) {
+        const nextYears = (res.availableYears as unknown[]).filter(
+          (year): year is number =>
+            typeof year === "number" && Number.isInteger(year),
         );
-      setStreams(items);
-      setStatusCounts(nextCounts);
+        setAvailableYears(nextYears);
+      }
+      if (res.page !== page) {
+        setPage(res.page);
+      }
       setSelectedIds(new Set());
     } catch (err) {
       if (isAbortError(err)) return;
@@ -1026,7 +1085,14 @@ export function InboxManager() {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [statusTab, debouncedQuery, quickTagFilter]);
+  }, [
+    statusTab,
+    debouncedQuery,
+    quickTagFilter,
+    dateRange.from,
+    dateRange.to,
+    page,
+  ]);
 
   const loadIngestJobs = useCallback(async (isInitialSilent = false) => {
     ingestAbortRef.current?.abort();
@@ -1154,6 +1220,13 @@ export function InboxManager() {
     setSearchInput("");
     setDebouncedQuery("");
     setQuickTagFilter("");
+    setDateRange(EMPTY_DATE_RANGE);
+    setPage(1);
+  };
+
+  const handleDateRangeChange = (nextRange: DateRangeValue) => {
+    setDateRange(nextRange);
+    setPage(1);
   };
 
   const adjustStatusCounts = useCallback(
@@ -1209,12 +1282,29 @@ export function InboxManager() {
       adjustStatusCounts(prevStatus, updated.status);
 
       if (updated.status !== statusTab) {
+        const wasInList = streams.some((item) => item.id === updated.id);
+        const remainingCount = streams.filter(
+          (item) => item.id !== updated.id,
+        ).length;
+        const nextTotal = wasInList ? Math.max(0, total - 1) : total;
+
         setStreams((prev) => prev.filter((item) => item.id !== updated.id));
+        if (wasInList) {
+          setTotal(nextTotal);
+        }
         setSelectedIds((prev) => {
           const next = new Set(prev);
           next.delete(updated.id);
           return next;
         });
+
+        if (wasInList && remainingCount === 0 && nextTotal > 0) {
+          if (nextTotal <= (page - 1) * PAGE_SIZE && page > 1) {
+            setPage((p) => Math.max(1, p - 1));
+          } else {
+            void loadStreams();
+          }
+        }
       } else {
         setStreams((prev) => {
           const exists = prev.some((item) => item.id === updated.id);
@@ -1235,17 +1325,22 @@ export function InboxManager() {
         setEditingStream((prev) => (prev?.id === updated.id ? updated : prev));
       }
     },
-    [statusTab, adjustStatusCounts],
+    [statusTab, streams, total, page, adjustStatusCounts, loadStreams],
   );
 
   const handlePublishAndAdvance = useCallback(
     (updated: StreamDetailDto, prevStatus: StreamStatus) => {
       adjustStatusCounts(prevStatus, updated.status);
 
+      const wasInList = streams.some((item) => item.id === updated.id);
       const currentIdx = streams.findIndex((item) => item.id === updated.id);
       const remaining = streams.filter((item) => item.id !== updated.id);
+      const nextTotal = wasInList ? Math.max(0, total - 1) : total;
 
       setStreams(remaining);
+      if (wasInList) {
+        setTotal(nextTotal);
+      }
       setSelectedIds((prev) => {
         const next = new Set(prev);
         next.delete(updated.id);
@@ -1256,7 +1351,16 @@ export function InboxManager() {
 
       if (remaining.length === 0) {
         setEditingStream(null);
-        toast.success("已发布，待审草稿已全部处理完");
+        if (nextTotal > 0) {
+          if (nextTotal <= (page - 1) * PAGE_SIZE && page > 1) {
+            setPage((p) => Math.max(1, p - 1));
+          } else {
+            void loadStreams();
+          }
+          toast.success(`已发布「${updated.title}」`);
+        } else {
+          toast.success("已发布，待审草稿已全部处理完");
+        }
         return;
       }
 
@@ -1267,7 +1371,7 @@ export function InboxManager() {
       setEditingStream(nextTarget);
       toast.success(`已发布「${updated.title}」，已切至下一场`);
     },
-    [streams, adjustStatusCounts],
+    [streams, total, page, adjustStatusCounts, loadStreams],
   );
 
   const editingIndex = useMemo(
@@ -1363,7 +1467,13 @@ export function InboxManager() {
         const target = deleteStreamTarget;
         await deleteStream(target.id);
         adjustStatusCounts(target.status, null);
-        setStreams((prev) => prev.filter((item) => item.id !== target.id));
+        const wasInList = streams.some((item) => item.id === target.id);
+        const remaining = streams.filter((item) => item.id !== target.id);
+        const nextTotal = wasInList ? Math.max(0, total - 1) : total;
+        setStreams(remaining);
+        if (wasInList) {
+          setTotal(nextTotal);
+        }
         setSelectedIds((prev) => {
           const next = new Set(prev);
           next.delete(target.id);
@@ -1372,6 +1482,13 @@ export function InboxManager() {
         setEditingStream((prev) => (prev?.id === target.id ? null : prev));
         setDeleteStreamTarget(null);
         toast.success(`已删除场次「${target.title}」`);
+        if (wasInList && remaining.length === 0 && nextTotal > 0) {
+          if (nextTotal <= (page - 1) * PAGE_SIZE && page > 1) {
+            setPage((p) => Math.max(1, p - 1));
+          } else {
+            void loadStreams();
+          }
+        }
       } else if (deleteVideoTarget) {
         const { streamId, video } = deleteVideoTarget;
         await deleteStreamVideo(streamId, video.id);
@@ -1521,10 +1638,13 @@ export function InboxManager() {
   const handleImportedDrafts = useCallback(async () => {
     if (statusTab !== "draft") {
       setStatusTab("draft");
+      setPage(1);
+    } else if (page !== 1) {
+      setPage(1);
     } else {
       await loadStreams();
     }
-  }, [statusTab, loadStreams]);
+  }, [statusTab, page, loadStreams]);
 
   const monthGroups = useMemo(() => {
     const groups: Array<{
@@ -1554,13 +1674,34 @@ export function InboxManager() {
     return groups;
   }, [streams]);
 
-  const hasFilters = Boolean(searchInput.trim() || quickTagFilter);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const paginationItems = useMemo(
+    () => buildPaginationItems(page, totalPages),
+    [page, totalPages],
+  );
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, nextPage));
+      if (clamped === page) return;
+      setPage(clamped);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    [page, totalPages],
+  );
+
+  const hasFilters = Boolean(
+    searchInput.trim() || quickTagFilter || dateRange.from || dateRange.to,
+  );
 
   return (
     <div className="space-y-4 min-w-0">
       {/* 顶部单行合并页头 + 一体化 h-8 筛选工具条（独立槽位清空筛选，零位移） */}
       <AdminPageHeader
         title="审核收件箱"
+        count={!loading && total > 0 ? `共 ${total} 场` : null}
         actions={
           <>
             {hasFilters ? (
@@ -1655,7 +1796,12 @@ export function InboxManager() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setStatusTab(tab.value)}
+                    onClick={() => {
+                      if (statusTab !== tab.value) {
+                        setStatusTab(tab.value);
+                        setPage(1);
+                      }
+                    }}
                     className={cn(
                       "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
                       "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
@@ -1701,7 +1847,11 @@ export function InboxManager() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    setDebouncedQuery(searchInput.trim());
+                    const trimmed = searchInput.trim();
+                    if (trimmed !== debouncedQuery) {
+                      setDebouncedQuery(trimmed);
+                      setPage(1);
+                    }
                   }
                 }}
                 placeholder="搜索场次、作品名或标签..."
@@ -1713,7 +1863,10 @@ export function InboxManager() {
                   aria-label="清空搜索词"
                   onClick={() => {
                     setSearchInput("");
-                    setDebouncedQuery("");
+                    if (debouncedQuery !== "") {
+                      setDebouncedQuery("");
+                      setPage(1);
+                    }
                   }}
                   className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
                 >
@@ -1730,9 +1883,13 @@ export function InboxManager() {
             <div className="w-32 sm:w-36 shrink-0">
               <Select
                 value={quickTagFilter || "all"}
-                onValueChange={(val) =>
-                  setQuickTagFilter(val === "all" ? "" : val)
-                }
+                onValueChange={(val) => {
+                  const nextVal = val === "all" ? "" : val;
+                  if (nextVal !== quickTagFilter) {
+                    setQuickTagFilter(nextVal);
+                    setPage(1);
+                  }
+                }}
               >
                 <SelectTrigger
                   aria-label="按快捷标签筛选"
@@ -1750,6 +1907,18 @@ export function InboxManager() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* 紧邻快捷标签右侧：日期范围筛选 */}
+            <DateRangePicker
+              value={dateRange}
+              onChange={handleDateRangeChange}
+              placeholder="筛选日期"
+              align="start"
+              availableYears={
+                availableYears.length > 0 ? availableYears : undefined
+              }
+              className="border-transparent bg-surface-muted/75 shadow-none hover:border-transparent hover:bg-surface-muted"
+            />
           </div>
         }
       />
@@ -1862,6 +2031,78 @@ export function InboxManager() {
                 </div>
               </div>
             ))}
+
+            {/* 分页栏 */}
+            <nav
+              aria-label="场次列表分页"
+              className="flex flex-wrap items-center justify-between gap-2 px-0.5 pt-1"
+            >
+              <span className="font-mono tabular-nums text-xs text-ink-muted">
+                第 {page} / {totalPages} 页 · 共 {total} 场
+              </span>
+
+              <div className="inline-flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1 || loading}
+                  onClick={() => handlePageChange(page - 1)}
+                >
+                  <ChevronLeft
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  上一页
+                </Button>
+
+                {totalPages > 1 ? (
+                  <div className="hidden sm:inline-flex items-center gap-1">
+                    {paginationItems.map((item) =>
+                      typeof item === "number" ? (
+                        <Button
+                          key={item}
+                          type="button"
+                          variant={item === page ? "default" : "outline"}
+                          size="sm"
+                          aria-current={item === page ? "page" : undefined}
+                          aria-label={`第 ${item} 页`}
+                          disabled={loading}
+                          onClick={() => handlePageChange(item)}
+                          className="min-w-7 px-2 font-mono tabular-nums"
+                        >
+                          {item}
+                        </Button>
+                      ) : (
+                        <span
+                          key={item}
+                          aria-hidden="true"
+                          className="inline-flex h-7 min-w-6 items-center justify-center px-1 font-mono text-xs text-ink-muted select-none"
+                        >
+                          ...
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ) : null}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => handlePageChange(page + 1)}
+                >
+                  下一页
+                  <ChevronRight
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </Button>
+              </div>
+            </nav>
           </div>
         )}
       </section>

@@ -672,6 +672,10 @@ export async function listStreams(
     status?: StreamStatus | "";
     q?: string;
     quickTag?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
   },
   signal?: AbortSignal,
 ): Promise<StreamSummaryDto[]> {
@@ -679,6 +683,10 @@ export async function listStreams(
     status: params?.status,
     q: params?.q,
     quickTag: params?.quickTag,
+    dateFrom: params?.dateFrom,
+    dateTo: params?.dateTo,
+    page: params?.page !== undefined ? String(params.page) : undefined,
+    pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
   });
   const data = await requestJson<{ ok: true; items: StreamSummaryDto[] }>(
     `/api/admin/streams${query}`,
@@ -692,6 +700,10 @@ export async function listStreamsWithDetail(
     status?: StreamStatus | "";
     q?: string;
     quickTag?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
   },
   signal?: AbortSignal,
 ): Promise<StreamDetailDto[]> {
@@ -699,6 +711,10 @@ export async function listStreamsWithDetail(
     status: params?.status,
     q: params?.q,
     quickTag: params?.quickTag,
+    dateFrom: params?.dateFrom,
+    dateTo: params?.dateTo,
+    page: params?.page !== undefined ? String(params.page) : undefined,
+    pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
     includeDetail: "1",
   });
   const data = await requestJson<{ ok: true; items: StreamDetailDto[] }>(
@@ -713,16 +729,24 @@ export async function listStreamsWithDetailAndCounts(
     status?: StreamStatus | "";
     q?: string;
     quickTag?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
   },
   signal?: AbortSignal,
-): Promise<{ items: StreamDetailDto[]; statusCounts: AdminStreamStatusCounts }> {
+): Promise<{ items: StreamDetailDto[]; statusCounts: AdminStreamStatusCounts; availableYears: number[]; total: number; page: number; pageSize: number }> {
   const query = buildQuery({
     status: params?.status,
     q: params?.q,
     quickTag: params?.quickTag,
+    dateFrom: params?.dateFrom,
+    dateTo: params?.dateTo,
+    page: params?.page !== undefined ? String(params.page) : undefined,
+    pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
     includeDetail: "1",
   });
-  const data = await requestJson<{ ok: true; items: StreamDetailDto[]; statusCounts?: AdminStreamStatusCounts }>(
+  const data = await requestJson<{ ok: true; items: StreamDetailDto[]; statusCounts?: AdminStreamStatusCounts; availableYears?: number[]; total?: number; page?: number; pageSize?: number }>(
     `/api/admin/streams${query}`,
     { method: "GET", signal },
   );
@@ -732,7 +756,14 @@ export async function listStreamsWithDetailAndCounts(
       if (item.status === "draft" || item.status === "published" || item.status === "archived") statusCounts[item.status]++;
     }
   }
-  return { items: data.items, statusCounts };
+  return {
+    items: data.items,
+    statusCounts,
+    availableYears: data.availableYears ?? [],
+    total: data.total ?? data.items.length,
+    page: data.page ?? params?.page ?? 1,
+    pageSize: data.pageSize ?? params?.pageSize ?? (data.items.length || 25),
+  };
 }
 
 export async function batchUpdateStreamStatus(

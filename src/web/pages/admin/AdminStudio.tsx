@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import { Link, Outlet, useLocation } from "react-router";
-import { AlertCircle, Lock, RefreshCw } from "lucide-react";
+import { AlertCircle, AlertTriangle, Lock, RefreshCw } from "lucide-react";
 import type { AdminUser } from "@/shared/types";
 import { AdminApiError, getAdminMe } from "@/web/api/admin";
 import { Badge, Button, Skeleton, toast } from "@/web/components/ui";
@@ -27,6 +35,94 @@ function isOwnerOnlyPath(pathname: string): boolean {
   return OWNER_ONLY_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
+}
+
+interface AdminRouteErrorBoundaryProps {
+  resetKey: string;
+  children: ReactNode;
+}
+
+interface AdminRouteErrorBoundaryState {
+  error: Error | null;
+}
+
+class AdminRouteErrorBoundary extends Component<
+  AdminRouteErrorBoundaryProps,
+  AdminRouteErrorBoundaryState
+> {
+  state: AdminRouteErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): AdminRouteErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[AdminRouteErrorBoundary]", error, info.componentStack);
+  }
+
+  componentDidUpdate(prevProps: AdminRouteErrorBoundaryProps) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null });
+    }
+  }
+
+  private handleReset = () => {
+    this.setState({ error: null });
+  };
+
+  render() {
+    const { error } = this.state;
+    if (!error) {
+      return this.props.children;
+    }
+
+    const message = extractErrorMessage(error);
+
+    return (
+      <div className="py-10 flex items-center justify-center">
+        <section
+          role="alert"
+          className="w-full max-w-md rounded-card border border-line bg-surface p-6 sm:p-8 text-center space-y-4 shadow-card"
+        >
+          <div className="mx-auto flex size-9 items-center justify-center rounded-full bg-status-danger-soft text-status-danger">
+            <AlertTriangle
+              className="size-4"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-sm font-semibold text-ink">
+              页面渲染出现异常
+            </h1>
+            <p className="text-[13px] leading-relaxed text-ink-secondary">
+              {message || "当前管理页面遇到未预期的错误，你可以重试加载或刷新页面。"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <Button size="sm" onClick={this.handleReset}>
+              <RefreshCw
+                className="size-3.5"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              重试加载
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => window.location.reload()}
+            >
+              刷新页面
+            </Button>
+            <Button size="sm" variant="ghost" asChild>
+              <Link to="/">返回前台</Link>
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 }
 
 export function AdminStudio() {
@@ -178,7 +274,9 @@ export function AdminStudio() {
 
   return (
     <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
-      <Outlet context={user} />
+      <AdminRouteErrorBoundary resetKey={pathname}>
+        <Outlet context={user} />
+      </AdminRouteErrorBoundary>
     </div>
   );
 }

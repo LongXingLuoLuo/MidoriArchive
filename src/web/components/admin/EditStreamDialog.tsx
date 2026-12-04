@@ -33,12 +33,10 @@ updateStreamVideo,
 upsertStreamWork
 } from "@/web/api/admin";
 import { CoverMedia } from "@/web/components/CoverMedia";
-import {
-DurationFields,
-InboxClipRow,
-InboxVideoRow,
-type InboxStreamQuickAction
-} from "@/web/components/admin";
+import { DurationFields } from "./DurationFields";
+import { InboxClipRow } from "./InboxClipRow";
+import type { InboxStreamQuickAction } from "./InboxStreamRow";
+import { InboxVideoRow } from "./InboxVideoRow";
 import {
 Badge,
 Button,
@@ -3248,4 +3246,3 @@ export function EditStreamDialog({
     </Dialog>
   );
 }
-

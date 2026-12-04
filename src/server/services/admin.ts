@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { normalizeBvid } from "../../shared/bilibili";
 import { groupStreamVideos } from "../../shared/videoSources";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
@@ -23,9 +23,15 @@ export async function attachWorkStats(db: DbClient, rows: (typeof works.$inferSe
   const links = await db.select().from(streamWorks);
   const videos = await db.select().from(streamVideos).where(eq(streamVideos.availability, "active"));
   const active = new Set(videos.map(v => v.streamId));
+  const counts = new Map<string, { streamCount: number; activeVideoStreamCount: number }>();
+  for (const link of links) {
+    const count = counts.get(link.workId) ?? { streamCount: 0, activeVideoStreamCount: 0 };
+    count.streamCount++;
+    if (active.has(link.streamId)) count.activeVideoStreamCount++;
+    counts.set(link.workId, count);
+  }
   return rows.map(row => {
-    const linked = links.filter(link => link.workId === row.id);
-    return { ...toWorkDto(row), streamCount: linked.length, activeVideoStreamCount: linked.filter(link => active.has(link.streamId)).length };
+    return { ...toWorkDto(row), ...(counts.get(row.id) ?? {}) };
   });
 }
 export async function getWorkDto(db: DbClient, id: string): Promise<WorkDto | null> {
@@ -82,7 +88,42 @@ export async function getStreamDetail(db: DbClient, id: string): Promise<StreamD
       .sort((a, b) => priority(a.availability, b.availability) || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")) };
 }
 export async function listStreamDetails(db: DbClient, rows: (typeof streams.$inferSelect)[]): Promise<StreamDetailDto[]> {
-  return (await Promise.all(rows.map(row => getStreamDetail(db, row.id)))).filter((x): x is StreamDetailDto => x !== null);
+  if (!rows.length) return [];
+  const ids = [...new Set(rows.map(row => row.id))];
+  const linked: Array<{ link: typeof streamWorks.$inferSelect; work: typeof works.$inferSelect }> = [];
+  const videoRows: (typeof streamVideos.$inferSelect)[] = [];
+  const clipRows: (typeof clips.$inferSelect)[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    linked.push(...await db.select({ link: streamWorks, work: works }).from(streamWorks)
+      .innerJoin(works, eq(streamWorks.workId, works.id)).where(inArray(streamWorks.streamId, chunk))
+      .orderBy(streamWorks.sortOrder, streamWorks.createdAt));
+    videoRows.push(...await db.select().from(streamVideos).where(inArray(streamVideos.streamId, chunk)));
+    clipRows.push(...await db.select().from(clips).where(inArray(clips.streamId, chunk)));
+  }
+  const uniqueWorks = [...new Map(linked.map(({ work }) => [work.id, work])).values()];
+  const workDtos = new Map((await attachWorkStats(db, uniqueWorks)).map(work => [work.id, work]));
+  const linksByStream = new Map<string, typeof linked>();
+  const videosByStream = new Map<string, typeof videoRows>();
+  const clipsByStream = new Map<string, typeof clipRows>();
+  for (const item of linked) {
+    const group = linksByStream.get(item.link.streamId) ?? []; group.push(item); linksByStream.set(item.link.streamId, group);
+  }
+  for (const item of videoRows) {
+    const group = videosByStream.get(item.streamId) ?? []; group.push(item); videosByStream.set(item.streamId, group);
+  }
+  for (const item of clipRows) {
+    if (item.streamId) { const group = clipsByStream.get(item.streamId) ?? []; group.push(item); clipsByStream.set(item.streamId, group); }
+  }
+  return rows.map(row => ({
+    ...toStreamSummaryDto(row), aiDraftJson: row.aiDraftJson,
+    works: (linksByStream.get(row.id) ?? []).map(({ link, work }) => ({
+      ...link, episodeEnd: work.category === "game" ? null : link.episodeEnd, work: workDtos.get(work.id)!,
+    })),
+    videos: groupStreamVideos((videosByStream.get(row.id) ?? []).map(toStreamVideoDto)).flatMap(group => group.videos),
+    clips: (clipsByStream.get(row.id) ?? []).map(clip => ({ ...clip, availability: clip.availability as ClipDto["availability"] }))
+      .sort((a, b) => Number(a.availability !== "active") - Number(b.availability !== "active") || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")),
+  }));
 }
 export async function rebuildStreamSearchText(db: DbClient, id: string): Promise<void> {
   const [stream] = await db.select().from(streams).where(eq(streams.id, id)); if (!stream) return;

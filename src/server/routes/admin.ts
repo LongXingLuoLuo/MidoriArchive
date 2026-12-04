@@ -272,12 +272,29 @@ adminRoutes.post("/live-sessions/import", async c => {
   const result = await upsertLiveSessions(db(c), items); audit(c, "stream.import", "stream", null, `导入直播台账（共 ${items.length} 条）`, { count: items.length }); return c.json({ ok: true, ...result });
 });
 adminRoutes.get("/streams", async c => {
-  const database = db(c); const { status, q, quickTag, includeDetail } = c.req.query();
+  const database = db(c); const { status, q, quickTag, includeDetail, dateFrom, dateTo, page, pageSize } = c.req.query();
+  if ((dateFrom !== undefined && !z.iso.date().safeParse(dateFrom).success) ||
+      (dateTo !== undefined && !z.iso.date().safeParse(dateTo).success) ||
+      (dateFrom !== undefined && dateTo !== undefined && dateFrom > dateTo)) invalid("Invalid date range");
+  const validInteger = (value: string) => /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) >= 1;
+  if ((page !== undefined && !validInteger(page)) ||
+      (pageSize !== undefined && (!validInteger(pageSize) || Number(pageSize) > 100))) invalid("Invalid pagination");
   const allRows = await database.select().from(streams).orderBy(desc(streams.streamDate), desc(streams.startTime), desc(streams.createdAt));
+  const years = new Set<number>();
+  for (const row of allRows) {
+    const year = row.streamDate.slice(0, 4);
+    if (/^\d{4}$/.test(year) && Number(year) > 0) years.add(Number(year));
+  }
+  const availableYears = [...years].sort((a, b) => a - b);
   const statusCounts = { draft: 0, published: 0, archived: 0 };
   for (const row of allRows) if (row.status === "draft" || row.status === "published" || row.status === "archived") statusCounts[row.status]++;
-  const rows = allRows.filter(row => (!status || row.status === status) && (!q || row.searchText.includes(normalizeSearchText([q]))) && (!quickTag || toStreamSummaryDto(row).quickTags.includes(quickTag)));
-  return c.json({ ok: true, items: includeDetail === "1" ? await listStreamDetails(database, rows) : rows.map(toStreamSummaryDto), statusCounts });
+  const rows = allRows.filter(row => (!status || row.status === status) && (!q || row.searchText.includes(normalizeSearchText([q]))) && (!quickTag || toStreamSummaryDto(row).quickTags.includes(quickTag)) && (!dateFrom || row.streamDate >= dateFrom) && (!dateTo || row.streamDate <= dateTo));
+  const total = rows.length;
+  const paginated = page !== undefined || pageSize !== undefined;
+  const resolvedPageSize = pageSize === undefined ? 25 : Number(pageSize);
+  const resolvedPage = Math.min(page === undefined ? 1 : Number(page), Math.max(1, Math.ceil(total / resolvedPageSize)));
+  const pagedRows = paginated ? rows.slice((resolvedPage - 1) * resolvedPageSize, resolvedPage * resolvedPageSize) : rows;
+  return c.json({ ok: true, items: includeDetail === "1" ? await listStreamDetails(database, pagedRows) : pagedRows.map(toStreamSummaryDto), statusCounts, availableYears, total, ...(paginated ? { page: resolvedPage, pageSize: resolvedPageSize } : {}) });
 });
 adminRoutes.post("/streams/batch-status", async c => {
   const data = await body(c, z.object({ ids: z.array(nonempty).min(1), status: streamStatus }).strict()); const database = db(c);

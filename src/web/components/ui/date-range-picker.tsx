@@ -1,6 +1,24 @@
-import { useMemo, useState, type MouseEvent } from "react";
-import type { DateRange, Modifiers } from "react-day-picker";
-import { Calendar as CalendarIcon, X } from "lucide-react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+import {
+  Dropdown,
+  type DateRange,
+  type DropdownProps,
+  type Modifiers,
+} from "react-day-picker";
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  X,
+} from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Button } from "./button";
 import { Calendar } from "./calendar";
@@ -73,10 +91,149 @@ function formatRangeTriggerLabel(from: string, to: string): string {
   return `${start} ~ ${end}`;
 }
 
+function getMonthRange(monthDate: Date): DateRangeValue {
+  const year = monthDate.getFullYear();
+  const month = monthDate.getMonth();
+  return {
+    from: formatIsoDate(new Date(year, month, 1)),
+    to: formatIsoDate(new Date(year, month + 1, 0)),
+  };
+}
+
+function formatYearMonthCode(date: Date): string {
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+function formatYearMonthLabel(date: Date): string {
+  return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月`;
+}
+
+function isFullCalendarMonthRange(from: string, to: string): boolean {
+  const start = parseIsoDate(from);
+  const end = parseIsoDate(to);
+  if (!start || !end) return false;
+  if (
+    start.getFullYear() !== end.getFullYear() ||
+    start.getMonth() !== end.getMonth()
+  ) {
+    return false;
+  }
+  const monthLastDay = new Date(
+    start.getFullYear(),
+    start.getMonth() + 1,
+    0,
+  ).getDate();
+  return start.getDate() === 1 && end.getDate() === monthLastDay;
+}
+
+function resolveInitialDisplayMonth(
+  fromDate: Date | undefined,
+  toDate: Date | undefined,
+  todayDate: Date,
+  availableYears: readonly number[] | null,
+): Date {
+  const selected = toDate ?? fromDate;
+  if (selected) {
+    return new Date(selected.getFullYear(), selected.getMonth(), 1);
+  }
+  if (!availableYears || availableYears.length === 0) {
+    return new Date(todayDate.getFullYear(), todayDate.getMonth(), 1);
+  }
+  const todayYear = todayDate.getFullYear();
+  if (availableYears.includes(todayYear)) {
+    return new Date(todayYear, todayDate.getMonth(), 1);
+  }
+  const maxYear = availableYears[availableYears.length - 1];
+  return new Date(maxYear, 11, 1);
+}
+
+function resolveStepMonth(
+  currentMonth: Date,
+  delta: -1 | 1,
+  availableYears: readonly number[] | null,
+  availableYearSet: ReadonlySet<number> | null,
+): Date | null {
+  const target = new Date(
+    currentMonth.getFullYear(),
+    currentMonth.getMonth() + delta,
+    1,
+  );
+  if (!availableYears || !availableYearSet || availableYears.length === 0) {
+    return target;
+  }
+  const targetYear = target.getFullYear();
+  if (availableYearSet.has(targetYear)) {
+    return target;
+  }
+  if (delta < 0) {
+    for (let i = availableYears.length - 1; i >= 0; i--) {
+      if (availableYears[i] < targetYear) {
+        return new Date(availableYears[i], 11, 1);
+      }
+    }
+    return null;
+  }
+  for (let i = 0; i < availableYears.length; i++) {
+    if (availableYears[i] > targetYear) {
+      return new Date(availableYears[i], 0, 1);
+    }
+  }
+  return null;
+}
+
+const AvailableYearsContext = createContext<ReadonlySet<number> | null>(null);
+
+function FilteredYearsDropdown({
+  options,
+  value: selectedYear,
+  ...rest
+}: DropdownProps) {
+  const availableYearSet = useContext(AvailableYearsContext);
+
+  const filteredOptions = useMemo(() => {
+    if (!options || !availableYearSet) return options;
+    const kept = options.filter((opt) => availableYearSet.has(opt.value));
+    if (
+      typeof selectedYear === "number" &&
+      !availableYearSet.has(selectedYear)
+    ) {
+      const currentOpt = options.find((opt) => opt.value === selectedYear);
+      const fallbackOpt = currentOpt
+        ? { ...currentOpt, disabled: true }
+        : {
+            value: selectedYear,
+            label: `${selectedYear}年`,
+            disabled: true,
+          };
+      return [...kept, fallbackOpt].sort((a, b) => a.value - b.value);
+    }
+    return kept;
+  }, [options, availableYearSet, selectedYear]);
+
+  return (
+    <Dropdown {...rest} value={selectedYear} options={filteredOptions} />
+  );
+}
+
 interface DateRangePreset {
   label: string;
   from: string;
   to: string;
+}
+
+function isPresetWithinAvailableYears(
+  preset: DateRangePreset,
+  availableYearSet: ReadonlySet<number> | null,
+): boolean {
+  if (!availableYearSet) return true;
+  const fromYear = parseIsoDate(preset.from)?.getFullYear();
+  const toYear = parseIsoDate(preset.to)?.getFullYear();
+  return Boolean(
+    (fromYear !== undefined && availableYearSet.has(fromYear)) ||
+      (toYear !== undefined && availableYearSet.has(toYear)),
+  );
 }
 
 function buildPresets(today: Date): DateRangePreset[] {
@@ -130,6 +287,8 @@ export interface DateRangePickerProps {
   size?: "default" | "sm";
   modal?: boolean;
   align?: "start" | "center" | "end";
+  /** 仅展示存在数据的年份（传入有效 4 位年份列表）；未传或为空时保持默认年份范围 */
+  availableYears?: readonly number[];
 }
 
 export function DateRangePicker({
@@ -142,10 +301,28 @@ export function DateRangePicker({
   size = "default",
   modal = true,
   align = "start",
+  availableYears,
 }: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [pendingStart, setPendingStart] = useState<Date | null>(null);
   const [hoveredDate, setHoveredDate] = useState<Date | null>(null);
+
+  const validAvailableYears = useMemo(() => {
+    if (!availableYears || availableYears.length === 0) return null;
+    const set = new Set<number>();
+    for (const year of availableYears) {
+      if (Number.isInteger(year) && year >= 1000 && year <= 9999) {
+        set.add(year);
+      }
+    }
+    if (set.size === 0) return null;
+    return Array.from(set).sort((a, b) => a - b);
+  }, [availableYears]);
+
+  const availableYearSet = useMemo<ReadonlySet<number> | null>(
+    () => (validAvailableYears ? new Set(validAvailableYears) : null),
+    [validAvailableYears],
+  );
 
   const beijingTodayIso = getBeijingTodayIso();
   const beijingTodayDate = useMemo(
@@ -182,11 +359,109 @@ export function DateRangePicker({
 
   const hasValue = Boolean(normalized.from && normalized.to);
   const isSingleDay = hasValue && normalized.from === normalized.to;
+  const isFullMonth =
+    hasValue &&
+    !isSingleDay &&
+    isFullCalendarMonthRange(normalized.from, normalized.to);
   const triggerLabel = formatRangeTriggerLabel(normalized.from, normalized.to);
 
-  const [displayMonth, setDisplayMonth] = useState<Date>(
-    () => normalized.toDate ?? normalized.fromDate ?? beijingTodayDate,
+  const [displayMonth, setDisplayMonth] = useState<Date>(() =>
+    resolveInitialDisplayMonth(
+      normalized.fromDate,
+      normalized.toDate,
+      beijingTodayDate,
+      validAvailableYears,
+    ),
   );
+
+  const availableYearsKey = validAvailableYears
+    ? validAvailableYears.join(",")
+    : "";
+  const prevAvailableYearsKeyRef = useRef(availableYearsKey);
+  useEffect(() => {
+    if (prevAvailableYearsKeyRef.current === availableYearsKey) return;
+    prevAvailableYearsKeyRef.current = availableYearsKey;
+    if (!validAvailableYears || hasValue || pendingStart) return;
+    setDisplayMonth((prev) =>
+      validAvailableYears.includes(prev.getFullYear())
+        ? prev
+        : resolveInitialDisplayMonth(
+            undefined,
+            undefined,
+            beijingTodayDate,
+            validAvailableYears,
+          ),
+    );
+  }, [
+    availableYearsKey,
+    validAvailableYears,
+    hasValue,
+    pendingStart,
+    beijingTodayDate,
+  ]);
+
+  const calendarBounds = useMemo(() => {
+    if (!validAvailableYears) return null;
+    let minYear = validAvailableYears[0];
+    let maxYear = validAvailableYears[validAvailableYears.length - 1];
+    const activeYears = [
+      normalized.fromDate?.getFullYear(),
+      normalized.toDate?.getFullYear(),
+      pendingStart?.getFullYear(),
+    ];
+    for (const year of activeYears) {
+      if (year === undefined) continue;
+      if (year < minYear) minYear = year;
+      if (year > maxYear) maxYear = year;
+    }
+    return {
+      startMonth: new Date(minYear, 0, 1),
+      endMonth: new Date(maxYear, 11, 31),
+    };
+  }, [
+    validAvailableYears,
+    normalized.fromDate,
+    normalized.toDate,
+    pendingStart,
+  ]);
+
+  const calendarComponents = useMemo(
+    () =>
+      availableYearSet ? { YearsDropdown: FilteredYearsDropdown } : undefined,
+    [availableYearSet],
+  );
+
+  const prevTargetMonth = useMemo(
+    () =>
+      resolveStepMonth(
+        displayMonth,
+        -1,
+        validAvailableYears,
+        availableYearSet,
+      ),
+    [displayMonth, validAvailableYears, availableYearSet],
+  );
+
+  const nextTargetMonth = useMemo(
+    () =>
+      resolveStepMonth(
+        displayMonth,
+        1,
+        validAvailableYears,
+        availableYearSet,
+      ),
+    [displayMonth, validAvailableYears, availableYearSet],
+  );
+
+  const currentMonthRange = useMemo(
+    () => getMonthRange(displayMonth),
+    [displayMonth],
+  );
+
+  const isCurrentDisplayMonthSelected =
+    !pendingStart &&
+    normalized.from === currentMonthRange.from &&
+    normalized.to === currentMonthRange.to;
 
   const emitChange = (next: DateRangeValue) => {
     if (next.from === value.from && next.to === value.to) return;
@@ -199,7 +474,12 @@ export function DateRangePicker({
     setHoveredDate(null);
     if (nextOpen) {
       setDisplayMonth(
-        normalized.toDate ?? normalized.fromDate ?? beijingTodayDate,
+        resolveInitialDisplayMonth(
+          normalized.fromDate,
+          normalized.toDate,
+          beijingTodayDate,
+          validAvailableYears,
+        ),
       );
     }
     setOpen(nextOpen);
@@ -244,14 +524,37 @@ export function DateRangePicker({
   };
 
   const handleApplyPreset = (preset: DateRangePreset) => {
-    const targetMonth = parseIsoDate(preset.to) ?? parseIsoDate(preset.from);
+    if (!isPresetWithinAvailableYears(preset, availableYearSet)) return;
+    const toMonth = parseIsoDate(preset.to);
+    const fromMonth = parseIsoDate(preset.from);
+    const targetMonth =
+      availableYearSet && toMonth && !availableYearSet.has(toMonth.getFullYear())
+        ? fromMonth
+        : (toMonth ?? fromMonth);
     if (targetMonth) {
-      setDisplayMonth(targetMonth);
+      setDisplayMonth(
+        new Date(targetMonth.getFullYear(), targetMonth.getMonth(), 1),
+      );
     }
     setPendingStart(null);
     setHoveredDate(null);
     emitChange({ from: preset.from, to: preset.to });
     setOpen(false);
+  };
+
+  const handleStepMonth = (targetMonth: Date | null) => {
+    if (disabled || !targetMonth) return;
+    setDisplayMonth(targetMonth);
+    setPendingStart(null);
+    setHoveredDate(null);
+    emitChange(getMonthRange(targetMonth));
+  };
+
+  const handleSelectCurrentMonth = () => {
+    if (disabled) return;
+    setPendingStart(null);
+    setHoveredDate(null);
+    emitChange(currentMonthRange);
   };
 
   const handleTriggerClear = (e: MouseEvent<HTMLButtonElement>) => {
@@ -372,6 +675,10 @@ export function DateRangePicker({
       >
         <div className="flex items-center gap-1 border-b border-line px-2.5 py-2">
           {presets.map((preset) => {
+            const presetAllowed = isPresetWithinAvailableYears(
+              preset,
+              availableYearSet,
+            );
             const isPresetActive =
               !pendingStart &&
               normalized.from === preset.from &&
@@ -380,11 +687,13 @@ export function DateRangePicker({
               <button
                 key={preset.label}
                 type="button"
+                disabled={disabled || !presetAllowed}
                 onClick={() => handleApplyPreset(preset)}
                 className={cn(
                   "flex-1 rounded-control px-2 py-1 text-xs whitespace-nowrap cursor-pointer",
                   "transition-[background-color,color] duration-150 ease-out",
                   "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                  "disabled:pointer-events-none disabled:opacity-35",
                   isPresetActive
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-ink-secondary hover:bg-surface-muted hover:text-ink",
@@ -396,17 +705,118 @@ export function DateRangePicker({
           })}
         </div>
 
+        <div
+          data-slot="date-range-month-stepper"
+          className="flex items-center gap-1 border-b border-line bg-surface-muted/35 px-2.5 py-1.5"
+        >
+          <button
+            type="button"
+            disabled={disabled || !prevTargetMonth}
+            onClick={() => handleStepMonth(prevTargetMonth)}
+            aria-label={
+              prevTargetMonth
+                ? `上一月并选中整月（${formatYearMonthLabel(prevTargetMonth)}）`
+                : "已到最早可用月份"
+            }
+            title={
+              prevTargetMonth
+                ? `上一月：${formatYearMonthLabel(prevTargetMonth)}`
+                : "已到最早可用月份"
+            }
+            className={cn(
+              "inline-flex h-6 shrink-0 items-center gap-0.5 rounded-control px-1.5 text-[11px] font-medium whitespace-nowrap cursor-pointer",
+              "text-ink-secondary transition-[background-color,color] duration-150 ease-out",
+              "hover:bg-surface hover:text-ink",
+              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+              "disabled:pointer-events-none disabled:opacity-35",
+            )}
+          >
+            <ChevronLeft
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>-1月</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={handleSelectCurrentMonth}
+            aria-pressed={isCurrentDisplayMonthSelected}
+            title={`将 ${formatYearMonthLabel(displayMonth)} 整月设为筛选区间`}
+            className={cn(
+              "inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-1 rounded-control px-2 text-xs whitespace-nowrap cursor-pointer",
+              "transition-[background-color,color] duration-150 ease-out",
+              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+              "disabled:pointer-events-none disabled:opacity-35",
+              isCurrentDisplayMonthSelected
+                ? "bg-accent-soft font-semibold text-accent"
+                : "text-ink hover:bg-surface",
+            )}
+          >
+            <span className="font-mono tabular-nums">
+              {formatYearMonthCode(displayMonth)}
+            </span>
+            <span
+              className={cn(
+                "text-[11px]",
+                isCurrentDisplayMonthSelected
+                  ? "text-accent"
+                  : "text-ink-muted",
+              )}
+            >
+              整月
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={disabled || !nextTargetMonth}
+            onClick={() => handleStepMonth(nextTargetMonth)}
+            aria-label={
+              nextTargetMonth
+                ? `下一月并选中整月（${formatYearMonthLabel(nextTargetMonth)}）`
+                : "已到最新可用月份"
+            }
+            title={
+              nextTargetMonth
+                ? `下一月：${formatYearMonthLabel(nextTargetMonth)}`
+                : "已到最新可用月份"
+            }
+            className={cn(
+              "inline-flex h-6 shrink-0 items-center gap-0.5 rounded-control px-1.5 text-[11px] font-medium whitespace-nowrap cursor-pointer",
+              "text-ink-secondary transition-[background-color,color] duration-150 ease-out",
+              "hover:bg-surface hover:text-ink",
+              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+              "disabled:pointer-events-none disabled:opacity-35",
+            )}
+          >
+            <span>+1月</span>
+            <ChevronRight
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
         <div onMouseLeave={handleCalendarMouseLeave}>
-          <Calendar
-            mode="range"
-            selected={calendarSelected}
-            onSelect={handleCalendarSelect}
-            onDayMouseEnter={handleDayMouseEnter}
-            month={displayMonth}
-            onMonthChange={setDisplayMonth}
-            today={beijingTodayDate}
-            captionLayout="dropdown"
-          />
+          <AvailableYearsContext.Provider value={availableYearSet}>
+            <Calendar
+              mode="range"
+              selected={calendarSelected}
+              onSelect={handleCalendarSelect}
+              onDayMouseEnter={handleDayMouseEnter}
+              month={displayMonth}
+              onMonthChange={setDisplayMonth}
+              today={beijingTodayDate}
+              captionLayout="dropdown"
+              startMonth={calendarBounds?.startMonth}
+              endMonth={calendarBounds?.endMonth}
+              components={calendarComponents}
+            />
+          </AvailableYearsContext.Provider>
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-line px-2.5 py-2">
@@ -425,6 +835,13 @@ export function DateRangePicker({
                     {normalized.from}
                   </span>
                   <span className="text-ink-muted">（单日）</span>
+                </span>
+              ) : isFullMonth ? (
+                <span>
+                  <span className="font-mono tabular-nums text-ink">
+                    {normalized.from} ~ {normalized.to}
+                  </span>
+                  <span className="text-ink-muted">（整月）</span>
                 </span>
               ) : (
                 <span className="font-mono tabular-nums text-ink">
