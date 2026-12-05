@@ -79,7 +79,7 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
       return { status: r.status, body: await r.json() as any };
     };
     const list = (await get("/works?category=game")).body;
-    expect(list.counts).toEqual({ all: 5, game: 1, movie: 1, series: 1, anime: 1, commentary: 0, video_series: 0, other: 1 });
+    expect(list.counts).toEqual({ all: 5, game: 1, movie: 1, series: 1, anime: 1, video_series: 0, other: 1 });
     expect(list.statusCounts).toEqual({ all: 5, paused: 1, completed: 1, in_progress: 3, recurring: 0 });
     expect(list.items[0]).toMatchObject({ status: "paused", progressSummary: "第三章" });
     const game = (await get("/works?group=game&status=completed")).body;
@@ -219,7 +219,8 @@ it("creates and queries commentary and video_series works across counts, search,
     const commentary = (await adminReq("POST", "/works", {
       title: "十万个为什么解说",
       aliases: ["深度影评系列"],
-      category: "commentary",
+      category: "movie",
+      isCommentary: true,
       totalEpisodes: 10,
     })).item;
     const videoSeries = (await adminReq("POST", "/works", {
@@ -241,7 +242,7 @@ it("creates and queries commentary and video_series works across counts, search,
     expect(stream.id).toBeTruthy();
 
     const expectedFullCounts = {
-      all: 4, game: 1, movie: 0, series: 0, anime: 1, commentary: 1, video_series: 1, other: 0,
+      all: 4, game: 1, movie: 1, series: 0, anime: 1, video_series: 1, other: 0,
     };
     expect((await getPublic("/works")).counts).toEqual(expectedFullCounts);
     expect((await getPublic("/works?group=watch")).counts).toEqual({
@@ -250,15 +251,28 @@ it("creates and queries commentary and video_series works across counts, search,
       game: 0,
     });
     expect((await getPublic("/works?group=game")).counts).toEqual({
-      all: 1, game: 1, movie: 0, series: 0, anime: 0, commentary: 0, video_series: 0, other: 0,
+      all: 1, game: 1, movie: 0, series: 0, anime: 0, video_series: 0, other: 0,
     });
 
-    const commentaryList = await getPublic("/works?category=commentary");
+    for (const value of ["0", "false"]) {
+      const filtered = await getPublic(`/works?group=watch&includeCommentary=${value}`);
+      expect(filtered.items.map((x: any) => x.id)).toEqual([videoSeries.id, anime.id]);
+      expect(filtered.counts.movie).toBe(1);
+      expect((await getPublic(`/works?category=movie&includeCommentary=${value}`)).items).toEqual([]);
+    }
+    const streamSummary = (await getPublic("/streams")).items.find((x: any) => x.id === stream.id);
+    expect(streamSummary.works).toMatchObject([
+      { id: commentary.id, isCommentary: true },
+      { id: videoSeries.id, isCommentary: false },
+    ]);
+
+    const commentaryList = await getPublic("/works?category=movie");
     expect(commentaryList.counts).toEqual(expectedFullCounts);
     expect(commentaryList.items).toHaveLength(1);
     expect(commentaryList.items[0]).toMatchObject({
       id: commentary.id,
-      category: "commentary",
+      category: "movie",
+      isCommentary: true,
       currentEpisode: 4,
       totalEpisodes: 10,
       progressSummary: null,
@@ -279,13 +293,14 @@ it("creates and queries commentary and video_series works across counts, search,
 
     expect((await getPublic("/works?q=深度影评")).items.map((x: any) => x.id)).toEqual([commentary.id]);
     expect((await getPublic("/works?group=watch&category=video_series&q=WeekendVlog")).items.map((x: any) => x.id)).toEqual([videoSeries.id]);
-    expect((await getPublic("/works?category=commentary&q=WeekendVlog")).items).toHaveLength(0);
+    expect((await getPublic("/works?category=movie&q=WeekendVlog")).items).toHaveLength(0);
     expect(anime.id && game.id).toBeTruthy();
 
     const commentaryDetail = (await getPublic(`/works/${commentary.slug}`)).item;
     expect(commentaryDetail.work).toMatchObject({
       id: commentary.id,
-      category: "commentary",
+      category: "movie",
+      isCommentary: true,
       currentEpisode: 4,
       totalEpisodes: 10,
       progressSummary: null,

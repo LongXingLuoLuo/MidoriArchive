@@ -313,7 +313,7 @@ it("enriches TMDB TV episodes and quietly skips failed details", async () => {
   expect(result.warnings).toEqual([]); expect(calls.some((url) => url.includes("/tv/2?"))).toBe(true);
 });
 
-it.each(["commentary", "video_series"] as const)("queries %s via Bangumi and TMDB multi search", async (category) => {
+it("queries video_series via Bangumi and TMDB multi search", async () => {
   const calls: string[] = [];
   const fetcher = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -338,7 +338,7 @@ it.each(["commentary", "video_series"] as const)("queries %s via Bangumi and TMD
     return new Response(null, { status: 404 });
   }) as typeof fetch;
 
-  const result = await lookupExternalWorks({ query: "系列", category, tmdbToken: "token", fetcher });
+  const result = await lookupExternalWorks({ query: "系列", category: "video_series", tmdbToken: "token", fetcher });
   expect(result.warnings).toEqual([]);
   expect(calls.some((url) => url.includes("api.themoviedb.org/3/search/multi"))).toBe(true);
   expect(calls.some((url) => url.includes("/3/search/movie") || url.includes("/3/search/tv"))).toBe(false);

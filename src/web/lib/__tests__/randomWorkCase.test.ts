@@ -16,6 +16,7 @@ function makeWork(
     id,
     slug: `work-${id}`,
     category,
+    isCommentary: false,
     title: `Work ${id}`,
     aliases: [],
     status: "in_progress",

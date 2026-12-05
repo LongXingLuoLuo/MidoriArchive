@@ -37,6 +37,7 @@ ingestRoutes.use("*", async (c, next) => {
 
 const resolveSchema = z.object({
   candidates: z.array(z.object({
+    isCommentary: z.boolean().optional(),
     queryTitle: z.string().max(240).refine(v => v.trim().length > 0 && v.trim().length <= 200, "Invalid queryTitle"),
     category: z.enum(WORK_CATEGORY_VALUES),
     seasonHint: z.string().trim().max(100).nullable().optional(),

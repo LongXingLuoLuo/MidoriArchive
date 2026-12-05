@@ -881,7 +881,7 @@ export function StreamsPage() {
                 durationSec: updated.durationSec, quickTags: updated.quickTags,
                 status: updated.status, updatedAt: updated.updatedAt,
                 works: updated.works.map(({ work, episodeEnd, progressNote }) => ({
-                  id: work.id, slug: work.slug, title: work.title, category: work.category,
+                  id: work.id, slug: work.slug, title: work.title, category: work.category, isCommentary: work.isCommentary,
                   coverUrl: work.coverUrl, posterUrl: work.posterUrl, episodeEnd: work.category === "game" ? null : episodeEnd, progressNote,
                 })),
                 activeVideoCount: updated.videos.filter((video) => video.availability === "active").length,

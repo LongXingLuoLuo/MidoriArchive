@@ -215,13 +215,15 @@ it("manages commentary and video_series works with watch-domain validation and g
 
     const commentary = (await req("POST", "/works", {
       title: "解说合集",
-      category: "commentary",
+      category: "other",
+      isCommentary: true,
       totalEpisodes: 12,
       currentEpisode: 3,
       progressSummary: "should be cleared",
     }, 201)).item;
     expect(commentary).toMatchObject({
-      category: "commentary",
+      category: "other",
+      isCommentary: true,
       status: "in_progress",
       currentEpisode: 3,
       totalEpisodes: 12,
@@ -243,14 +245,14 @@ it("manages commentary and video_series works with watch-domain validation and g
     });
 
     // Persistence and filtering
-    expect((await req("GET", `/works/${commentary.id}`)).item).toMatchObject({ id: commentary.id, category: "commentary", currentEpisode: 3 });
-    expect((await req("GET", "/works?category=commentary")).items.map((x: any) => x.id)).toEqual([commentary.id]);
+    expect((await req("GET", `/works/${commentary.id}`)).item).toMatchObject({ id: commentary.id, category: "other", isCommentary: true, currentEpisode: 3 });
+    expect((await req("GET", "/works?category=other")).items.map((x: any) => x.id)).toEqual([commentary.id]);
     expect((await req("GET", "/works?category=video_series")).items.map((x: any) => x.id)).toEqual([videoSeries.id]);
     expect((await req("GET", "/works?group=watch")).items.map((x: any) => x.id).sort()).toEqual([commentary.id, videoSeries.id].sort());
     expect((await req("GET", "/works?group=game")).items).toHaveLength(0);
 
     // Watch-domain status validation (rejects recurring on POST, PATCH, batch)
-    for (const category of ["commentary", "video_series"] as const) {
+    for (const category of ["other", "video_series"] as const) {
       await req("POST", "/works", { title: `Bad ${category}`, category, status: "recurring" }, 400);
       await req("POST", "/works/batch", { items: [{ title: `Bad batch ${category}`, category, status: "recurring" }] }, 400);
     }
@@ -278,7 +280,12 @@ it("manages commentary and video_series works with watch-domain validation and g
       progressSummary: null,
     });
 
-    // Mutual exclusion with game: reclassifying commentary -> game clears episode fields & linked episodeEnd
+    expect((await req("PATCH", `/works/${commentary.id}`, { isCommentary: false })).item.isCommentary).toBe(false);
+    expect((await req("PATCH", `/works/${commentary.id}`, { isCommentary: true })).item.isCommentary).toBe(true);
+    const newGame = (await req("POST", "/works", { title: "Game", category: "game", isCommentary: true }, 201)).item;
+    expect(newGame.isCommentary).toBe(false);
+
+    // Reclassifying a commentary work as a game clears commentary and episode fields.
     const stream = (await req("POST", "/streams", { title: "Stream", streamDate: "2026-05-02", status: "published" }, 201)).item;
     await req("PUT", `/streams/${stream.id}/works/${commentary.id}`, { episodeEnd: 6 });
     expect((await req("GET", `/works/${commentary.id}`)).item.currentEpisode).toBe(6);
@@ -286,6 +293,7 @@ it("manages commentary and video_series works with watch-domain validation and g
     const asGame = (await req("PATCH", `/works/${commentary.id}`, {
       category: "game",
       status: "recurring",
+      isCommentary: true,
       progressSummary: "  二周目  ",
     })).item;
     expect(asGame).toMatchObject({
@@ -293,8 +301,13 @@ it("manages commentary and video_series works with watch-domain validation and g
       status: "recurring",
       currentEpisode: null,
       totalEpisodes: null,
+      isCommentary: false,
       progressSummary: "二周目",
     });
+    expect((await req("PATCH", `/works/${commentary.id}`, { isCommentary: true })).item.isCommentary).toBe(false);
+    const readFlag = db.sqlite.query("SELECT is_commentary FROM works WHERE id = ?");
+    expect(readFlag.get(newGame.id)).toEqual({ is_commentary: 0 });
+    expect(readFlag.get(commentary.id)).toEqual({ is_commentary: 0 });
     expect(db.sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id=?").get(commentary.id)?.episode_end).toBeNull();
     expect((await req("GET", `/streams/${stream.id}`)).item.works[0].episodeEnd).toBeNull();
 
@@ -309,6 +322,7 @@ it("manages commentary and video_series works with watch-domain validation and g
       category: "video_series",
       status: "in_progress",
       progressSummary: null,
+      isCommentary: false,
       totalEpisodes: 15,
     });
     expect((await req("GET", "/works?category=video_series")).items.map((x: any) => x.id).sort()).toEqual([commentary.id, videoSeries.id].sort());

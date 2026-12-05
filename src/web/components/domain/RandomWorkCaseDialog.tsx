@@ -65,7 +65,6 @@ const CATEGORY_LABEL: Record<WorkCategory, string> = {
   movie: "电影",
   series: "剧集",
   anime: "番剧",
-  commentary: "解说",
   video_series: "视频系列",
   other: "其他",
 };

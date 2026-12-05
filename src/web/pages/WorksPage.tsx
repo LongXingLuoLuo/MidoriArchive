@@ -47,7 +47,6 @@ const CATEGORY_TABS: ReadonlyArray<{ key: CategoryFilter; label: string }> = [
   { key: "anime", label: "番剧" },
   { key: "movie", label: "电影" },
   { key: "series", label: "剧集" },
-  { key: "commentary", label: "解说" },
   { key: "video_series", label: "视频系列" },
   { key: "other", label: "其他" },
 ];
@@ -105,6 +104,7 @@ export function WorksPage() {
   const category = parseCategory(searchParams.get("category"));
   const status = parseStatus(searchParams.get("status"));
   const hasActiveVideo = parseHasActiveVideo(searchParams.get("hasActiveVideo"));
+  const showCommentary = searchParams.get("showCommentary") !== "0";
   const sort: WorkSortOrder = searchParams.get("sort") === "asc" ? "asc" : "desc";
   const qParam = searchParams.get("q") ?? "";
   const activeWorkSlug = searchParams.get("work")?.trim() || null;
@@ -123,10 +123,11 @@ export function WorksPage() {
   const { canEdit, editMode } = useAdminEditMode();
   const handleWorkUpdated = useCallback((updated: WorkDto) => {
     setItems((prev) => prev.flatMap((item) => item.id !== updated.id ? [item]
-      : updated.category === "game" || (category !== "all" && updated.category !== category) ? []
+      : updated.category === "game" || (!showCommentary && updated.isCommentary) || (category !== "all" && updated.category !== category) ? []
       : [{ ...item, ...updated }]));
     patchWorkDetail(updated);
-  }, [category, patchWorkDetail]);
+    if (!showCommentary && !updated.isCommentary) setSilentReloadTick((n) => n + 1);
+  }, [category, showCommentary, patchWorkDetail]);
   const handleStructuralChange = useCallback(() => {
     setSilentReloadTick((n) => n + 1);
     retryWorkDetail();
@@ -147,6 +148,7 @@ export function WorksPage() {
       category?: CategoryFilter;
       status?: StatusFilter;
       hasActiveVideo?: boolean;
+      showCommentary?: boolean;
       sort?: WorkSortOrder;
       q?: string;
       work?: string | null;
@@ -169,6 +171,9 @@ export function WorksPage() {
             if (patch.hasActiveVideo) next.set("hasActiveVideo", "1");
             else next.delete("hasActiveVideo");
           }
+
+          if (patch.showCommentary === true) next.delete("showCommentary");
+          else if (patch.showCommentary === false) next.set("showCommentary", "0");
 
           if (patch.sort === "asc") next.set("sort", "asc");
           else if (patch.sort === "desc") next.delete("sort");
@@ -194,7 +199,7 @@ export function WorksPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const requestKey = JSON.stringify([category, status, hasActiveVideo, sort, qParam, reloadTick]);
+    const requestKey = JSON.stringify([category, status, hasActiveVideo, showCommentary, sort, qParam, reloadTick]);
     const silent = requestKeyRef.current === requestKey;
     requestKeyRef.current = requestKey;
     if (!silent) setLoading(true);
@@ -206,6 +211,7 @@ export function WorksPage() {
         category,
         status,
         hasActiveVideo,
+        includeCommentary: showCommentary,
         sort,
         q: qParam,
       },
@@ -233,13 +239,14 @@ export function WorksPage() {
     return () => {
       controller.abort();
     };
-  }, [category, status, hasActiveVideo, sort, qParam, reloadTick, silentReloadTick]);
+  }, [category, status, hasActiveVideo, showCommentary, sort, qParam, reloadTick, silentReloadTick]);
 
   const trimmedQ = qParam.trim();
   const hasFilters =
     category !== "all" ||
     status !== "all" ||
     hasActiveVideo ||
+    !showCommentary ||
     trimmedQ.length > 0;
   const isDefaultView = !hasFilters && sort === "desc";
 
@@ -252,11 +259,11 @@ export function WorksPage() {
     total: items.length,
     initial: 24,
     step: 24,
-    resetKey: JSON.stringify([category, status, hasActiveVideo, sort, qParam]),
+    resetKey: JSON.stringify([category, status, hasActiveVideo, showCommentary, sort, qParam]),
   });
 
   const handleClearFilters = () => {
-    updateParams({ category: "all", status: "all", hasActiveVideo: false, q: "" });
+    updateParams({ category: "all", status: "all", hasActiveVideo: false, showCommentary: true, q: "" });
   };
 
   return (
@@ -322,6 +329,13 @@ export function WorksPage() {
                 updateParams({ hasActiveVideo: checked })
               }
               label="仅看有可用录播"
+            />
+
+            <CatalogSwitchToggle
+              id="works-show-commentary"
+              checked={showCommentary}
+              onCheckedChange={(checked) => updateParams({ showCommentary: checked })}
+              label="显示解说"
             />
 
             <CatalogResetButton

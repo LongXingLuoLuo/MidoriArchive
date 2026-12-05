@@ -38,7 +38,7 @@ export interface WorkDetailDialogProps {
   detail: PublicWorkDetailDto | null;
   previewWork?: Pick<
     WorkCardData,
-    "slug" | "title" | "category" | "status"
+    "slug" | "title" | "category" | "status" | "isCommentary"
   > | null;
   loading?: boolean;
   notFound?: boolean;
@@ -167,6 +167,9 @@ export function WorkDetailDialog({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {headerCategoryLabel && (
                       <Badge variant="default">{headerCategoryLabel}</Badge>
+                    )}
+                    {!isGameCategory(headerWork.category) && headerWork.isCommentary && (
+                      <Badge variant="accent">解说</Badge>
                     )}
                     {headerStatusLabel && headerStatusVariant && (
                       <Badge variant={headerStatusVariant}>

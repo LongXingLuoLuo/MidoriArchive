@@ -62,7 +62,7 @@ const ingest = "/api/ingest";
 const context = (query = "") => ok("GET", `${ingest}/context${query}`);
 const sync = (body: ReturnType<typeof payload>) => ok("POST", `${ingest}/sync`, body);
 const resolve = (...candidates: Array<{
-  queryTitle: string; category: "anime" | "game" | "commentary" | "video_series"; autoCreate: boolean;
+  queryTitle: string; category: "anime" | "game" | "other" | "video_series"; isCommentary?: boolean; autoCreate: boolean;
 }>) => ok("POST", `${ingest}/works/resolve`, { candidates });
 const rows = (sql: string, ...args: SQLInputValue[]) => test.sqlite.prepare(sql).all(...args);
 const row = (sql: string, ...args: SQLInputValue[]) => {
@@ -328,32 +328,32 @@ describe("POST /api/ingest/works/resolve", () => {
     });
 
     const result = await resolve(
-      { queryTitle: "Deep Commentary", category: "commentary", autoCreate: true },
+      { queryTitle: "Deep Commentary", category: "other", isCommentary: true, autoCreate: true },
       { queryTitle: "Archive Series", category: "video_series", autoCreate: true },
-      { queryTitle: "Normal Anime", category: "commentary", autoCreate: true },
+      { queryTitle: "Normal Anime", category: "other", autoCreate: true },
     );
 
     expect(result.unresolved).toEqual([]);
     expect(result.resolved).toMatchObject([
-      { queryTitle: "Deep Commentary", externalRef: "bgm:101", category: "commentary", created: true },
+      { queryTitle: "Deep Commentary", externalRef: "bgm:101", category: "other", created: true },
       { queryTitle: "Archive Series", externalRef: "bgm:102", category: "video_series", created: true },
       { queryTitle: "Normal Anime", externalRef: "bgm:103", category: "anime", created: true },
     ]);
 
-    const persisted = rows("SELECT external_ref, category, total_episodes FROM works ORDER BY external_ref");
+    const persisted = rows("SELECT external_ref, category, total_episodes, is_commentary FROM works ORDER BY external_ref");
     expect(persisted).toEqual([
-      { external_ref: "bgm:101", category: "commentary", total_episodes: 10 },
-      { external_ref: "bgm:102", category: "video_series", total_episodes: 6 },
-      { external_ref: "bgm:103", category: "anime", total_episodes: 12 },
+      { external_ref: "bgm:101", category: "other", total_episodes: 10, is_commentary: 1 },
+      { external_ref: "bgm:102", category: "video_series", total_episodes: 6, is_commentary: 0 },
+      { external_ref: "bgm:103", category: "anime", total_episodes: 12, is_commentary: 0 },
     ]);
 
     expect(await resolve(
-      { queryTitle: "Deep Commentary", category: "commentary", autoCreate: false },
+      { queryTitle: "Deep Commentary", category: "other", autoCreate: false },
       { queryTitle: "Archive Series", category: "video_series", autoCreate: false },
     )).toMatchObject({
       unresolved: [],
       resolved: [
-        { externalRef: "bgm:101", category: "commentary", created: false },
+        { externalRef: "bgm:101", category: "other", created: false },
         { externalRef: "bgm:102", category: "video_series", created: false },
       ],
     });

@@ -75,7 +75,7 @@ async function snapshot(db: DbClient) {
     const vs = videos.filter(x => x.streamId === row.id);
     return { ...toStreamSummaryDto(row), works: publicLinks.filter(x => x.streamId === row.id)
       .sort ( (a,b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt))
-      .flatMap(link => { const w = workRows.find(x => x.id === link.workId); return w ? [{ id: w.id, slug: w.slug, title: w.title, category: w.category as WorkCategory, coverUrl: w.coverUrl, posterUrl: w.posterUrl, episodeEnd: link.episodeEnd, progressNote: link.progressNote }] : []; }),
+      .flatMap(link => { const w = workRows.find(x => x.id === link.workId); return w ? [{ id: w.id, slug: w.slug, title: w.title, category: w.category as WorkCategory, isCommentary: w.category !== "game" && w.isCommentary === 1, coverUrl: w.coverUrl, posterUrl: w.posterUrl, episodeEnd: link.episodeEnd, progressNote: link.progressNote }] : []; }),
       activeVideoCount: vs.filter(x => x.availability === "active").length, totalVideoCount: vs.length,
       clipCount: publicClips.filter(x => x.streamId === row.id && x.availability === "active").length,
       firstVideoCoverUrl: vs[0]?.coverUrl ?? null };
@@ -88,7 +88,7 @@ export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
   const group = params.get("group");
   const scopedRows = data.workRows.filter(row => group === "watch" ? row.category !== "game" : group === "game" ? row.category === "game" : true);
   const counts: Record<WorkCategory | "all", number> = {
-    all: scopedRows.length, game: 0, movie: 0, series: 0, anime: 0, commentary: 0, video_series: 0, other: 0,
+    all: scopedRows.length, game: 0, movie: 0, series: 0, anime: 0, video_series: 0, other: 0,
   };
   const statusCounts: Record<WorkStatus | "all", number> = { all: scopedRows.length, in_progress: 0, completed: 0, recurring: 0, paused: 0 };
   for (const row of scopedRows) {
@@ -98,7 +98,9 @@ export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
   const q = normalizeSearchText([params.get("q")]);
   const sortDir = params.get("sort") === "asc" ? "asc" : "desc";
   const category = params.get("category"), status = params.get("status");
-  const items = scopedRows.filter(x => (!category || category === "all" || x.category === category) &&
+  const includeCommentary = !["0", "false"].includes(params.get("includeCommentary") ?? "");
+  const items = scopedRows.filter(x => (includeCommentary || x.isCommentary !== 1) &&
+    (!category || category === "all" || x.category === category) &&
     (!status || status === "all" || x.status === status) && (!q || x.searchText.includes(q)))
     .map(data.workSummary).filter(x => !["1", "true"].includes(params.get("hasActiveVideo") ?? "") || x.activeVideoStreamCount > 0)
     .sort((a, b) => {

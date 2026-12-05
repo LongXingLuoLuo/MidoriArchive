@@ -84,6 +84,7 @@ export interface BatchCreateWorksResult {
 export interface CreateWorkInput {
   slug?: string;
   category: WorkCategory;
+  isCommentary?: boolean;
   title: string;
   aliases?: string[];
   status?: WorkStatus;

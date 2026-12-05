@@ -54,6 +54,7 @@ async function requestJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 export interface FetchPublicWorksParams {
   group?: WorkDomain | "all";
   category?: WorkCategory | "all";
+  includeCommentary?: boolean;
   status?: WorkStatus | "all";
   hasActiveVideo?: boolean;
   q?: string;
@@ -67,6 +68,7 @@ export async function fetchPublicWorks(
   const query = new URLSearchParams();
   if (params.group) query.set("group", params.group);
   if (params.sort === "asc") query.set("sort", "asc");
+  if (params.includeCommentary === false) query.set("includeCommentary", "0");
   if (params.category && params.category !== "all") {
     query.set("category", params.category);
   }

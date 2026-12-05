@@ -12,6 +12,7 @@ export const liveSessions = sqliteTable("live_sessions", {
 
 export const works = sqliteTable("works", {
   id: text("id").primaryKey(), slug: text("slug").notNull().unique(), category: text("category").notNull(), title: text("title").notNull(),
+  isCommentary: integer("is_commentary").notNull().default(0),
   aliasesJson: text("aliases_json").notNull().default("[]"), status: text("status").notNull().default("in_progress"), currentEpisode: integer("current_episode"), totalEpisodes: integer("total_episodes"), progressSummary: text("progress_summary"),
   externalRef: text("external_ref").unique(), coverUrl: text("cover_url"), posterUrl: text("poster_url"), searchText: text("search_text").notNull().default(""),
   createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),

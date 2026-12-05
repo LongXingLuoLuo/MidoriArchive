@@ -64,6 +64,13 @@
       "when": 1796400574807,
       "tag": "0008_nebulous_guardian",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796502579705,
+      "tag": "0009_silky_killer_shrike",
+      "breakpoints": true
     }
   ]
 }

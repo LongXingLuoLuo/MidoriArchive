@@ -37,6 +37,7 @@ const nullable = z.string().nullable().optional();
 const streamStatus = z.enum(["draft", "published", "archived"]);
 const workSchema = z.object({ slug: nonempty.optional(), category: z.enum(WORK_CATEGORY_VALUES), title: nonempty,
   aliases: z.array(z.string()).optional(), status: z.enum(WORK_STATUS_VALUES).optional(),
+  isCommentary: z.boolean().optional(),
   currentEpisode: z.number().int().nonnegative().nullable().optional(), totalEpisodes: z.number().int().positive().nullable().optional(),
   progressSummary: z.string().trim().max(120).nullable().optional().transform(value => value || null),
   externalRef: nullable, coverUrl: nullable, posterUrl: nullable }).strict();
@@ -183,8 +184,8 @@ adminRoutes.get("/works/lookup", async c => {
 });
 async function createWork(database: DbClient, data: z.infer<typeof workSchema>) {
   if (!isWorkStatusAllowed(data.category, data.status ?? "in_progress")) invalid("该分类不支持当前状态，请同时调整状态");
-  const { aliases = [], slug, ...rest } = data; const id = crypto.randomUUID(); const timestamp = now();
-  await database.insert(works).values({ ...rest, ...(data.category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), externalRef: rest.externalRef?.trim() || null, slug: slug ?? await ensureUniqueSlug(database, works, data.title),
+  const { aliases = [], slug, isCommentary, ...rest } = data; const id = crypto.randomUUID(); const timestamp = now();
+  await database.insert(works).values({ ...rest, isCommentary: Number(data.category !== "game" && isCommentary === true), ...(data.category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), externalRef: rest.externalRef?.trim() || null, slug: slug ?? await ensureUniqueSlug(database, works, data.title),
     id, aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title, aliases }), createdAt: timestamp, updatedAt: timestamp });
   return (await getWorkDto(database, id))!;
 }
@@ -218,8 +219,8 @@ adminRoutes.patch("/works/:id", async c => {
   const [old] = await database.select().from(works).where(eq(works.id, id)); if (!old) missing();
   const category = data.category ?? old.category as WorkCategory;
   if (!isWorkStatusAllowed(category, data.status ?? old.status)) invalid("该分类不支持当前状态，请同时调整状态");
-  const aliases = data.aliases ?? toWorkDto(old).aliases; const { aliases: _, ...rest } = data;
-  const updated = await database.update(works).set({ ...rest, ...(category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title ?? old.title, aliases }), updatedAt: now() }).where(and(eq(works.id, id), eq(works.category, old.category), eq(works.status, old.status))).returning({ id: works.id });
+  const aliases = data.aliases ?? toWorkDto(old).aliases; const { aliases: _, isCommentary, ...rest } = data;
+  const updated = await database.update(works).set({ ...rest, isCommentary: category === "game" ? 0 : isCommentary === undefined ? undefined : Number(isCommentary), ...(category === "game" ? { currentEpisode: null, totalEpisodes: null } : { progressSummary: null }), aliasesJson: JSON.stringify(aliases), searchText: buildWorkSearchText({ title: data.title ?? old.title, aliases }), updatedAt: now() }).where(and(eq(works.id, id), eq(works.category, old.category), eq(works.status, old.status))).returning({ id: works.id });
   if (!updated.length) throw new ApiError(409, "作品分类或状态已被并发修改，请刷新后重试");
   if (category === "game") await database.update(streamWorks).set({ episodeEnd: null }).where(and(eq(streamWorks.workId, id), isNotNull(streamWorks.episodeEnd)));
   await rebuildStreamsForWork(database, id); audit(c, "work.update", "work", id, data.title ?? old.title, { category, status: data.status ?? old.status }); return c.json({ ok: true, item: await getWorkDto(database, id) });

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { getAllowedWorkStatuses, isGameCategory, isWorkStatusAllowed, type WorkCategory, type WorkDto, type WorkStatus } from "@/shared/types";
 import { updateWork } from "@/web/api/admin";
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@/web/components/ui";
+import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, toast } from "@/web/components/ui";
 import { AdminModal } from "@/web/pages/admin/AdminModal";
 import { WorkPosterThumb } from "@/web/pages/admin/WorkPosterThumb";
 import { WORK_CATEGORIES, extractErrorMessage, getWorkCategoryLabel, getWorkStatusLabel, parseAliasesInput } from "@/web/pages/admin/adminUtils";
@@ -10,6 +10,7 @@ import { WORK_CATEGORIES, extractErrorMessage, getWorkCategoryLabel, getWorkStat
 interface ManualEditFormState {
   title: string;
   category: WorkCategory;
+  isCommentary: boolean;
   aliasesText: string;
   status: WorkStatus;
   currentEpisode: string;
@@ -31,6 +32,7 @@ function workToManualEditForm(work: WorkDto): ManualEditFormState {
   return {
     title: work.title,
     category: work.category,
+    isCommentary: !isGameCategory(work.category) && work.isCommentary,
     aliasesText: work.aliases.join("，"),
     status: work.status,
     currentEpisode:
@@ -52,17 +54,20 @@ export type WorkManualEditModalProps = WorkReclassifyModalProps;
 
 export function WorkReclassifyModal({ work: reclassifyingWork, onClose, onUpdated }: WorkReclassifyModalProps) {
   const [reclassifyCategory, setReclassifyCategory] = useState<WorkCategory>("anime");
+  const [reclassifyIsCommentary, setReclassifyIsCommentary] = useState(false);
   const [reclassifyStatus, setReclassifyStatus] = useState<WorkStatus>("in_progress");
   const [reclassifyProgressSummary, setReclassifyProgressSummary] = useState("");
   const [savingReclassify, setSavingReclassify] = useState(false);
   useEffect(() => {
     if (!reclassifyingWork) return;
     setReclassifyCategory(reclassifyingWork.category);
+    setReclassifyIsCommentary(!isGameCategory(reclassifyingWork.category) && reclassifyingWork.isCommentary);
     setReclassifyStatus(isWorkStatusAllowed(reclassifyingWork.category, reclassifyingWork.status) ? reclassifyingWork.status : "in_progress");
     setReclassifyProgressSummary(reclassifyingWork.progressSummary ?? "");
   }, [reclassifyingWork]);
   const handleReclassifyCategoryChange = (nextCategory: WorkCategory) => {
     setReclassifyCategory(nextCategory);
+    if (isGameCategory(nextCategory)) setReclassifyIsCommentary(false);
     if (!isWorkStatusAllowed(nextCategory, reclassifyStatus)) {
       setReclassifyStatus("in_progress");
     }
@@ -76,6 +81,7 @@ export function WorkReclassifyModal({ work: reclassifyingWork, onClose, onUpdate
       const isGameTarget = isGameCategory(reclassifyCategory);
       const updated = await updateWork(reclassifyingWork.id, {
         category: reclassifyCategory,
+        isCommentary: !isGameTarget && reclassifyIsCommentary,
         status: reclassifyStatus,
         ...(isGameTarget
           ? { progressSummary: reclassifyProgressSummary.trim() || null }
@@ -221,7 +227,12 @@ export function WorkReclassifyModal({ work: reclassifyingWork, onClose, onUpdate
                   onChange={(e) => setReclassifyProgressSummary(e.target.value)}
                 />
               </div>
-            ) : null}
+            ) : (
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-ink-secondary">
+                <Switch checked={reclassifyIsCommentary} onCheckedChange={setReclassifyIsCommentary} />
+                解说
+              </label>
+            )}
           </form>
         ) : null}
       </AdminModal>
@@ -298,6 +309,7 @@ export function WorkManualEditModal({ work: editingManualWork, onClose, onUpdate
       const updated = await updateWork(editingManualWork.id, {
         title: trimmedTitle,
         category: manualEditForm.category,
+        isCommentary: !isGameTarget && manualEditForm.isCommentary,
         aliases: parseAliasesInput(manualEditForm.aliasesText),
         status: manualEditForm.status,
         currentEpisode: isGameTarget ? null : currentEpisodeNum,
@@ -411,7 +423,10 @@ export function WorkManualEditModal({ work: editingManualWork, onClose, onUpdate
                       )
                         ? prev.status
                         : "in_progress";
-                      return { ...prev, category: nextCat, status: nextStatus };
+                      return {
+                        ...prev, category: nextCat, status: nextStatus,
+                        isCommentary: !isGameCategory(nextCat) && prev.isCommentary,
+                      };
                     });
                     if (isGameCategory(nextCat)) {
                       setManualEditErrors((prev) => ({
@@ -470,7 +485,7 @@ export function WorkManualEditModal({ work: editingManualWork, onClose, onUpdate
                 </Select>
               </div>
 
-              {isGameCategory(manualEditForm.category) ? (
+             {isGameCategory(manualEditForm.category) ? (
                 <div className="sm:col-span-6 space-y-1">
                   <label
                     htmlFor="edit-manual-summary"
@@ -585,6 +600,16 @@ export function WorkManualEditModal({ work: editingManualWork, onClose, onUpdate
                 />
               </div>
             </div>
+
+            {!isGameCategory(manualEditForm.category) && (
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-ink-secondary">
+                <Switch
+                  checked={manualEditForm.isCommentary}
+                  onCheckedChange={(isCommentary) => setManualEditForm((prev) => prev ? { ...prev, isCommentary } : prev)}
+                />
+                解说
+              </label>
+            )}
 
             <div className="border-t border-line pt-4 space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

@@ -136,7 +136,7 @@ export function WorkRebindSourceModal({
     ).map((category) => ({
       category,
       count:
-        category === "commentary" || category === "video_series"
+        category === "video_series"
           ? filterLookupCandidatesByCategory(results, category).length
           : (counts.get(category) ?? 0),
     }));

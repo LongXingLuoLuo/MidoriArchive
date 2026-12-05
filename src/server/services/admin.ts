@@ -17,7 +17,7 @@ function strings(value: string | null): string[] {
 }
 export function toWorkDto(row: typeof works.$inferSelect): WorkDto {
   const { aliasesJson, searchText: _, ...rest } = row;
-  return { ...rest, currentEpisode: row.category === "game" ? null : row.currentEpisode, totalEpisodes: row.category === "game" ? null : row.totalEpisodes, progressSummary: row.progressSummary ?? null, aliases: strings(aliasesJson), category: row.category as WorkDto["category"], status: row.status as WorkDto["status"], streamCount: 0, activeVideoStreamCount: 0 };
+  return { ...rest, isCommentary: row.category !== "game" && row.isCommentary === 1, currentEpisode: row.category === "game" ? null : row.currentEpisode, totalEpisodes: row.category === "game" ? null : row.totalEpisodes, progressSummary: row.progressSummary ?? null, aliases: strings(aliasesJson), category: row.category as WorkDto["category"], status: row.status as WorkDto["status"], streamCount: 0, activeVideoStreamCount: 0 };
 }
 export async function attachWorkStats(db: DbClient, rows: (typeof works.$inferSelect)[]): Promise<WorkDto[]> {
   const links = await db.select().from(streamWorks);

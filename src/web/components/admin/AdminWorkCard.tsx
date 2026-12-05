@@ -21,6 +21,7 @@ import {
 } from "@/shared/types";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -156,6 +157,7 @@ export function AdminWorkCard({
                 {getWorkCategoryLabel(work.category)}
               </span>
             ) : null}
+            {!isGame && work.isCommentary && <Badge variant="accent">解说</Badge>}
           </div>
 
           {/* 第 2 行：纯净场次统计 + 缺源/缺封面轻提醒 + 数据源轻标 + 影音紧凑进度条 */}

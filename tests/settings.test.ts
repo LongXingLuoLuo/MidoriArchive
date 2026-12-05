@@ -37,7 +37,7 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
     expect(artwork.data.item.portraits[0].url).toBe("https://images.example/a.jpg");
     expect(calls.every((url) => url.startsWith("https://proxy.example/"))).toBe(true);
     expect((await request("GET", "/settings/work-lookup")).data.customized).toBe(true);
-    const orders = { game: ["steam"], movie: ["tmdb"], series: ["bangumi"], anime: ["bangumi", "tmdb"], commentary: ["tmdb", "bangumi"], video_series: ["bangumi"], other: [] };
+    const orders = { game: ["steam"], movie: ["tmdb"], series: ["bangumi"], anime: ["bangumi", "tmdb"], video_series: ["bangumi"], other: [] };
     expect((await request("PUT", "/settings/work-lookup", { categoryProviders: orders })).data.config.categoryProviders).toMatchObject(orders);
     expect((await request("GET", "/settings/work-lookup")).data.config.categoryProviders).toMatchObject(orders);
     expect((await request("PUT", "/settings/work-lookup", { categoryProviders: { game: ["steam", "steam"] } })).status).toBe(400);
@@ -60,7 +60,7 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
   } finally { db.close(); }
 });
 
-it("fills commentary and video_series defaults when persisted work-lookup JSON omits them", async () => {
+it("ignores the old commentary key and fills omitted defaults in persisted work-lookup JSON", async () => {
   const db = createTestDb();
   try {
     const legacy = {
@@ -72,6 +72,7 @@ it("fills commentary and video_series defaults when persisted work-lookup JSON o
         series: ["bangumi"],
         anime: ["bangumi"],
         other: ["tmdb"],
+        commentary: ["removed-provider"],
       },
     };
     db.sqlite.prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, ?)")
@@ -84,9 +85,9 @@ it("fills commentary and video_series defaults when persisted work-lookup JSON o
     const body = await response.json() as any;
     expect(body.customized).toBe(true);
     expect(body.config.providers.bangumi.enabled).toBe(false);
+    const { commentary: _legacyCommentary, ...categoryProviders } = legacy.categoryProviders;
     expect(body.config.categoryProviders).toEqual({
-      ...legacy.categoryProviders,
-      commentary: DEFAULT_WORK_LOOKUP_CONFIG.categoryProviders.commentary,
+      ...categoryProviders,
       video_series: DEFAULT_WORK_LOOKUP_CONFIG.categoryProviders.video_series,
     });
   } finally { db.close(); }

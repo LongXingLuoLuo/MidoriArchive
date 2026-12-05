@@ -106,7 +106,7 @@ export function selectHighConfidenceWorkCandidate(items: WorkLookupCandidate[], 
   return { match: winners[0].item, reason: null, topCandidates: domainItems.slice(0, 5) };
 }
 
-export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean }>; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null }) {
+export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean; isCommentary?: boolean }>; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null }) {
   const config = (await getWorkLookupConfig(db)).config;
   const resolved: Array<{ queryTitle: string; workId: string; created: boolean; title: string; category: WorkCategory; externalRef: string }> = [];
   const unresolved: Array<{ queryTitle: string; reason: string; topCandidates: WorkLookupCandidate[] }> = [];
@@ -132,6 +132,7 @@ export async function resolveIngestWorks(db: DbClient, input: { candidates: Arra
     const now = new Date().toISOString();
     try {
       await db.insert(works).values({ id, slug: await ensureUniqueSlug(db, works, match.title), title: match.title, category, status: "in_progress",
+        isCommentary: Number(category !== "game" && candidate.isCommentary === true),
         currentEpisode: null, totalEpisodes: category === "game" ? null : match.totalEpisodes ?? null, progressSummary: null,
         externalRef: match.externalRef, aliasesJson: JSON.stringify(aliases), coverUrl: normalizeIngestCoverUrl(match.coverUrl),
         posterUrl: normalizeIngestCoverUrl(match.posterUrl), searchText: buildWorkSearchText({ title: match.title, aliases }), createdAt: now, updatedAt: now });

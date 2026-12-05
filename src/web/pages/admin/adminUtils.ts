@@ -133,7 +133,7 @@ export function filterLookupCandidatesByCategory<
   if (categoryFilter === "all") {
     return [...items];
   }
-  if (categoryFilter === "commentary" || categoryFilter === "video_series") {
+  if (categoryFilter === "video_series") {
     return items.filter((item) => !isGameCategory(item.category));
   }
   return items.filter((item) => item.category === categoryFilter);
@@ -148,7 +148,6 @@ export function resolveLookupCandidateInitialCategory(input: {
     return "game";
   }
   if (
-    input.categoryFilter === "commentary" ||
     input.categoryFilter === "video_series"
   ) {
     return input.categoryFilter;

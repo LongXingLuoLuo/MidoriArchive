@@ -56,6 +56,36 @@ it("cleans historical game episodes while migrating", () => {
   } finally { sqlite.close(); }
 });
 
+it("migrates legacy commentary to the other category without dropping stream links", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    const directory = join(process.cwd(), "drizzle");
+    const sqlFiles = readdirSync(directory).filter(name => name.endsWith(".sql")).sort();
+    const migration = "0009_silky_killer_shrike.sql";
+    const statements = (name: string) =>
+      readFileSync(join(directory, name), "utf8").split("--> statement-breakpoint").filter(sql => sql.trim());
+    for (const name of sqlFiles.filter(name => name < migration)) {
+      for (const sql of statements(name)) sqlite.exec(sql);
+    }
+    sqlite.exec(`INSERT INTO works(id,slug,category,title,created_at,updated_at) VALUES
+      ('c','c','commentary','Commentary','t','t'),('w','w','other','Other','t','t'),('g','g','game','Game','t','t');
+      INSERT INTO streams(id,stream_date,title,created_at,updated_at) VALUES ('s','2026-01-01','Stream','t','t');
+      INSERT INTO stream_works(stream_id,work_id,episode_end,created_at,updated_at) VALUES ('s','c',5,'t','t');`);
+    const [addColumn, backfill] = statements(migration);
+    sqlite.exec(addColumn);
+    sqlite.exec(backfill);
+    sqlite.exec(backfill);
+    expect(sqlite.query("SELECT id, category, is_commentary FROM works ORDER BY id").all()).toEqual([
+      { id: "c", category: "other", is_commentary: 1 },
+      { id: "g", category: "game", is_commentary: 0 },
+      { id: "w", category: "other", is_commentary: 0 },
+    ]);
+    expect(sqlite.query("SELECT work_id, episode_end FROM stream_works").all()).toEqual([
+      { work_id: "c", episode_end: 5 },
+    ]);
+  } finally { sqlite.close(); }
+});
+
 it("loads the S1 schema without legacy tables", () => {
   const db = createTestDb();
   try {

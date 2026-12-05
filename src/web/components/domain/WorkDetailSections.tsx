@@ -90,6 +90,7 @@ export function WorkDetailHeaderSummary({
   editControls,
 }: WorkDetailHeaderSummaryProps) {
   const {
+    isGame,
     categoryLabel,
     statusLabel,
     statusVariant,
@@ -197,6 +198,7 @@ export function WorkDetailHeaderSummary({
 
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="default">{categoryLabel}</Badge>
+          {!isGame && work.isCommentary && <Badge variant="accent">解说</Badge>}
           <Badge variant={statusVariant}>{statusLabel}</Badge>
         </div>
 

@@ -47,6 +47,7 @@ const work: WorkCardData = {
   slug: "my-work",
   title: "测试作品",
   category: "anime",
+  isCommentary: false,
   coverUrl: "https://example.com/cover.jpg",
   posterUrl: null,
   status: "in_progress",
@@ -1547,30 +1548,33 @@ describe("ClipRow and ClipRowSkeleton", () => {
 });
 
 
-describe("commentary and video_series categories in UI and lookup helpers", () => {
+describe("commentary badges and video_series category in UI and lookup helpers", () => {
   const hexColorRe = /#[\da-fA-F]{3}(?:[\da-fA-F]{3})?(?![\da-fA-F])/;
   const tailwindPaletteRe = /\b(?:bg|text|border|ring)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+\b/;
 
   it.each([
-    ["commentary", "解说"],
-    ["video_series", "视频系列"],
-  ] as const)("renders %s (%s) in WorkCard, WorkDetailHeaderSummary, and WorkDetailDialog without hard-coded colors", (category, label) => {
-    const categoryWork: WorkCardData = {
+    ["movie", "电影", true],
+    ["video_series", "视频系列", false],
+  ] as const)("renders %s (%s) in WorkCard, WorkDetailHeaderSummary, and WorkDetailDialog without hard-coded colors", (category, label, isCommentary) => {
+    const categoryWork = {
       ...work,
       id: `work-${category}`,
       slug: `slug-${category}`,
       title: `${label}示例作品`,
       category,
+      isCommentary,
+      activeVideoStreamCount: isCommentary ? 0 : work.activeVideoStreamCount,
       coverUrl: null,
       posterUrl: null,
-      status: "completed",
+      status: "completed" as const,
       currentEpisode: 10,
       totalEpisodes: 10,
     };
 
     const cardMarkup = render(createElement(WorkCard, { work: categoryWork }));
-    expect(cardMarkup).toContain(`>${label}</span>`);
-    expect(cardMarkup).toContain(`${label} · 全 10 集`);
+    expect(cardMarkup).toContain(`${label}${isCommentary ? " · 解说" : ""} · 全 10 集`);
+    expect(cardMarkup.includes(">解说</span>")).toBe(isCommentary);
+    expect(cardMarkup.includes("暂缺录播")).toBe(isCommentary);
     expect(cardMarkup).toContain('data-status="completed"');
     expect(cardMarkup).toContain("已看完");
     expect(cardMarkup.match(hexColorRe)).toBeNull();
@@ -1587,7 +1591,7 @@ describe("commentary and video_series categories in UI and lookup helpers", () =
       },
     };
     const summaryMarkup = render(createElement(WorkDetailHeaderSummary, { work: detailDto.work, clipCount: 1 }));
-    expect(summaryMarkup).toContain(`>${label}</span>`);
+    expect(summaryMarkup.includes(">解说</span>")).toBe(isCommentary);
     expect(summaryMarkup).toContain("正在看");
     expect(summaryMarkup).toContain("已看 4/10 集");
     expect(summaryMarkup).toMatch(/role="progressbar"[^>]*aria-valuenow="40"/);
@@ -1595,7 +1599,7 @@ describe("commentary and video_series categories in UI and lookup helpers", () =
     expect(summaryMarkup.match(tailwindPaletteRe)).toBeNull();
 
     const dialogMarkup = renderWorkDialog({ detail: detailDto });
-    expect(dialogMarkup).toContain(`>${label}</span>`);
+    expect(dialogMarkup.includes(">解说</span>")).toBe(isCommentary);
     expect(dialogMarkup).toContain("正在看");
     expect(dialogMarkup).toContain("<span>录播清单</span>");
     expect(dialogMarkup).not.toContain("<span>游玩记录</span>");
@@ -1603,45 +1607,40 @@ describe("commentary and video_series categories in UI and lookup helpers", () =
     expect(dialogMarkup.match(tailwindPaletteRe)).toBeNull();
   });
 
-  it.each([
-    ["commentary", "解说"],
-    ["video_series", "视频系列"],
-  ] as const)("renders %s (%s) filter tab and active state on WorksPage without hard-coded colors", (category, label) => {
+  it.each([["", true], ["&showCommentary=0", false]] as const)("renders the video series tab and toolbar switch for %s", (query, checked) => {
     const markup = renderToStaticMarkup(createElement(
       MemoryRouter,
-      { initialEntries: [`/?category=${category}`] },
+      { initialEntries: [`/watch?category=video_series${query}`] },
       createElement(WorksPage),
     ));
-    expect(markup).toContain("解说");
-    expect(markup).toContain("视频系列");
-    expect(markup).toMatch(new RegExp(`<button[^>]*aria-pressed="true"[^>]*>${label}</button>`));
+    expect(markup).toContain("显示解说");
+    expect(markup).toMatch(new RegExp(`<button[^>]*aria-checked="${checked}"[^>]*id="works-show-commentary"`));
+    expect(markup).toMatch(/<button[^>]*aria-pressed="true"[^>]*>视频系列<\/button>/);
+    expect(markup).not.toMatch(/<button[^>]*>解说<\/button>/);
     expect(markup.match(hexColorRe)).toBeNull();
     expect(markup.match(tailwindPaletteRe)).toBeNull();
   });
 
-  it("filters lookup candidates by category and resolves initial categories for commentary and video_series", () => {
+  it("filters lookup candidates by category and resolves initial categories for video_series", () => {
     const candidates = [
       { id: "a", category: "anime" as const },
       { id: "m", category: "movie" as const },
       { id: "s", category: "series" as const },
-      { id: "c", category: "commentary" as const },
       { id: "v", category: "video_series" as const },
       { id: "o", category: "other" as const },
       { id: "g", category: "game" as const },
     ];
 
-    expect(filterLookupCandidatesByCategory(candidates, "all").map((c) => c.id)).toEqual(["a", "m", "s", "c", "v", "o", "g"]);
-    expect(filterLookupCandidatesByCategory(candidates, "commentary").map((c) => c.id)).toEqual(["a", "m", "s", "c", "v", "o"]);
-    expect(filterLookupCandidatesByCategory(candidates, "video_series").map((c) => c.id)).toEqual(["a", "m", "s", "c", "v", "o"]);
+    expect(filterLookupCandidatesByCategory(candidates, "all").map((c) => c.id)).toEqual(["a", "m", "s", "v", "o", "g"]);
+    expect(filterLookupCandidatesByCategory(candidates, "video_series").map((c) => c.id)).toEqual(["a", "m", "s", "v", "o"]);
     expect(filterLookupCandidatesByCategory(candidates, "anime").map((c) => c.id)).toEqual(["a"]);
     expect(filterLookupCandidatesByCategory(candidates, "movie").map((c) => c.id)).toEqual(["m"]);
     expect(filterLookupCandidatesByCategory(candidates, "series").map((c) => c.id)).toEqual(["s"]);
     expect(filterLookupCandidatesByCategory(candidates, "game").map((c) => c.id)).toEqual(["g"]);
     expect(filterLookupCandidatesByCategory(candidates, "other").map((c) => c.id)).toEqual(["o"]);
 
-    expect(resolveLookupCandidateInitialCategory({ candidateCategory: "anime", categoryFilter: "commentary" })).toBe("commentary");
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "other", categoryFilter: "video_series", lockedDomain: "watch" })).toBe("video_series");
-    expect(resolveLookupCandidateInitialCategory({ candidateCategory: "anime", categoryFilter: "commentary", lockedDomain: "game" })).toBe("game");
+    expect(resolveLookupCandidateInitialCategory({ candidateCategory: "anime", categoryFilter: "video_series", lockedDomain: "game" })).toBe("game");
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "game", categoryFilter: "all", lockedDomain: "watch" })).toBe("anime");
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "movie", categoryFilter: "all" })).toBe("movie");
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "series", categoryFilter: "series" })).toBe("series");

@@ -67,7 +67,7 @@ export const DEFAULT_WORK_LOOKUP_CONFIG: WorkLookupConfig = {
   },
   categoryProviders: { all: ["bangumi", "tmdb", "igdb", "steam", "vndb"], anime: ["bangumi", "tmdb"],
     game: ["igdb", "steam", "bangumi", "vndb"], movie: ["tmdb", "bangumi"], series: ["tmdb", "bangumi"],
-    commentary: ["bangumi", "tmdb"], video_series: ["bangumi", "tmdb"], other: ["bangumi", "tmdb", "igdb", "steam", "vndb"] },
+    video_series: ["bangumi", "tmdb"], other: ["bangumi", "tmdb", "igdb", "steam", "vndb"] },
   enrichTmdbTvEpisodes: true,
   ranking: { hasEpisodesWeight: 40, hasReleaseDateWeight: 15, hasOriginalTitleWeight: 10, hasDualArtworkWeight: 15, hasAnyArtworkWeight: 5, demoteUnmatchedNoise: true },
 };
@@ -86,7 +86,7 @@ const weight = z.number().finite().min(0).max(200);
 const rankingPatch = z.object({ hasEpisodesWeight: weight.optional(), hasReleaseDateWeight: weight.optional(), hasOriginalTitleWeight: weight.optional(),
   hasDualArtworkWeight: weight.optional(), hasAnyArtworkWeight: weight.optional(), demoteUnmatchedNoise: z.boolean().optional() }).strict();
 const categoryOrderPatch = z.object({ all: order.optional(), anime: order.optional(),
-  game: order.optional(), movie: order.optional(), series: order.optional(), commentary: order.optional(), video_series: order.optional(), other: order.optional() }).strict();
+  game: order.optional(), movie: order.optional(), series: order.optional(), video_series: order.optional(), other: order.optional() }).strict();
 export const workLookupConfigPatchSchema = z.object({
   providers: z.object({ bangumi: providerPatch.optional(), steam: providerPatch.optional(), tmdb: providerPatch.optional(), anilist: providerPatch.optional(), igdb: providerPatch.optional(), vndb: providerPatch.optional(), steamgriddb: providerPatch.optional() }).strict().optional(),
   categoryProviders: categoryOrderPatch.optional(), enrichTmdbTvEpisodes: z.boolean().optional(), ranking: rankingPatch.optional(),

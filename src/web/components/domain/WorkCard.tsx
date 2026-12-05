@@ -25,7 +25,6 @@ const CATEGORY_SHORT_LABEL: Record<WorkCategory, string> = {
   movie: "电影",
   series: "剧集",
   anime: "番剧",
-  commentary: "解说",
   video_series: "视频系列",
   other: "其他",
 };
@@ -35,6 +34,7 @@ export interface WorkCardData {
   slug: string;
   title: string;
   category: WorkCategory;
+  isCommentary?: boolean;
   coverUrl: string | null;
   posterUrl: string | null;
   status: WorkStatus;
@@ -163,7 +163,9 @@ function renderWorkBottomStatus(work: WorkCardData): ReactNode {
 
 function renderWorkBottomDetail(work: WorkCardData): ReactNode {
   const isGame = isGameCategory(work.category);
-  const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
+  const categoryLabel = !isGame && work.isCommentary
+    ? `${CATEGORY_SHORT_LABEL[work.category]} · 解说`
+    : CATEGORY_SHORT_LABEL[work.category];
 
   if (
     !isGame &&
@@ -268,7 +270,12 @@ export function WorkCard({
 }: WorkCardProps) {
   const isGame = isGameCategory(work.category);
   const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
-  const isMissingRecording = work.activeVideoStreamCount === 0;
+  const missingRecordingBadge = work.activeVideoStreamCount === 0 ? (
+    <CoverBadge tone="warn" icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}>
+      暂缺录播
+    </CoverBadge>
+  ) : null;
+  const commentaryBadge = !isGame && work.isCommentary ? <CoverBadge tone="default">解说</CoverBadge> : null;
   const bottomBar = renderWorkBottomBar(work);
   const progressPercent = resolveWorkProgressPercent(work);
   const gameProgressSummary = isGame
@@ -288,7 +295,12 @@ export function WorkCard({
         title={work.title}
         fallbackLabel={categoryLabel}
         bottomBar={bottomBar}
-        topLeftBadge={isMissingRecording ? <CoverBadge tone="warn" icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}>暂缺录播</CoverBadge> : null}
+        topLeftBadge={missingRecordingBadge && commentaryBadge ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {missingRecordingBadge}
+            {commentaryBadge}
+          </div>
+        ) : (missingRecordingBadge ?? commentaryBadge)}
         progressPercent={progressPercent}
         progressRevealOnHover
         progressTone={work.status === "paused" ? "muted" : "ok"}

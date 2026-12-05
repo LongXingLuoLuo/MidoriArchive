@@ -82,11 +82,13 @@ interface WorkLookupPickerProps {
 interface SelectedCandidateEntry {
   candidate: WorkLookupCandidate;
   category: WorkCategory;
+  isCommentary: boolean;
 }
 
 interface ManualFormState {
   title: string;
   category: WorkCategory;
+  isCommentary: boolean;
   status: WorkStatus;
   totalEpisodes: string;
   progressSummary: string;
@@ -107,6 +109,7 @@ function createEmptyManualForm(lockedDomain?: WorkDomain): ManualFormState {
   return {
     title: "",
     category: lockedDomain === "game" ? "game" : lockedDomain === "watch" ? "anime" : "game",
+    isCommentary: false,
     status: "in_progress",
     totalEpisodes: "",
     progressSummary: "",
@@ -328,7 +331,7 @@ export function WorkLookupPicker({
       .map((category) => ({
         category,
         count:
-          category === "commentary" || category === "video_series"
+          category === "video_series"
             ? filterLookupCandidatesByCategory(domainScopedResults, category)
                 .length
             : (counts.get(category) ?? 0),
@@ -416,6 +419,7 @@ export function WorkLookupPicker({
         next.set(item.externalRef, {
           candidate: item,
           category: initialCat,
+          isCommentary: false,
         });
       }
       return next;
@@ -430,7 +434,21 @@ export function WorkLookupPicker({
       const entry = prev.get(externalRef);
       if (!entry) return prev;
       const next = new Map(prev);
-      next.set(externalRef, { ...entry, category: nextCategory });
+      next.set(externalRef, {
+        ...entry,
+        category: nextCategory,
+        isCommentary: !isGameCategory(nextCategory) && entry.isCommentary,
+      });
+      return next;
+    });
+  };
+
+  const updateSelectedCommentary = (externalRef: string, isCommentary: boolean) => {
+    setSelectedMap((prev) => {
+      const entry = prev.get(externalRef);
+      if (!entry || isGameCategory(entry.category)) return prev;
+      const next = new Map(prev);
+      next.set(externalRef, { ...entry, isCommentary });
       return next;
     });
   };
@@ -450,7 +468,7 @@ export function WorkLookupPicker({
     const newItems: CreateWorkInput[] = [];
     const existingWorkIds: string[] = [];
 
-    for (const { candidate, category } of selectedMap.values()) {
+    for (const { candidate, category, isCommentary } of selectedMap.values()) {
       if (candidate.existingWorkId) {
         existingWorkIds.push(candidate.existingWorkId);
       } else {
@@ -464,6 +482,7 @@ export function WorkLookupPicker({
         newItems.push({
           title: candidate.title,
           category,
+          isCommentary: !isGameItem && isCommentary,
           aliases: buildAliasesFromCandidate(candidate),
           status: safeStatus,
           totalEpisodes: isGameItem ? null : candidate.totalEpisodes,
@@ -549,6 +568,7 @@ export function WorkLookupPicker({
       {
         title: trimmedTitle,
         category: effectiveCategory,
+        isCommentary: !isGameManual && manualForm.isCommentary,
         aliases: parseAliasesInput(manualForm.aliasesText),
         status: safeStatus,
         totalEpisodes: isGameManual ? null : totalEpisodesValue,
@@ -648,6 +668,7 @@ export function WorkLookupPicker({
                   setManualForm((prev) => ({
                     ...prev,
                     category: nextCat,
+                    isCommentary: !isGameCategory(nextCat) && prev.isCommentary,
                     status: isWorkStatusAllowed(nextCat, prev.status)
                       ? prev.status
                       : "in_progress",
@@ -673,7 +694,7 @@ export function WorkLookupPicker({
               </Select>
             </div>
 
-            <div className="sm:col-span-3 space-y-1">
+           <div className="sm:col-span-3 space-y-1">
               <label className="block text-xs font-medium text-ink-secondary">
                 初始状态
               </label>
@@ -786,6 +807,16 @@ export function WorkLookupPicker({
               />
             </div>
           </div>
+
+          {!isGameCategory(manualCategory) && (
+            <label className="flex items-center gap-2 text-xs font-medium text-ink-secondary">
+              <Checkbox
+                checked={manualForm.isCommentary}
+                onCheckedChange={(checked) => setManualForm((prev) => ({ ...prev, isCommentary: checked === true }))}
+              />
+              解说
+            </label>
+          )}
 
           <div className="border-t border-line pt-4 space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -1325,6 +1356,15 @@ export function WorkLookupPicker({
                             </SelectContent>
                           </Select>
                         </div>
+                        {!isGameCategory(effectiveCategory) && (
+                          <label className="inline-flex items-center gap-2 text-xs font-medium text-ink-secondary">
+                            <Checkbox
+                              checked={selectedEntry?.isCommentary ?? false}
+                              onCheckedChange={(checked) => updateSelectedCommentary(item.externalRef, checked === true)}
+                            />
+                            解说
+                          </label>
+                        )}
                       </div>
                     ) : null}
                   </div>
