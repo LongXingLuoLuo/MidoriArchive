@@ -312,3 +312,40 @@ it("enriches TMDB TV episodes and quietly skips failed details", async () => {
   expect(result.items.find((x) => x.externalRef === "tmdb:tv:2")?.totalEpisodes).toBeNull();
   expect(result.warnings).toEqual([]); expect(calls.some((url) => url.includes("/tv/2?"))).toBe(true);
 });
+
+it.each(["commentary", "video_series"] as const)("queries %s via Bangumi and TMDB multi search", async (category) => {
+  const calls: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("api.bgm.tv/search/subject/")) {
+      return Response.json({
+        list: [{ id: 101, type: 1, name: "专题原名", name_cn: "深度解说合集", air_date: "2025-05-01" }],
+      });
+    }
+    if (url.includes("api.themoviedb.org/3/search/multi")) {
+      return Response.json({
+        results: [
+          { id: 1, media_type: "person", name: "Ignore Person" },
+          { id: 201, media_type: "movie", title: "纪录电影", release_date: "2024-11-01" },
+          { id: 202, media_type: "tv", name: "系列企划", first_air_date: "2025-01-15", genre_ids: [], origin_country: ["CN"] },
+        ],
+      });
+    }
+    if (url.includes("/3/tv/202?")) {
+      return Response.json({ number_of_episodes: 8 });
+    }
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+
+  const result = await lookupExternalWorks({ query: "系列", category, tmdbToken: "token", fetcher });
+  expect(result.warnings).toEqual([]);
+  expect(calls.some((url) => url.includes("api.themoviedb.org/3/search/multi"))).toBe(true);
+  expect(calls.some((url) => url.includes("/3/search/movie") || url.includes("/3/search/tv"))).toBe(false);
+  const bgmCall = calls.find((url) => url.includes("api.bgm.tv/search/subject/"));
+  expect(bgmCall).toBeDefined();
+  expect(new URL(bgmCall!).searchParams.get("type")).toBeNull();
+  expect(result.items.map((x) => x.externalRef)).toEqual(expect.arrayContaining(["bgm:101", "tmdb:movie:201", "tmdb:tv:202"]));
+  expect(result.items.some((x) => x.externalRef.includes(":1") && x.title === "Ignore Person")).toBe(false);
+  expect(result.items.find((x) => x.externalRef === "tmdb:tv:202")?.totalEpisodes).toBe(8);
+});

@@ -42,10 +42,10 @@
 
 ## 2. 核心业务规则与不变量
 
-### 2.1 作品分域、5 类分类与双图规范
-- **严格 5 类 `works.category` 映射双域 `WorkDomain`**：
-  - **影音域（`watch`）**：`anime`（番剧，默认按季建档）| `movie`（电影 / 剧场版）| `series`（剧集 / 纪录片）| `other`（非游戏兜底）
-  - **游戏域（`game`）**：`game`（游戏）
+### 2.1 作品分域、7 类分类与双图规范
+- **严格 7 类 `works.category` 映射双域 `WorkDomain`**：
+  - **影音域（`watch`，6 类）**：`anime`（番剧，默认按季建档）| `movie`（电影 / 剧场版）| `series`（剧集 / 纪录片）| `commentary`（解说）| `video_series`（视频系列）| `other`（非游戏兜底）
+  - **游戏域（`game`，1 类）**：`game`（游戏）
 - **双图分离与原图存储**：外部检索建档自动分离写入横图 `cover_url` 与竖图 `poster_url`；所有外链图片统一存储不带 `@` 缩放参数的 `https://` 原图。
 
 ### 2.2 `L0–L4` 落点与多段录播（Multipart）分组规则
@@ -114,7 +114,7 @@
 | # | 表名 | 主键 / 关键唯一与索引约束 | 核心职责与关键不变量 |
 | --- | --- | --- | --- |
 | 1 | `live_sessions` | PK: `live_id` · IDX: `(streamer_uid, is_finish, start_ms)`, `(stream_date, start_ms)` | 实时直播原始台账（源：`webhook` / `bili_poll` / `danmakus`）；维护 10 分钟断流合并、`is_finish` 与 `title_history_json`。 |
-| 2 | `works` | PK: `id` · UQ: `slug`, `external_ref` · IDX: `(category, status)` | 物理单表作品库（`watch` 4 类 + `game` 1 类）；维护双域差异化 `status`、互斥进度字段、横竖双图与 `search_text`。 |
+| 2 | `works` | PK: `id` · UQ: `slug`, `external_ref` · IDX: `(category, status)` | 物理单表作品库（`watch` 6 类 + `game` 1 类）；维护双域差异化 `status`、互斥进度字段、横竖双图与 `search_text`。 |
 | 3 | `streams` | PK: `id` · UQ: `external_live_id` · IDX: `(status, stream_date, start_time)` | 直播业务场次（`draft` / `published` / `archived`）；`external_live_id` 对应 `live_sessions.live_id`，承载 `quick_tags_json` 与 `ai_draft_json`。 |
 | 4 | `stream_works` | PK: `(stream_id, work_id)` · IDX: `(work_id, stream_id)` | 场次 ↔ 作品双向多对多关联（双外键 `ON DELETE CASCADE`）；影音可选填 `episode_end` 推进作品集数，游戏仅用 `progress_note`。 |
 | 5 | `stream_videos` | PK: `id` · UQ: `(stream_id, bvid)` · IDX: `(stream_id, availability, created_at)`, `(bvid)`, `(uploader_uid)` | 场次完整录播池（外键 `ON DELETE CASCADE`）；维护 `part_index`/`part_label` 分段、`pages_json`、`work_anchors_json`（`L0–L4`）、`chapter_notes_json`、`availability` 与 `last_checked_at`。 |

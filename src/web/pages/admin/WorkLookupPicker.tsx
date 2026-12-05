@@ -36,11 +36,13 @@ import {
   WORK_CATEGORIES,
   WORK_LOOKUP_PROVIDER_LABEL,
   extractErrorMessage,
+  filterLookupCandidatesByCategory,
   getWorkCategoryLabel,
   getWorkStatusLabel,
   inferEpisodeEndFromRange,
   isAbortError,
   parseAliasesInput,
+  resolveLookupCandidateInitialCategory,
 } from "@/web/pages/admin/adminUtils";
 
 const PROVIDER_ORDER: readonly WorkLookupProvider[] = [
@@ -325,15 +327,19 @@ export function WorkLookupPicker({
       .filter((cat) => (counts.get(cat) ?? 0) > 0 || categoryFilter === cat)
       .map((category) => ({
         category,
-        count: counts.get(category) ?? 0,
+        count:
+          category === "commentary" || category === "video_series"
+            ? filterLookupCandidatesByCategory(domainScopedResults, category)
+                .length
+            : (counts.get(category) ?? 0),
       }));
   }, [domainScopedResults, isLockedGame, selectableCategories, categoryFilter]);
 
   const categoryMatchedResults = useMemo(
     () =>
-      isLockedGame || categoryFilter === "all"
+      isLockedGame
         ? domainScopedResults
-        : domainScopedResults.filter((item) => item.category === categoryFilter),
+        : filterLookupCandidatesByCategory(domainScopedResults, categoryFilter),
     [domainScopedResults, isLockedGame, categoryFilter],
   );
 
@@ -402,11 +408,11 @@ export function WorkLookupPicker({
           toast.error("单次最多批量勾选 30 部作品，请先提交当前选择");
           return prev;
         }
-        const initialCat: WorkCategory = isLockedGame
-          ? "game"
-          : isLockedWatch && isGameCategory(item.category)
-            ? "anime"
-            : item.category;
+        const initialCat = resolveLookupCandidateInitialCategory({
+          candidateCategory: item.category,
+          categoryFilter,
+          lockedDomain,
+        });
         next.set(item.externalRef, {
           candidate: item,
           category: initialCat,

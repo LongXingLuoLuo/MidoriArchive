@@ -26,7 +26,7 @@ export const siteConfig = {
   trackedUpRoles: { archiver: { label: "录播员" }, clipper: { label: "切片员" } } satisfies Record<TrackedUpRole, { label: string }>,
   workCategories: {
     game: { label: "游戏" }, anime: { label: "番剧" }, movie: { label: "电影" },
-    series: { label: "剧集 / 纪录片" }, other: { label: "其他" },
+    series: { label: "剧集 / 纪录片" }, commentary: { label: "解说" }, video_series: { label: "视频系列" }, other: { label: "其他" },
   } satisfies Record<WorkCategory, { label: string }>,
   workStatuses: {
     in_progress: { label: "正在看" }, completed: { label: "已看完" }, paused: { label: "已搁置" }, recurring: { label: "常驻" },

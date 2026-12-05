@@ -46,6 +46,8 @@ const CATEGORY_TABS: ReadonlyArray<{ key: CategoryFilter; label: string }> = [
   { key: "anime", label: "番剧" },
   { key: "movie", label: "电影" },
   { key: "series", label: "剧集" },
+  { key: "commentary", label: "解说" },
+  { key: "video_series", label: "视频系列" },
   { key: "other", label: "其他" },
 ];
 

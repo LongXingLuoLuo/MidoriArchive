@@ -1,9 +1,9 @@
 export type ThemeId = "light" | "dark";
-export const WORK_CATEGORY_VALUES = ["game", "movie", "series", "anime", "other"] as const;
+export const WORK_CATEGORY_VALUES = ["game", "movie", "series", "anime", "commentary", "video_series", "other"] as const;
 export type WorkCategory = (typeof WORK_CATEGORY_VALUES)[number];
 export const WORK_DOMAIN_VALUES = ["watch", "game"] as const;
 export type WorkDomain = (typeof WORK_DOMAIN_VALUES)[number];
-export const WATCH_CATEGORY_VALUES = ["anime", "movie", "series", "other"] as const;
+export const WATCH_CATEGORY_VALUES = ["anime", "movie", "series", "commentary", "video_series", "other"] as const;
 export type WatchCategory = (typeof WATCH_CATEGORY_VALUES)[number];
 export const GAME_CATEGORY_VALUES = ["game"] as const;
 export type GameCategory = (typeof GAME_CATEGORY_VALUES)[number];

@@ -67,10 +67,10 @@ describe("foundation", () => {
     expect(siteConfig.defaultTheme).toBe("light");
     expect(siteConfig.themes.map((theme) => theme.id)).toEqual(["light", "dark"]);
     expect(siteConfig.themes.map((theme) => theme.id)).toContain(siteConfig.defaultTheme);
-    expect(Object.keys(siteConfig.workCategories).sort()).toEqual(["game", "anime", "movie", "series", "other"].sort());
+    expect(Object.keys(siteConfig.workCategories).sort()).toEqual(["game", "anime", "movie", "series", "commentary", "video_series", "other"].sort());
     expect(Object.keys(siteConfig.workStatuses).sort()).toEqual(["in_progress", "completed", "recurring", "paused"].sort());
     for (const dictionary of [siteConfig.workCategories, siteConfig.workStatuses, siteConfig.watchStatuses, siteConfig.gameStatuses]) {
-      for (const entry of Object.values(dictionary)) expect(entry.label).toBeTruthy();
+      for (const entry of Object.values(dictionary)) expect(entry.label.trim().length).toBeGreaterThan(0);
     }
   });
 

@@ -121,7 +121,7 @@ async function steam(query: string, fetcher: Fetcher, config: WorkLookupConfig):
 }
 
 async function tmdb(query: string, category: WorkCategory | "all", token: string, fetcher: Fetcher, config: WorkLookupConfig): Promise<WorkLookupCandidate[]> {
-  const kind = category === "all" || category === "other" ? "multi" : category === "movie" ? "movie" : "tv";
+  const kind = category === "movie" ? "movie" : category === "series" || category === "anime" ? "tv" : "multi";
   const result = await json(fetcher, `${config.providers.tmdb.apiBaseUrl ?? "https://api.themoviedb.org"}/3/search/${kind}?query=${encodeURIComponent(query)}&language=zh-CN&page=1`,
     { Authorization: `Bearer ${token}`, Accept: "application/json" });
   const results: Item[] = Array.isArray(result.results) ? result.results : [];

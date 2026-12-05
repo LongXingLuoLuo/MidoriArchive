@@ -39,6 +39,7 @@ import {
   WORK_CATEGORIES,
   WORK_LOOKUP_PROVIDER_LABEL,
   extractErrorMessage,
+  filterLookupCandidatesByCategory,
   getWorkCategoryLabel,
   isAbortError,
 } from "@/web/pages/admin/adminUtils";
@@ -134,15 +135,15 @@ export function WorkRebindSourceModal({
       (cat) => (counts.get(cat) ?? 0) > 0 || categoryFilter === cat,
     ).map((category) => ({
       category,
-      count: counts.get(category) ?? 0,
+      count:
+        category === "commentary" || category === "video_series"
+          ? filterLookupCandidatesByCategory(results, category).length
+          : (counts.get(category) ?? 0),
     }));
   }, [results, categoryFilter]);
 
   const categoryMatchedResults = useMemo(
-    () =>
-      categoryFilter === "all"
-        ? results
-        : results.filter((item) => item.category === categoryFilter),
+    () => filterLookupCandidatesByCategory(results, categoryFilter),
     [results, categoryFilter],
   );
 

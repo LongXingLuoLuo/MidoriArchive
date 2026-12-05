@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { app } from "../src/server/index";
 import { setWorkLookupFetcherForTest } from "../src/server/services/workLookup";
 import { setWorkArtworkFetcherForTest } from "../src/server/services/workArtwork";
+import { DEFAULT_WORK_LOOKUP_CONFIG, WORK_LOOKUP_CONFIG_KEY } from "../src/server/services/siteSettings";
 import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => { setWorkLookupFetcherForTest(); setWorkArtworkFetcherForTest(); });
@@ -36,10 +37,12 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
     expect(artwork.data.item.portraits[0].url).toBe("https://images.example/a.jpg");
     expect(calls.every((url) => url.startsWith("https://proxy.example/"))).toBe(true);
     expect((await request("GET", "/settings/work-lookup")).data.customized).toBe(true);
-    const orders = { game: ["steam"], movie: ["tmdb"], series: ["bangumi"], anime: ["bangumi", "tmdb"], other: [] };
+    const orders = { game: ["steam"], movie: ["tmdb"], series: ["bangumi"], anime: ["bangumi", "tmdb"], commentary: ["tmdb", "bangumi"], video_series: ["bangumi"], other: [] };
     expect((await request("PUT", "/settings/work-lookup", { categoryProviders: orders })).data.config.categoryProviders).toMatchObject(orders);
     expect((await request("GET", "/settings/work-lookup")).data.config.categoryProviders).toMatchObject(orders);
     expect((await request("PUT", "/settings/work-lookup", { categoryProviders: { game: ["steam", "steam"] } })).status).toBe(400);
+    expect((await request("PUT", "/settings/work-lookup", { categoryProviders: { commentary: ["bangumi", "bangumi"] } })).status).toBe(400);
+    expect((await request("PUT", "/settings/work-lookup", { categoryProviders: { video_series: ["tmdb", "tmdb"] } })).status).toBe(400);
     const reset = await request("DELETE", "/settings/work-lookup");
     expect(reset.data).toMatchObject({ customized: false, updatedAt: null });
     expect(reset.data.config.categoryProviders.game).not.toEqual(orders.game);
@@ -54,5 +57,37 @@ it("validates and persists settings, applies proxy configuration to both APIs, a
       expect((await request("DELETE", path)).data).toMatchObject({ customized: false, updatedAt: null });
       expect((await request("GET", path)).data.customized).toBe(false);
     }
+  } finally { db.close(); }
+});
+
+it("fills commentary and video_series defaults when persisted work-lookup JSON omits them", async () => {
+  const db = createTestDb();
+  try {
+    const legacy = {
+      providers: { bangumi: { enabled: false } },
+      categoryProviders: {
+        all: ["tmdb", "bangumi"],
+        game: ["steam"],
+        movie: ["tmdb"],
+        series: ["bangumi"],
+        anime: ["bangumi"],
+        other: ["tmdb"],
+      },
+    };
+    db.sqlite.prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, ?)")
+      .run(WORK_LOOKUP_CONFIG_KEY, JSON.stringify(legacy), "2026-01-01T00:00:00.000Z");
+
+    const response = await app.request("/api/admin/settings/work-lookup", {}, {
+      db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true",
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json() as any;
+    expect(body.customized).toBe(true);
+    expect(body.config.providers.bangumi.enabled).toBe(false);
+    expect(body.config.categoryProviders).toEqual({
+      ...legacy.categoryProviders,
+      commentary: DEFAULT_WORK_LOOKUP_CONFIG.categoryProviders.commentary,
+      video_series: DEFAULT_WORK_LOOKUP_CONFIG.categoryProviders.video_series,
+    });
   } finally { db.close(); }
 });

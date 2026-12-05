@@ -199,3 +199,118 @@ it("creates and updates recording parts and persists explicit work exclusions", 
     expect(await getVideo()).toMatchObject([{ id: video.id, ...full, workAnchors }]);
   } finally { db.close(); }
 });
+
+it("manages commentary and video_series works with watch-domain validation and game mutual exclusion", async () => {
+  const db = createTestDb();
+  try {
+    const req = async (method: string, path: string, body?: unknown, expected = 200) => {
+      const r = await app.request(`/api/admin${path}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
+      const data = await r.json() as any;
+      expect(r.status, JSON.stringify(data)).toBe(expected);
+      return data;
+    };
+
+    const commentary = (await req("POST", "/works", {
+      title: "解说合集",
+      category: "commentary",
+      totalEpisodes: 12,
+      currentEpisode: 3,
+      progressSummary: "should be cleared",
+    }, 201)).item;
+    expect(commentary).toMatchObject({
+      category: "commentary",
+      status: "in_progress",
+      currentEpisode: 3,
+      totalEpisodes: 12,
+      progressSummary: null,
+    });
+
+    const videoSeries = (await req("POST", "/works", {
+      title: "视频企划",
+      category: "video_series",
+      totalEpisodes: 8,
+      progressSummary: "ignored",
+    }, 201)).item;
+    expect(videoSeries).toMatchObject({
+      category: "video_series",
+      status: "in_progress",
+      currentEpisode: null,
+      totalEpisodes: 8,
+      progressSummary: null,
+    });
+
+    // Persistence and filtering
+    expect((await req("GET", `/works/${commentary.id}`)).item).toMatchObject({ id: commentary.id, category: "commentary", currentEpisode: 3 });
+    expect((await req("GET", "/works?category=commentary")).items.map((x: any) => x.id)).toEqual([commentary.id]);
+    expect((await req("GET", "/works?category=video_series")).items.map((x: any) => x.id)).toEqual([videoSeries.id]);
+    expect((await req("GET", "/works?group=watch")).items.map((x: any) => x.id).sort()).toEqual([commentary.id, videoSeries.id].sort());
+    expect((await req("GET", "/works?group=game")).items).toHaveLength(0);
+
+    // Watch-domain status validation (rejects recurring on POST, PATCH, batch)
+    for (const category of ["commentary", "video_series"] as const) {
+      await req("POST", "/works", { title: `Bad ${category}`, category, status: "recurring" }, 400);
+      await req("POST", "/works/batch", { items: [{ title: `Bad batch ${category}`, category, status: "recurring" }] }, 400);
+    }
+    for (const workItem of [commentary, videoSeries]) {
+      for (const validStatus of ["in_progress", "completed", "paused"] as const) {
+        expect((await req("PATCH", `/works/${workItem.id}`, { status: validStatus })).item.status).toBe(validStatus);
+      }
+      await req("PATCH", `/works/${workItem.id}`, { status: "recurring" }, 400);
+    }
+
+    // Editing and persistence across re-reads
+    await req("PATCH", `/works/${videoSeries.id}`, {
+      title: "视频企划·改",
+      status: "paused",
+      currentEpisode: 5,
+      totalEpisodes: 10,
+      progressSummary: "still ignored",
+    });
+    expect((await req("GET", `/works/${videoSeries.id}`)).item).toMatchObject({
+      title: "视频企划·改",
+      category: "video_series",
+      status: "paused",
+      currentEpisode: 5,
+      totalEpisodes: 10,
+      progressSummary: null,
+    });
+
+    // Mutual exclusion with game: reclassifying commentary -> game clears episode fields & linked episodeEnd
+    const stream = (await req("POST", "/streams", { title: "Stream", streamDate: "2026-05-02", status: "published" }, 201)).item;
+    await req("PUT", `/streams/${stream.id}/works/${commentary.id}`, { episodeEnd: 6 });
+    expect((await req("GET", `/works/${commentary.id}`)).item.currentEpisode).toBe(6);
+
+    const asGame = (await req("PATCH", `/works/${commentary.id}`, {
+      category: "game",
+      status: "recurring",
+      progressSummary: "  二周目  ",
+    })).item;
+    expect(asGame).toMatchObject({
+      category: "game",
+      status: "recurring",
+      currentEpisode: null,
+      totalEpisodes: null,
+      progressSummary: "二周目",
+    });
+    expect(db.sqlite.prepare("SELECT episode_end FROM stream_works WHERE work_id=?").get(commentary.id)?.episode_end).toBeNull();
+    expect((await req("GET", `/streams/${stream.id}`)).item.works[0].episodeEnd).toBeNull();
+
+    // Reclassifying game -> video_series rejects recurring, and clears progressSummary with valid watch status
+    await req("PATCH", `/works/${commentary.id}`, { category: "video_series" }, 400);
+    const backToWatch = (await req("PATCH", `/works/${commentary.id}`, {
+      category: "video_series",
+      status: "in_progress",
+      totalEpisodes: 15,
+    })).item;
+    expect(backToWatch).toMatchObject({
+      category: "video_series",
+      status: "in_progress",
+      progressSummary: null,
+      totalEpisodes: 15,
+    });
+    expect((await req("GET", "/works?category=video_series")).items.map((x: any) => x.id).sort()).toEqual([commentary.id, videoSeries.id].sort());
+  } finally { db.close(); }
+});

@@ -5,6 +5,7 @@ import {
   WATCH_STATUS_VALUES,
   WORK_CATEGORY_VALUES,
   WORK_STATUS_VALUES,
+  isGameCategory,
 } from "@/shared/types";
 import type {
   BilibiliVideoLookupResult,
@@ -16,6 +17,8 @@ import type {
   WatchWorkStatus,
   WorkAnchor,
   WorkArtworkProvider,
+  WorkCategory,
+  WorkDomain,
   WorkLookupProvider,
   WorkStatus,
 } from "@/shared/types";
@@ -122,6 +125,38 @@ export function getWorkCategoryLabel(cat: string): string {
     (siteConfig.workCategories as Record<string, { label: string }>)[cat]
       ?.label ?? cat
   );
+}
+
+export function filterLookupCandidatesByCategory<
+  T extends { category: WorkCategory },
+>(items: readonly T[], categoryFilter: WorkCategory | "all"): T[] {
+  if (categoryFilter === "all") {
+    return [...items];
+  }
+  if (categoryFilter === "commentary" || categoryFilter === "video_series") {
+    return items.filter((item) => !isGameCategory(item.category));
+  }
+  return items.filter((item) => item.category === categoryFilter);
+}
+
+export function resolveLookupCandidateInitialCategory(input: {
+  candidateCategory: WorkCategory;
+  categoryFilter: WorkCategory | "all";
+  lockedDomain?: WorkDomain;
+}): WorkCategory {
+  if (input.lockedDomain === "game") {
+    return "game";
+  }
+  if (
+    input.categoryFilter === "commentary" ||
+    input.categoryFilter === "video_series"
+  ) {
+    return input.categoryFilter;
+  }
+  if (input.lockedDomain === "watch" && isGameCategory(input.candidateCategory)) {
+    return "anime";
+  }
+  return input.candidateCategory;
 }
 
 export function isAbortError(err: unknown): boolean {

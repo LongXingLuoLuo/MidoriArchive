@@ -79,7 +79,7 @@ it("publishes only safe archives, statistics, anchors and calendar results", asy
       return { status: r.status, body: await r.json() as any };
     };
     const list = (await get("/works?category=game")).body;
-    expect(list.counts).toEqual({ all: 5, game: 1, movie: 1, series: 1, anime: 1, other: 1 });
+    expect(list.counts).toEqual({ all: 5, game: 1, movie: 1, series: 1, anime: 1, commentary: 0, video_series: 0, other: 1 });
     expect(list.statusCounts).toEqual({ all: 5, paused: 1, completed: 1, in_progress: 3, recurring: 0 });
     expect(list.items[0]).toMatchObject({ status: "paused", progressSummary: "第三章" });
     const game = (await get("/works?group=game&status=completed")).body;
@@ -193,5 +193,117 @@ it("selects the relevant multipart anchor and excludes fully unrelated streams f
       expect.objectContaining({ slug: "excluded", streamCount: 1, activeVideoStreamCount: 0 }),
     ]));
     expect((await get("/works?hasActiveVideo=1")).items.map((item: { slug: string }) => item.slug)).toEqual(["relevant"]);
+  } finally { db.close(); }
+});
+
+it("creates and queries commentary and video_series works across counts, search, details, and episodeEnd progress", async () => {
+  const db = createTestDb();
+  try {
+    const adminReq = async (method: string, path: string, body?: unknown, expected = 201) => {
+      const response = await app.request(`/api/admin${path}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
+      const data = await response.json() as any;
+      expect(response.status, JSON.stringify(data)).toBe(expected);
+      return data;
+    };
+    const getPublic = async (path: string) => {
+      const response = await app.request(`/api/public${path}`, {}, { db: db.db, sqlite: db.sqlite });
+      expect(response.status).toBe(200);
+      return await response.json() as any;
+    };
+
+    const anime = (await adminReq("POST", "/works", { title: "番剧样本", category: "anime" })).item;
+    const game = (await adminReq("POST", "/works", { title: "游戏样本", category: "game", progressSummary: "第三关" })).item;
+    const commentary = (await adminReq("POST", "/works", {
+      title: "十万个为什么解说",
+      aliases: ["深度影评系列"],
+      category: "commentary",
+      totalEpisodes: 10,
+    })).item;
+    const videoSeries = (await adminReq("POST", "/works", {
+      title: "周末杂谈视频系列",
+      aliases: ["WeekendVlog"],
+      category: "video_series",
+      totalEpisodes: 6,
+    })).item;
+
+    const stream = (await adminReq("POST", "/streams", {
+      title: "解说与视频系列回看",
+      streamDate: "2026-05-01",
+      status: "published",
+      works: [
+        { workId: commentary.id, episodeEnd: 4, progressNote: "EP3-4" },
+        { workId: videoSeries.id, episodeEnd: 2 },
+      ],
+    })).item;
+    expect(stream.id).toBeTruthy();
+
+    const expectedFullCounts = {
+      all: 4, game: 1, movie: 0, series: 0, anime: 1, commentary: 1, video_series: 1, other: 0,
+    };
+    expect((await getPublic("/works")).counts).toEqual(expectedFullCounts);
+    expect((await getPublic("/works?group=watch")).counts).toEqual({
+      ...expectedFullCounts,
+      all: 3,
+      game: 0,
+    });
+    expect((await getPublic("/works?group=game")).counts).toEqual({
+      all: 1, game: 1, movie: 0, series: 0, anime: 0, commentary: 0, video_series: 0, other: 0,
+    });
+
+    const commentaryList = await getPublic("/works?category=commentary");
+    expect(commentaryList.counts).toEqual(expectedFullCounts);
+    expect(commentaryList.items).toHaveLength(1);
+    expect(commentaryList.items[0]).toMatchObject({
+      id: commentary.id,
+      category: "commentary",
+      currentEpisode: 4,
+      totalEpisodes: 10,
+      progressSummary: null,
+      streamCount: 1,
+    });
+
+    const seriesList = await getPublic("/works?category=video_series");
+    expect(seriesList.counts).toEqual(expectedFullCounts);
+    expect(seriesList.items).toHaveLength(1);
+    expect(seriesList.items[0]).toMatchObject({
+      id: videoSeries.id,
+      category: "video_series",
+      currentEpisode: 2,
+      totalEpisodes: 6,
+      progressSummary: null,
+      streamCount: 1,
+    });
+
+    expect((await getPublic("/works?q=深度影评")).items.map((x: any) => x.id)).toEqual([commentary.id]);
+    expect((await getPublic("/works?group=watch&category=video_series&q=WeekendVlog")).items.map((x: any) => x.id)).toEqual([videoSeries.id]);
+    expect((await getPublic("/works?category=commentary&q=WeekendVlog")).items).toHaveLength(0);
+    expect(anime.id && game.id).toBeTruthy();
+
+    const commentaryDetail = (await getPublic(`/works/${commentary.slug}`)).item;
+    expect(commentaryDetail.work).toMatchObject({
+      id: commentary.id,
+      category: "commentary",
+      currentEpisode: 4,
+      totalEpisodes: 10,
+      progressSummary: null,
+    });
+    expect(commentaryDetail.streams).toMatchObject([
+      { streamId: stream.id, episodeEnd: 4, progressNote: "EP3-4" },
+    ]);
+
+    const seriesDetail = (await getPublic(`/works/${videoSeries.slug}`)).item;
+    expect(seriesDetail.work).toMatchObject({
+      id: videoSeries.id,
+      category: "video_series",
+      currentEpisode: 2,
+      totalEpisodes: 6,
+      progressSummary: null,
+    });
+    expect(seriesDetail.streams).toMatchObject([
+      { streamId: stream.id, episodeEnd: 2, progressNote: null },
+    ]);
   } finally { db.close(); }
 });

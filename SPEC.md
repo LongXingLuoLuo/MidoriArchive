@@ -87,7 +87,7 @@
 
 | 分册路径 | 核心内容 |
 | --- | --- |
-| [`spec/data-model.md`](./spec/data-model.md) | 15 张核心表实体关系（含 `live_sessions` 及 `admin_users`、`admin_login_codes`、`admin_audit_logs`）、`watch`/`game` 双域 5 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
+| [`spec/data-model.md`](./spec/data-model.md) | 15 张核心表实体关系（含 `live_sessions` 及 `admin_users`、`admin_login_codes`、`admin_audit_logs`）、`watch`/`game` 双域 7 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
 | [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 5 入口、作品详情弹窗/独立页双态与双 Tab（`RecordingCard` + `ClipCollectionPanel`）、直播详情双 Tab、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿与任务面板）及粉丝协助预留契约。 |
 | [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 基座、`ui`/`domain`/`admin` 共享组件层与 `/dev/components`、反馈与容器对照表、交互 4 铁律、三层 Token 亮/暗双主题纪律，以及 B 站图片压缩与海外作品图代理容错规范。 |
 | [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库架构分工、已落地的直播追踪底座（Webhook + 2min 兜底轮询 + 历史抢救），以及 S3 阶段 `MidoriArchive` 侧服务端接口交付契约。 |
