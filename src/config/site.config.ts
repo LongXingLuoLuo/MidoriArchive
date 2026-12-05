@@ -48,7 +48,7 @@ export const DEFAULT_ABOUT_PAGE_CONFIG: AboutPageConfig = {
   streamerRoomId: siteConfig.streamerRoomId,
   streamerAvatarUrl: null,
   introBody:
-    `${siteConfig.aboutPurpose}\n\n过去 B 站上由同好手工维护的「${siteConfig.streamerName}」看剧整理专栏因精力负担较重而停更；本站希望以更轻量的整理方式接棒，把看剧、看番、看电影与打游戏的补档脉络持续保存下来，方便同好随时按作品与日期回看。`,
+    `过去 B 站上由同好手工维护的「${siteConfig.streamerName}」看剧补档整理专栏因精力负担较重而停更；本站希望以更轻量的整理方式接棒，把看剧、看番、看电影与打游戏的直播与补档脉络持续保存下来，方便同好随时按作品与日期回看。`,
   principles: [...siteConfig.aboutPrinciples],
   showStats: true,
   creditsIntro: "感谢长期留存完整录播与剪辑精彩切片的各位 UP 主；本站仅提供直达 B 站原稿与个人主页的外链。",
