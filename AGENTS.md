@@ -9,7 +9,7 @@
 | --- | --- |
 | [`SPEC.md`](./SPEC.md) | 顶层基线：合规红线、Non-Goals、技术栈、路由拓扑与跨仓库边界 |
 | [`spec/data-model.md`](./spec/data-model.md) | 15 张 SQLite 核心表职责、双域（`watch` / `game`）互斥约束、`L0–L4` 落点与多段录播、`blocklist` 联动清理、`published` 场次保护 |
-| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 5 入口与弹窗/独立页双态详情、后台审核收件箱与子面板、粉丝协助预留契约 |
+| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台导航（首页/影音/游戏/直播记录/更多）与弹窗/独立页双态详情、后台审核收件箱与子面板、粉丝反馈与协助契约 |
 | [`spec/design-system.md`](./spec/design-system.md) | 三层 CSS Design Tokens（亮/暗双主题）、共享组件层（`ui` / `domain` / `admin`）、交互 4 铁律与 Code Review 否决红线 |
 | [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker`（国内 VPS）↔ `MidoriArchive` 跨仓库分工、已落地接口与 S3 服务端契约 |
 | [`spec/self-hosted-migration-plan.md`](./spec/self-hosted-migration-plan.md) | 纯自托管架构（Bun + SQLite WAL + Docker + Caddy）、多协管鉴权审计、海外图片缓存代理与运维设计归档 |
@@ -34,7 +34,7 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 | 变量名 | 用途与说明 |
 | --- | --- |
 | `PORT` | 本地监听端口（默认 `3080`；Docker Compose 容器内固定监听 `3080`） |
-| `DATA_DIR` | 本地数据目录（默认 `./data`；Docker Compose 容器内固定挂载 `/app/data`，存放 `midori.sqlite` 与 `image-cache/`） |
+| `DATA_DIR` | 本地数据目录（默认 `./data`；Docker Compose 容器内固定挂载 `/app/data`，存放 `midori.sqlite`、`image-cache/` 与 `site-assets/`） |
 | `SESSION_SECRET` | **生产必填**：后台会话 Cookie 及一次性登录码 HMAC 签名密钥（建议 `openssl rand -hex 32`） |
 | `ADMIN_OWNER_UIDS` | **生产必填**：主管理员（`owner`）B 站数字 UID 列表，多个以英文逗号分隔 |
 | `ADMIN_FALLBACK_PASSWORD` | 主管理员高强度应急登录口令；留空则禁用应急登录 |
@@ -47,8 +47,9 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 | `IMAGE_CACHE_MAX_MB` | 海外作品图本地磁盘缓存上限，单位 MB（默认 `1024`） |
 | `TRUST_PROXY` | 是否信任反代转发头（仅在可信 Caddy 反向代理后启用，默认 `true`） |
 | `DEV_BYPASS_ACCESS` | 仅非生产环境可启用本地开发鉴权跳过；生产环境必须保持 `false` |
-
-> 注：`TURNSTILE_SECRET_KEY` 与 `IP_HASH_SALT` 为 S4 粉丝协助接口预留变量，当前未启用。
+| `TURNSTILE_SECRET_KEY` | 可选：Cloudflare Turnstile 服务端密钥（留空则仅启用内置站内挑战验证） |
+| `TURNSTILE_SITE_KEY` | 可选：Cloudflare Turnstile 前端站点公钥（与 `TURNSTILE_SECRET_KEY` 成对使用） |
+| `IP_HASH_SALT` | 可选：粉丝反馈 `ip_hash` 专用加盐（留空时回退到 `SESSION_SECRET`） |
 
 ## 4. 不可违背的工程与业务红线
 
@@ -62,7 +63,7 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
    - B 站图片继续浏览器直连并附带 `referrerPolicy="no-referrer"`，通过 `CoverMedia` / `UploaderAvatar` 按档位生成响应式变体与原图降级兜底（封面类严禁追加 `1c` 裁切）；海外 8 个白名单图床域名（`image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co`、`images.igdb.com`、`cdn2.steamgriddb.com`、`cdn.steamgriddb.com`、`t.vndb.org`，以 `src/shared/mediaProxy.ts` 为唯一真相）的作品图在前端渲染层由 `resolveArtworkDisplayUrl` 透明改写为同域 `/api/media/proxy?url=...`，经服务端磁盘缓存代理加速加载。
 4. **前端组件复用与双主题 Token 纪律**：
    - 必须优先复用 `src/web/components/{ui,domain,admin}/` 标准件与业务组件（开发态可在 `/dev/components` 实时预览核对），严禁手搓基础弹窗/下拉/表单控件。
-   - 严格遵循 `primitive.css → semantic.css → component.css` 三层语义变量，保持**亮色 / 暗色双主题**兼容；**严禁**硬编码色值（`#hex`/`rgb`/`hsl`/`oklch`）、Tailwind 裸调色板类、用 Emoji 充当 UI 图标，或调用 `window.alert|confirm|prompt`。
+   - 严格遵循 `primitive.css → palettes/*.css → semantic.css → component.css` 三层语义变量，保持**亮色 / 暗色双主题**兼容；**严禁**硬编码色值（`#hex`/`rgb`/`hsl`/`oklch`）、Tailwind 裸调色板类、用 Emoji 充当 UI 图标，或调用 `window.alert|confirm|prompt`。
 5. **SQLite Schema 唯一真相、双域互斥与 `camelCase` JSON 契约**：
    - **15 张核心表**（含 `admin_users`、`admin_login_codes`、`admin_audit_logs`）的精确列与索引以 `src/server/db/schema.ts` 为唯一真相；DTO 与 JSON 列结构以 `src/shared/types.ts` 为准；多段录播分组与缺段检测见 `src/shared/videoSources.ts`。
    - 游戏域（`category = 'game'`）强制清空集数字段（`current_episode`、`total_episodes`、`episode_end`），影音域强制清空 `progress_summary`。
@@ -74,8 +75,8 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 ## 5. 前端页面与 API 路由族速览
 
 ### 前端 SPA 路由（`src/web/App.tsx`）
-- **公开前台**：`/`（影音库，支持 `?work=<slug>` 弹窗）· `/games`（游戏库，支持 `?work=<slug>` 弹窗）· `/search`（全站聚合搜索与收藏/最近在看在玩概览）· `/works/:slug`（作品独立详情页）· `/streams`（直播列表/日历，支持 `?stream=<id>` 弹窗）· `/about`（关于与致谢）。
-- **管理与开发**：`/admin`（收件箱、`/admin/works` 作品、`/admin/tracked-ups` 跟踪 UP、`/admin/contributors` 贡献者、`/admin/blocklist` 黑名单、`/admin/users` 协管与登录码管理、`/admin/audit-logs` 操作审计日志、`/admin/settings` 设置）· `/dev/components`（仅 `import.meta.env.DEV` 挂载的组件画廊）。
+- **公开前台**：`/`（首页，全站聚合搜索、我的收藏、最近在看在玩与随机作品盲盒；兼容旧影音筛选 Query 重定向 `/watch`）· `/watch`（影音库，支持 `?work=<slug>` 弹窗）· `/games`（游戏库，支持 `?work=<slug>` 弹窗）· `/search`（兼容重定向至 `/`）· `/works/:slug`（作品独立详情页）· `/streams`（直播列表/日历，支持 `?stream=<id>` 弹窗）· `/about`（关于本站）· `/credits`（致谢名单）· `/faq`（常见问题与声明）。
+- **管理与开发**：`/admin`（收件箱、`/admin/suggestions` 粉丝反馈、`/admin/works` 作品、`/admin/tracked-ups` 跟踪 UP、`/admin/contributors` 贡献者、`/admin/blocklist` 黑名单、`/admin/users` 协管与登录码管理、`/admin/about-editor` 关于页编辑、`/admin/audit-logs` 操作审计日志、`/admin/settings` 设置）· `/dev/components`（仅 `import.meta.env.DEV` 挂载的组件画廊）。
 
 ### 服务端 API 路由族（`src/server/index.ts`）
 
@@ -83,8 +84,8 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 | --- | --- | --- |
 | `GET /api/health` | 公开 | Bun 服务运行态与 SQLite 连通性健康检查 |
 | `/api/public/*` | 公开只读 | 作品分域列表/详情（`watch`/`game`）、直播列表/日历/详情、站点元信息与关于页致谢（自动过滤 `blocklist`） |
-| `GET /api/media/proxy` | 公开（域名白名单） | 海外 8 白名单域名作品图同域磁盘缓存代理（回源去重 + 本地磁盘 LRU 清理） |
+| `/api/media/*` | 公开（域名白名单） | `/api/media/proxy` 代理海外 8 白名单域名作品图磁盘缓存（回源去重 + 本地磁盘 LRU 清理）；`/api/media/assets/:filename` 提供后台上传的关于页静态图片资产（存 `${DATA_DIR}/site-assets/`） |
 | `/api/auth/*` | 公开（按 IP 限流） | B 站官方扫码验 UID（即验即焚）、协管一次性登录码兑换、主管理员应急口令登录与退出登录，签发本地 HMAC 会话 Cookie |
-| `/api/admin/*` | 本地 HMAC 会话 Cookie（`owner` / `editor` 两级权限） | `GET /api/admin/me`、审核收件箱（含从 `live_sessions` 导入场次）、分域作品管理、外部元数据搜图/换图/换源、切片管理、`tracked_ups`、`contributors`、`blocklist`（`owner`/`editor` 可操作，写操作统一记审计日志）；`/api/admin/users*`（协管与一次性登录码管理）、`/api/admin/audit-logs`（操作审计查询）及 `/api/admin/settings*` 仅限 `owner` |
+| `/api/admin/*` | 本地 HMAC 会话 Cookie（`owner` / `editor` 两级权限） | `GET /api/admin/me`、审核收件箱（含从 `live_sessions` 导入场次）、粉丝反馈审阅（`/api/admin/suggestions*`）、分域作品管理、外部元数据搜图/换图/换源、切片管理、`tracked_ups`、`contributors`、`blocklist`、B 站用户资料查询（`GET /api/admin/bilibili/user`）（以上 `owner`/`editor` 可操作，写操作统一记审计日志）；`/api/admin/users*`（协管与一次性登录码管理）、`/api/admin/audit-logs`（操作审计查询）、`/api/admin/settings*`（含关于页配置 `/api/admin/settings/about-page` 与图片上传 `/api/admin/settings/about-assets`）仅限 `owner` |
 | `/api/ingest/*` | `Authorization: Bearer <LIVE_INGEST_TOKEN>` | **6 个接口已全部落地**：`POST /api/ingest/live-webhook`（接收 `bili-live-tracker` / 录播姬实时开下播事件写入 `live_sessions`），以及 S3 服务端接口 `GET /context`、`POST /works/resolve`、`POST /sync`、`GET /availability-targets`、`POST /availability`（等待 `bili-live-tracker` `archive-sync` 联调） |
-| `/api/suggestions/*` | [S4 预留] Turnstile + `ip_hash` | 预留粉丝免登录协助补全与纠错入口，当前未挂载公开路由 |
+| `/api/suggestions/*` | 公开（挑战验证 + 可选 Turnstile + 加盐 `ip_hash` 限流） | **已上线**：`GET /challenge`（签发站内验证挑战）、`POST /`（粉丝免登录提交补全/纠错，支持可选 Turnstile + 挑战校验、加盐 `ip_hash` 限流与同类合并）、`POST /receipts`（凭签名回执查询处理状态） |

@@ -85,7 +85,7 @@
 ### 2.4 进程内 2 分钟直播兜底轮询与历史数据导入 `[已实现]`
 
 - **进程内兜底轮询（`src/server/services/livePollScheduler.ts`）**：由 `src/server/index.ts` 启动，受 `ENABLE_LIVE_POLL_CRON` 开关控制（默认开启），每 `120_000ms` 调用 `pollBilibiliLiveStatus` 兜底记录开下播状态；内置布尔互斥锁防止慢请求重入，监听 `SIGTERM` / `SIGINT` 优雅停止并关闭 SQLite 连接。
-- **历史数据抢救与手动导入**：一次性历史抢救脚本 `scripts/rescue-danmakus.ts`、后台导入接口 `POST /api/admin/live-sessions/import`、即时探测接口 `POST /api/admin/live-sessions/poll` 及收件箱批量导入弹窗均已就绪。
+- **历史数据抢救、回溯脚本集与手动导入**：一次性历史抢救脚本 `scripts/rescue-danmakus.ts`、历史档案回溯脚本集（`scripts/backfill-phase1-2.ts`、`scripts/backfill-phase3.ts`、`scripts/backfill-apply.ts` 及 `scripts/backfill/`，用于专栏解析、UP 空间补全、作品对齐与幂等入库）、后台导入接口 `POST /api/admin/live-sessions/import`、即时探测接口 `POST /api/admin/live-sessions/poll` 及收件箱批量导入弹窗均已就绪。
 
 ---
 
@@ -98,4 +98,4 @@
 | **S3 Phase 1：上游底座与采样调参** | `bili-live-tracker` → `MidoriArchive` | 上游完成 B 站小号扫码登录、WBI 节流熔断及 30 天真实切片采样报告；对照采样分布通过 `/admin/settings` 热调 `clip_filter_config.scoring` 初始阈值，并与本仓已落地的 5 个 `/api/ingest/*` 接口完成联调冒烟。 |
 | **S3 Phase 2：场次 / 录播 / AI 建档联调** | `bili-live-tracker` → `MidoriArchive` | 跑通 `live_sessions` 下播 20 分钟冷静期建草稿、固定+散投录播匹配（含 `partIndex` 分段）、课代表原文提取与本仓统一解析、海外检索直建 `works` 与 `L0–L4` 落点；验证重跑 2 次 100% 幂等且绝不污染 `published` 场次。 |
 | **S3 Phase 3：切片上架与无人值守** | `bili-live-tracker` → `MidoriArchive` | 开启每 3 小时自动调度与存量 BV 存活巡检；连续观察 3 天无 `412` 风控、45s 直播心跳零中断、熟人切片顺畅上架、噪音被拦截、`blocklist` 拉黑后永不复抓。 |
-| **S4：社区协助与历史按需回溯** | `MidoriArchive` | 接入 Cloudflare Turnstile 前端验证 + 服务端验签（`TURNSTILE_SECRET_KEY`）+ 加盐 `ip_hash` 限流，开启 `/api/suggestions/*` 粉丝免登录补全/纠错前端并合流至审核收件箱；按作品热度分批回溯早期高价值看剧与游戏档案。 |
+| **S4：社区协助与历史按需回溯** | `MidoriArchive` | 粉丝免登录反馈能力（`/api/suggestions/*` + `/admin/suggestions`，含可选 Turnstile、站内挑战校验、加盐 `ip_hash` 限流与 `dedupe_key` 同类合并）及历史档案回溯脚本工具链均已落地；后续按需推进存量历史分批回溯与社区体验持续迭代。 |

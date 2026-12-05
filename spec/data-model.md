@@ -24,7 +24,7 @@
                                              └─────────────────────┘
 
   全局支撑与风控层：tracked_ups (跟踪 UP 名单) · contributors (贡献者与特别鸣谢) · blocklist (UID/BV 黑名单)
-                   site_settings (动态配置) · suggestions (粉丝协助预留) · ingest_jobs (采集执行日志)
+                   site_settings (动态配置) · suggestions (粉丝反馈与协助待审池) · ingest_jobs (采集执行日志)
 
   鉴权与审计层：    admin_users (管理员白名单) ──1:N (ON DELETE CASCADE)──► admin_login_codes (协管限时一次性登录码)
                    admin_audit_logs (后台写操作与认证事件 Append-Only 审计日志)
@@ -122,8 +122,8 @@
 | 7 | `tracked_ups` | PK: `uid` | 固定跟踪 UP 名单（`archiver` 录播员 \| `clipper` 切片员）；独立控制巡检开关 `is_active` 与致谢展示开关 `show_in_thanks`。 |
 | 8 | `contributors` | PK: `id` · UQ: `uid` (可空) · IDX: `(created_at)` | 贡献者与特别鸣谢名单；支持 B 站 UID 自动拉取昵称头像或非 B 站同好纯手填。 |
 | 9 | `blocklist` | PK: `(target_type, target_value)` | 全局防复抓黑名单（`uid` \| `bvid`）；写入时触发 SQLite 原子事务（`db.transaction`）联动清理关联录播/切片/目录，采集与展示端双重拦截。 |
-| 10 | `site_settings` | PK: `key` | 运行期动态 JSON 配置（`stream_quick_tags`、`clip_filter_config` 含 `scoring` 多因子打分参数、`work_lookup_config` 含四源 `imageBaseUrl` 配置），经 Zod 校验并提供代码默认值兜底。 |
-| 11 | `suggestions` | PK: `id` · IDX: `(status, created_at)`, `(ip_hash, created_at)` | [S4 预留] 粉丝协助补全与纠错待审池（4 类 `type`，`pending`/`approved`/`rejected`，外键 `SET NULL`，存加盐 `ip_hash`）。 |
+| 10 | `site_settings` | PK: `key` | 运行期动态 JSON 配置（`stream_quick_tags`、`clip_filter_config` 含 `scoring` 多因子打分参数、`work_lookup_config` 含四源 `imageBaseUrl` 配置、`about_page_config`），经 Zod 校验并提供代码默认值兜底。 |
+| 11 | `suggestions` | PK: `id` · IDX: `(status, created_at)`, `(ip_hash, created_at)`, `(dedupe_key, status)` | 粉丝反馈与协助待审池（4 类 `type`，`pending`/`approved`/`rejected`，外键 `SET NULL`，存加盐 `ip_hash`；通过 `dedupe_key` 对同类待审反馈自动合并并累加 `report_count`）。 |
 | 12 | `ingest_jobs` | PK: `id` · UQ: `idempotency_key` | 自动采集与巡检任务幂等日志（`running`/`succeeded`/`partial`/`failed`/`aborted_risk_control`），`summary_json` 记录服务端统计、LLM 消耗、未匹配录播与告警摘要。 |
 | 13 | `admin_users` | PK: `uid` | 管理员白名单；维护 B 站数字 `uid`、昵称、原图头像、`role`（`owner` \| `editor`）、`is_active` 实时启停/吊销开关、备注与 `last_login_at`。 |
 | 14 | `admin_login_codes` | PK: `id` · UQ: `code_hash` · IDX: `(target_uid, created_at)` | 协管专属限时一次性登录码；`target_uid` 外键级联 `admin_users.uid`（`ON DELETE CASCADE`），仅存 `HMAC-SHA256` 哈希 `code_hash` 零明文落盘，以 `expires_at`/`used_at`/`revoked_at` 保障原子防重放核销，严禁为 `owner` 签发。 |

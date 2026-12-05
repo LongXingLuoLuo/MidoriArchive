@@ -22,8 +22,8 @@
    - 当某场直播或某部看剧录播因版权下架、撞车或无人录播而缺失/失效时，**依然保留作品（`works`）与直播场次（`streams`）档案记录**。
    - 前台诚实标注「暂缺录播 / 原稿已失效」，若存在幸存的相关直播切片（`clips`）则正常展示，维持完整的看剧与直播历史脉络。
 3. **致谢与 UP 主拒绝收录（Opt-out）防线**
-   - **有温度的完整致谢**：在 `/about` 页保留「录播员与切片同好」（复用 `tracked_ups` 缓存头像、名称与主页直链）以及「贡献者与特别鸣谢」（复用 `contributors` 表，记录原看剧整理专栏作者、提供资料、协助测试、课代表、开发、视觉等各类同好与头像）；同时在具体录播、切片与课代表目录旁客观标注来源 UP 主/作者名称并直链原稿。
-   - **一键隐藏 / 清理与永久防复抓**：仅不想上致谢展示可在 `tracked_ups` 关掉 `show_in_thanks` 或在 `contributors` 移除；不希望被收录链接时，后台通过 `blocklist`（支持按 `UID` 或 `BVID` 拉黑）一键联动停用跟踪与致谢、清理站内关联录播/切片/课代表目录（保留作品与场次本身），并在采集端与服务端永久跳过防止复抓。
+   - **有温度的完整致谢**：在 `/credits` 致谢名单页保留「录播员与切片同好」（复用 `tracked_ups` 缓存头像、名称与主页直链）以及「贡献者与特别鸣谢」（复用 `contributors` 表，记录原看剧整理专栏作者、提供资料、协助测试、课代表、开发、视觉等各类同好与头像），并与 `/about`（关于本站）、`/faq`（常见问题与声明）共同构成站点说明矩阵；同时在具体录播、切片与课代表目录旁客观标注来源 UP 主/作者名称并直链原稿。
+   - **一键隐藏 / 清理与永久防复抓**：拒绝收录通道说明位于 `/faq`。仅不想上致谢展示可在 `tracked_ups` 关掉 `show_in_thanks` 或在 `contributors` 移除；不希望被收录链接时，后台通过 `blocklist`（支持按 `UID` 或 `BVID` 拉黑）一键联动停用跟踪与致谢、清理站内关联录播/切片/课代表目录（保留作品与场次本身），并在采集端与服务端永久跳过防止复抓。
 4. **AI 与切片收录边界**
    - AI 仅运行于后台定时采集流水线（作品识别、`L0–L4` 落点推算、直播切片去噪打分），**前台零实时模型推理与 Token 消耗**。
    - 场次与作品关联一律先进后台「审核收件箱」经人工扫一眼确认后发布；已发布（`published`）场次受严格保护，后续同步只增量补源绝不覆盖人工字段。
@@ -41,9 +41,8 @@
 - 重度 ERP 式后台多弹窗手工录入台。
 - 站内 `iframe` 视频试看弹窗、粉丝账号体系、站内评论区/弹幕、全量语音转文字（ASR）与全量弹幕检索。
 
-### 首版暂缓（预留干净扩展位）
-- **粉丝免登录协助前端（S4）**：当前仅落地 `suggestions` 表结构与接口契约设计，暂不开放前台提交入口。
-- **随机盲盒、独立切片瀑布流墙、多年历史一次性全量回溯**：优先跑通近期直播与重点代表作品冷启动，后续按需渐进扩展。
+### 当前暂缓（预留干净扩展位）
+- **独立切片瀑布流墙等重度浏览视图**：当前以作品详情与直播场次内的「相关切片」Tab 聚合展示，后续按需渐进扩展。
 
 ---
 
@@ -62,18 +61,19 @@
 
 ```text
 浏览器 ──► Caddy (HTTPS 反向代理) ──► Bun + Hono 单容器 (dist/client + API + bun:sqlite WAL + 2min 轮询)
-             ├── / (?work=<slug>) , /games (?work=<slug>)       ──► 分域双主页 + 作品详情弹窗联动
-             ├── /search (?q=&scope=&work=&stream=)             ──► 全站聚合搜索首页 + 我的收藏 / 最近在看在玩概览
-             ├── /works/:slug , /streams (?stream=<id>) , /about ──► 作品独立详情页 / 直播记录(含详情弹窗) / 关于页
+             ├── / (?q=&scope=&work=&stream=)             ──► 首页（全站聚合搜索 + 我的收藏 / 最近在看在玩 + 随机作品盲盒；/search 重定向至此）
+             ├── /watch (?work=<slug>) , /games (?work=<slug>) ──► 分域双库页 + 作品详情弹窗联动
+             ├── /works/:slug , /streams (?stream=<id>) , /about , /credits , /faq
+             │                                                  ──► 作品独立详情页 / 直播记录(含详情弹窗) / 关于·致谢·常见问题
              ├── /dev/components                                ──► [仅 DEV] 领域与 UI 组件实时画廊
              ├── /api/health                                    ──► 服务运行态与 SQLite 健康检查
              ├── /api/public/*                                  ──► 公开只读接口（watch/game 分域筛选，自动过滤黑名单）
-             ├── /api/media/proxy                               ──► 海外 8 白名单域名作品图同域磁盘缓存代理
+             ├── /api/media/proxy , /api/media/assets/:filename ──► 海外 8 白名单域名作品图磁盘缓存代理 / 关于页上传图片资产
              ├── /api/auth/*                                    ──► B 站扫码验 UID / 协管一次性登录码 / 应急口令 / 退出登录
-             ├── /api/suggestions/*                             ──► [S4 预留] 粉丝协助补全与纠错接口（暂未挂载）
-             └── /admin* (/admin/users, /admin/audit-logs, ...) , /api/admin/*
+             ├── /api/suggestions/*                             ──► [已上线] 粉丝免登录反馈、挑战验证与回执查询
+             └── /admin* (/admin/suggestions, /admin/about-editor, /admin/users, /admin/audit-logs, ...) , /api/admin/*
                                                                 ──► 本地 HMAC 会话 + owner/editor 两级权限 + 写操作审计
-                                                                    （收件箱/直播导入/作品/切片/跟踪UP/贡献者/黑名单/管理员/审计日志/设置）
+                                                                    （收件箱/直播导入/粉丝反馈/作品/切片/跟踪UP/贡献者/黑名单/关于页编辑/管理员/审计日志/设置）
 
 国内 VPS: bili-live-tracker
   ├── 45s 直播追踪 [已上线]   ──[Bearer LIVE_INGEST_TOKEN]──► POST /api/ingest/live-webhook (写 live_sessions)
@@ -88,7 +88,7 @@
 | 分册路径 | 核心内容 |
 | --- | --- |
 | [`spec/data-model.md`](./spec/data-model.md) | 15 张核心表实体关系（含 `live_sessions` 及 `admin_users`、`admin_login_codes`、`admin_audit_logs`）、`watch`/`game` 双域 7 类分类与差异化状态、`L0–L4` 落点与多段录播（multipart）分组缺段检测、`blocklist` 联动清理、`published` 场次保护、图片边界与 `camelCase` JSON 契约。 |
-| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 5 入口、作品详情弹窗/独立页双态与双 Tab（`RecordingCard` + `ClipCollectionPanel`）、直播详情双 Tab、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿与任务面板）及粉丝协助预留契约。 |
+| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台 4 主入口 +「更多 ▾」收口（首页聚合搜索与随机作品盲盒、影音/游戏分域、直播记录、关于/致谢/FAQ）、作品与直播双态详情、后台审核收件箱（`live_sessions` 导入、录播分段与切片管理、S3 AI 草稿、9 个子面板）以及已上线的粉丝反馈与协助契约。 |
 | [`spec/design-system.md`](./spec/design-system.md) | `shadcn/ui` + `lucide-react` + `sonner` 基座、`ui`/`domain`/`admin` 共享组件层与 `/dev/components`、反馈与容器对照表、交互 4 铁律、三层 Token 亮/暗双主题纪律，以及 B 站图片压缩与海外作品图代理容错规范。 |
 | [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库架构分工、已落地的直播追踪底座（Webhook + 2min 兜底轮询 + 历史抢救），以及 S3 阶段 `MidoriArchive` 侧服务端接口交付契约。 |
 | [`spec/self-hosted-migration-plan.md`](./spec/self-hosted-migration-plan.md) | 纯自托管架构（Bun + SQLite WAL + Docker + Caddy）、多协管鉴权审计、海外作品图缓存代理与运维备份设计归档。 |
