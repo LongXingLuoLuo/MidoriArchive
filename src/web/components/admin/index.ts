@@ -44,3 +44,15 @@ export {
   SuggestionsInboxPanel,
   type SuggestionsInboxPanelProps,
 } from "./SuggestionsInboxPanel";
+
+export {
+  AboutImageField,
+  isValidAboutImageUrl,
+  type AboutImageFieldProps,
+} from "./AboutImageField";
+
+export {
+  AboutRichTextField,
+  type AboutMentionCandidate,
+  type AboutRichTextFieldProps,
+} from "./AboutRichTextField";

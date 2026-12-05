@@ -1,5 +1,5 @@
 import { buildBilibiliUrl, formatSeconds, normalizeBvid } from "@/shared/bilibili";
-import { getWorkStatusLabel } from "@/config/site.config";
+import { DEFAULT_ABOUT_PAGE_CONFIG, getWorkStatusLabel, siteConfig } from "@/config/site.config";
 import type {
   PublicAboutDto,
   PublicStreamDetailDto,
@@ -155,6 +155,16 @@ export async function fetchPublicStreamDetail(
   return payload.item;
 }
 
+export const FALLBACK_PUBLIC_ABOUT: PublicAboutDto = {
+  site: { name: siteConfig.name, subtitle: siteConfig.subtitle, streamerName: siteConfig.streamerName,
+    disclaimer: siteConfig.disclaimer, license: siteConfig.license, timezone: siteConfig.timezone,
+    purpose: siteConfig.aboutPurpose, principles: siteConfig.aboutPrinciples },
+  config: structuredClone(DEFAULT_ABOUT_PAGE_CONFIG),
+  stats: { watchWorkCount: 0, gameWorkCount: 0, completedWorkCount: 0, publishedStreamCount: 0,
+    activeVideoCount: 0, activeClipCount: 0, earliestStreamDate: null, latestStreamDate: null },
+  trackedUps: [], contributors: [],
+};
+
 export async function fetchPublicAbout(
   signal?: AbortSignal,
 ): Promise<PublicAboutDto> {
@@ -163,7 +173,9 @@ export async function fetchPublicAbout(
     signal,
   );
   return {
-    site: payload.site,
+    site: payload.site ?? FALLBACK_PUBLIC_ABOUT.site,
+    config: { ...FALLBACK_PUBLIC_ABOUT.config, ...payload.config },
+    stats: { ...FALLBACK_PUBLIC_ABOUT.stats, ...payload.stats },
     trackedUps: Array.isArray(payload.trackedUps) ? payload.trackedUps : [],
     contributors: Array.isArray(payload.contributors)
       ? payload.contributors

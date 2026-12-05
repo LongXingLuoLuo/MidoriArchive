@@ -4,7 +4,7 @@ import type { Database } from "bun:sqlite";
 import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { siteConfig } from "../config/site.config";
-import type { PublicAboutDto, PublicMetaResponse } from "../shared/types";
+import type { PublicMetaResponse } from "../shared/types";
 import { getRequestDb, type AppBindings, type AppEnv } from "./env";
 import { healthRoutes } from "./routes/health";
 import { authMiddleware } from "./middleware/auth";
@@ -15,8 +15,7 @@ import { adminAuditLogsRoutes } from "./routes/adminAuditLogs";
 import { mediaRoutes } from "./routes/media";
 import { publicRoutes } from "./routes/public";
 import { createSqliteConnection, runMigrations, type DbClient } from "./db";
-import { blocklist, contributors, trackedUps } from "./db/schema";
-import { toContributorDto, toTrackedUpDto } from "./services/admin";
+import { getPublicAbout } from "./services/public";
 import { ingestRoutes } from "./routes/ingest";
 import { suggestionsRoutes } from "./routes/suggestions";
 import { startLivePollScheduler } from "./services/livePollScheduler";
@@ -49,19 +48,7 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
     return c.json(response);
   });
   app.get("/api/public/about", async (c) => {
-    const response: PublicAboutDto = {
-      site: { name: siteConfig.name, subtitle: siteConfig.subtitle, streamerName: siteConfig.streamerName,
-        disclaimer: siteConfig.disclaimer, license: siteConfig.license, timezone: siteConfig.timezone,
-        purpose: siteConfig.aboutPurpose, principles: siteConfig.aboutPrinciples },
-      trackedUps: [], contributors: [],
-    };
-    const database = getRequestDb(c);
-    if (database) {
-      const blocked = new Set((await database.select().from(blocklist)).filter(row => row.targetType === "uid").map(row => row.targetValue));
-      response.trackedUps = (await database.select().from(trackedUps)).filter(row => row.showInThanks === 1 && !blocked.has(row.uid)).map(toTrackedUpDto);
-      response.contributors = (await database.select().from(contributors).orderBy(contributors.createdAt, contributors.id)).filter(row => !row.uid || !blocked.has(row.uid)).map(toContributorDto);
-    }
-    return c.json({ ok: true, ...response });
+    return c.json({ ok: true, ...await getPublicAbout(getRequestDb(c)) });
   });
   app.route("/api/public", publicRoutes);
   const staticDir = options?.staticDir;

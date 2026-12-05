@@ -134,6 +134,16 @@ export type PublicStreamDetailDto = Omit<StreamDetailDto, "aiDraftJson">;
 export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; role: TrackedUpRole; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
 export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }
 export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; targetName: string | null; reason: string | null; createdAt: string }
-export interface PublicAboutDto { site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] }; trackedUps: TrackedUpDto[]; contributors: ContributorDto[] }
+export interface AboutOpenDataCreditItem { id: string; name: string; url: string; desc: string }
+export interface AboutFaqItem { id: string; question: string; answer: string }
+export interface AboutPageConfig {
+  heroImageUrl: string | null; pageTitle: string; pageSubtitle: string; streamerName: string; streamerUid: string;
+  streamerRoomId: string; streamerAvatarUrl: string | null; introBody: string; principles: string[]; showStats: boolean;
+  creditsIntro: string; contributorsIntro: string; openDataCredits: AboutOpenDataCreditItem[]; openDataFootnote: string;
+  faqIntro: string; faqs: AboutFaqItem[]; optOutTitle: string; optOutNotice: string; optOutHideTitle: string;
+  optOutHideDesc: string; optOutRemoveTitle: string; optOutRemoveDesc: string; disclaimer: string; license: string; repositoryUrl: string;
+}
+export interface PublicAboutStatsDto { watchWorkCount: number; gameWorkCount: number; completedWorkCount: number; publishedStreamCount: number; activeVideoCount: number; activeClipCount: number; earliestStreamDate: string | null; latestStreamDate: string | null }
+export interface PublicAboutDto { site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] }; trackedUps: TrackedUpDto[]; contributors: ContributorDto[]; config: AboutPageConfig; stats: PublicAboutStatsDto }
 export interface HealthResponse { ok: boolean; service: string; phase: string; runtime: "bun"; db: "ok" | "error"; latencyMs?: number; error?: string; timestamp: string }
 export interface PublicMetaResponse { name: string; subtitle: string; streamerName: string; timezone: string; phase: string; defaultTheme: ThemeId }

@@ -265,7 +265,7 @@ function buildQuery(params: Record<string, string | undefined>): string {
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
-  if (init?.body !== undefined && !headers.has("Content-Type")) {
+  if (init?.body !== undefined && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -323,6 +323,23 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   return payload as T;
+}
+
+export async function getAboutPageSettings() {
+  return requestJson<{ ok: true; config: import("@/shared/types").AboutPageConfig; customized: boolean; updatedAt: string | null }>("/api/admin/settings/about-page");
+}
+export async function saveAboutPageSettings(config: import("@/shared/types").AboutPageConfig) {
+  return requestJson<{ ok: true; config: import("@/shared/types").AboutPageConfig; customized: boolean; updatedAt: string }>("/api/admin/settings/about-page", { method: "PUT", body: JSON.stringify(config) });
+}
+export async function resetAboutPageSettings() {
+  return requestJson<{ ok: true; config: import("@/shared/types").AboutPageConfig; customized: boolean; updatedAt: null }>("/api/admin/settings/about-page", { method: "DELETE" });
+}
+export async function uploadAboutAsset(file: File) {
+  const form = new FormData(); form.set("file", file);
+  return requestJson<{ ok: true; url: string }>("/api/admin/settings/about-assets", { method: "POST", body: form });
+}
+export async function lookupBilibiliUser(input: string, signal?: AbortSignal) {
+  return requestJson<{ ok: true; item: { uid: string; name: string; avatarUrl: string | null }; blocked: boolean }>(`/api/admin/bilibili/user${buildQuery({ input })}`, { signal });
 }
 
 // ============================================================================

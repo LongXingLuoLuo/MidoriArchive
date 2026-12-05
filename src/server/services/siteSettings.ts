@@ -5,6 +5,54 @@ import { siteConfig } from "../../config/site.config";
 import type { DbClient } from "../db";
 import { siteSettings } from "../db/schema";
 import { CLIP_SCORING_DEFAULTS } from "../../shared/types";
+import { DEFAULT_ABOUT_PAGE_CONFIG } from "../../config/site.config";
+import type { AboutPageConfig } from "../../shared/types";
+
+export const ABOUT_PAGE_CONFIG_KEY = "about_page_config";
+const aboutText = z.string().trim().max(10000);
+const aboutShort = z.string().trim().max(500);
+const aboutImage = z.union([z.null(), z.string().trim().max(2048).transform(v => v || null).refine(v => {
+  if (v === null || /^\/api\/media\/assets\/[a-f0-9-]+\.(?:png|jpe?g|webp|gif|avif)$/.test(v)) return true;
+  try { const url = new URL(v); return /^https:\/\//i.test(v) && url.protocol === "https:" && !url.username && !url.password && !/[\s\\]/.test(v); }
+  catch { return false; }
+}, "图片地址无效")]);
+const aboutUrl = z.string().trim().max(2048).refine(v => !v || /^https?:\/\/[^/\s]+(?:[/?#]|$)/i.test(v), "链接地址无效");
+export const aboutPageConfigSchema = z.object({
+  heroImageUrl: aboutImage, pageTitle: aboutShort, pageSubtitle: aboutShort, streamerName: aboutShort,
+  streamerUid: aboutShort, streamerRoomId: aboutShort, streamerAvatarUrl: aboutImage, introBody: aboutText,
+  principles: z.array(aboutShort).max(50), showStats: z.boolean(), creditsIntro: aboutText, contributorsIntro: aboutText,
+  openDataCredits: z.array(z.object({ id: aboutShort, name: aboutShort, url: aboutUrl, desc: aboutText }).strict()).max(100),
+  openDataFootnote: aboutText, faqIntro: aboutText,
+  faqs: z.array(z.object({ id: aboutShort, question: aboutShort, answer: aboutText }).strict()).max(100),
+  optOutTitle: aboutShort, optOutNotice: aboutText, optOutHideTitle: aboutShort, optOutHideDesc: aboutText,
+  optOutRemoveTitle: aboutShort, optOutRemoveDesc: aboutText, disclaimer: aboutText, license: aboutShort, repositoryUrl: aboutUrl,
+}).strict();
+export function mergeAboutPageConfig(raw: unknown): AboutPageConfig {
+  const result = structuredClone(DEFAULT_ABOUT_PAGE_CONFIG);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
+  for (const key of Object.keys(aboutPageConfigSchema.shape) as Array<keyof AboutPageConfig>) {
+    const parsed = aboutPageConfigSchema.shape[key].safeParse((raw as Record<string, unknown>)[key]);
+    if (parsed.success) (result as unknown as Record<string, unknown>)[key] = parsed.data;
+  }
+  return result;
+}
+export async function getAboutPageConfig(db: DbClient) {
+  const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, ABOUT_PAGE_CONFIG_KEY));
+  let raw: unknown = null;
+  if (row) try { raw = JSON.parse(row.valueJson); } catch { /* fallback */ }
+  return { config: mergeAboutPageConfig(raw), customized: !!row, updatedAt: row?.updatedAt ?? null };
+}
+export async function saveAboutPageConfig(db: DbClient, raw: unknown) {
+  const config = aboutPageConfigSchema.parse(raw);
+  const updatedAt = new Date().toISOString();
+  await db.insert(siteSettings).values({ key: ABOUT_PAGE_CONFIG_KEY, valueJson: JSON.stringify(config), updatedAt })
+    .onConflictDoUpdate({ target: siteSettings.key, set: { valueJson: JSON.stringify(config), updatedAt } });
+  return { config, customized: true, updatedAt };
+}
+export async function resetAboutPageConfig(db: DbClient) {
+  await db.delete(siteSettings).where(eq(siteSettings.key, ABOUT_PAGE_CONFIG_KEY));
+  return { config: mergeAboutPageConfig(null), customized: false, updatedAt: null };
+}
 
 export const WORK_LOOKUP_CONFIG_KEY = "work_lookup_config";
 export const DEFAULT_WORK_LOOKUP_CONFIG: WorkLookupConfig = {

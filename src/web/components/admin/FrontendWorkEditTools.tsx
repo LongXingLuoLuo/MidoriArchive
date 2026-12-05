@@ -31,11 +31,11 @@ export function useFrontendWorkEditors(callbacks: FrontendWorkEditorCallbacks) {
 
 type EditProps = { work: WorkDto; onWorkUpdated: (updated: WorkDto) => void; onOpen: (id: string, mode: WorkEditorMode) => void };
 const modes: { mode: WorkEditorMode; label: string }[] = [
-  { mode: "artwork", label: "更换封面 / 海报" },
-  { mode: "clips", label: "管理切片" },
   { mode: "rebind", label: "换源重绑" },
+  { mode: "artwork", label: "更换封面 / 海报" },
   { mode: "reclassify", label: "调整分类与状态" },
   { mode: "manual", label: "编辑全部字段" },
+  { mode: "clips", label: "管理切片" },
 ];
 
 export function WorkEditMenu({ work, onOpen, compact = false }: Pick<EditProps, "work" | "onOpen"> & { compact?: boolean }) {

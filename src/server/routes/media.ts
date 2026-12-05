@@ -2,9 +2,23 @@ import { Hono } from "hono";
 import { join } from "node:path";
 import { getRuntimeEnv, type AppEnv } from "../env";
 import { isAllowedMediaRequest, MediaProxyError, resolveMediaImage } from "../services/mediaProxy";
+import { AboutAssetError, readAboutAsset } from "../services/aboutAssets";
 
 export const mediaRoutes = new Hono<AppEnv>();
 const cacheControl = "public, max-age=2592000, immutable";
+mediaRoutes.get("/assets/:filename", async c => {
+  try {
+    const image = await readAboutAsset(c.req.param("filename"), getRuntimeEnv(c).DATA_DIR);
+    return new Response(image.bytes, { headers: {
+      "Content-Type": image.contentType,
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  } catch (error) {
+    if (error instanceof AboutAssetError) return c.text(error.message, error.status);
+    throw error;
+  }
+});
 mediaRoutes.get("/proxy", async c => {
   const url = c.req.query("url");
   if (!url) return c.text("Missing URL", 400);

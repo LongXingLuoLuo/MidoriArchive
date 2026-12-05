@@ -145,3 +145,19 @@ export {
   type WorkDetailStatusBadgeVariant,
   type WorkDetailTab,
 } from "./WorkDetailSections";
+
+export {
+  AboutRichText,
+  type AboutRichTextProps,
+} from "./AboutRichText";
+
+export {
+  buildAboutMentionDirectory,
+  AboutOverviewView,
+  CreditsOverviewView,
+  FaqOverviewView,
+  type AboutSectionTab,
+  type AboutOverviewViewProps,
+  type CreditsOverviewViewProps,
+  type FaqOverviewViewProps,
+} from "./AboutViews";

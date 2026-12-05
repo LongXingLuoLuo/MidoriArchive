@@ -27,6 +27,7 @@ type AuthState =
 
 const OWNER_ONLY_PREFIXES = [
   "/admin/users",
+  "/admin/about-editor",
   "/admin/audit-logs",
   "/admin/settings",
 ] as const;
@@ -256,7 +257,7 @@ export function AdminStudio() {
               当前账号为协管权限，无法访问此页面
             </h1>
             <p className="text-[13px] leading-relaxed text-ink-secondary">
-              管理员白名单、操作日志与系统设置仅对主管理员开放。你可以继续使用审核收件箱、作品、跟踪 UP、贡献者与黑名单管理功能。
+              管理员白名单、关于页编辑、操作日志与系统设置仅对主管理员开放。你可以继续使用审核收件箱、作品、跟踪 UP、贡献者与黑名单管理功能。
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -273,7 +274,7 @@ export function AdminStudio() {
   }
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
+    <div className={`w-full ${pathname === "/admin/about-editor" ? "max-w-[1600px]" : "max-w-6xl"} mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0`}>
       <AdminRouteErrorBoundary resetKey={pathname}>
         <Outlet context={user} />
       </AdminRouteErrorBoundary>

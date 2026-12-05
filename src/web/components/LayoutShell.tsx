@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   CalendarDays,
   ChevronDown,
+  CircleHelp,
+  FilePenLine,
   Film,
   Gamepad2,
   HeartHandshake,
@@ -13,6 +15,7 @@ import {
   MessageSquarePlus,
   MessageSquareText,
   Moon,
+  MoreHorizontal,
   Pencil,
   Radio,
   ScrollText,
@@ -26,7 +29,7 @@ import {
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { siteConfig } from "@/config/site.config";
-import type { AdminAuthMode } from "@/shared/types";
+import type { AdminAuthMode, AdminUser } from "@/shared/types";
 import { FeedbackDialog } from "@/web/components/domain";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import {
@@ -63,20 +66,29 @@ const PUBLIC_NAV_ITEMS: readonly NavItem[] = [
   { to: "/games", label: "游戏", icon: Gamepad2, end: false },
   { to: "/search", label: "搜索", icon: Search, end: false },
   { to: "/streams", label: "直播记录", icon: CalendarDays, end: false },
-  { to: "/about", label: "关于", icon: Info, end: false },
 ];
 
-const ADMIN_NAV_ITEMS: readonly NavItem[] = [
+const ADMIN_PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   { to: "/admin", label: "收件箱", icon: Inbox, end: true },
   { to: "/admin/suggestions", label: "粉丝反馈", icon: MessageSquareText, end: false },
   { to: "/admin/works", label: "作品", icon: Film, end: false },
+  { to: "/admin/users", label: "管理员", icon: UserCog, end: false, ownerOnly: true },
+];
+
+const ADMIN_MORE_NAV_ITEMS: readonly NavItem[] = [
   { to: "/admin/tracked-ups", label: "跟踪 UP", icon: Radio, end: false },
   { to: "/admin/contributors", label: "贡献者", icon: HeartHandshake, end: false },
   { to: "/admin/blocklist", label: "黑名单", icon: ShieldBan, end: false },
-  { to: "/admin/users", label: "管理员", icon: UserCog, end: false, ownerOnly: true },
+  { to: "/admin/about-editor", label: "关于页编辑", icon: FilePenLine, end: false, ownerOnly: true },
   { to: "/admin/audit-logs", label: "日志", icon: ScrollText, end: false, ownerOnly: true },
   { to: "/admin/settings", label: "设置", icon: Settings, end: false, ownerOnly: true },
 ];
+
+function isNavItemActive(pathname: string, item: Pick<NavItem, "to" | "end">): boolean {
+  return item.end
+    ? pathname === item.to
+    : pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
 
 const ADMIN_AUTH_MODE_LABEL: Record<AdminAuthMode, string> = {
   "bilibili-qr": "B 站扫码登录",
@@ -99,6 +111,52 @@ function ThemeIcon({ theme }: { theme: "light" | "dark" }) {
     return <Moon className="size-4" strokeWidth={1.75} aria-hidden="true" />;
   }
   return <Sun className="size-4" strokeWidth={1.75} aria-hidden="true" />;
+}
+
+function AdminIdentityCard({ adminUser }: { adminUser: AdminUser }) {
+  const adminRoleLabel = adminUser.role === "owner" ? "主管理" : "协管";
+  const adminAuthModeShort =
+    adminUser.authMode !== "bilibili-qr"
+      ? ADMIN_AUTH_MODE_SHORT[adminUser.authMode]
+      : null;
+
+  return (
+    <div className="px-2.5 py-2 flex items-center gap-2.5 min-w-0">
+      <UploaderAvatar
+        url={adminUser.avatarUrl}
+        name={adminUser.name}
+        size="sm"
+        className="size-8 shrink-0"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="truncate text-[13px] font-medium text-ink">
+            {adminUser.name}
+          </span>
+          <Badge
+            variant={adminUser.role === "owner" ? "accent" : "default"}
+            className="shrink-0"
+          >
+            {adminRoleLabel}
+          </Badge>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 min-w-0">
+          <span className="truncate text-[11px] text-ink-muted leading-tight">
+            {ADMIN_AUTH_MODE_LABEL[adminUser.authMode]}
+            {adminUser.uid ? ` · UID ${adminUser.uid}` : ""}
+          </span>
+          {adminAuthModeShort ? (
+            <Badge
+              variant={adminAuthModeShort.variant}
+              className="h-4 px-1 py-0 text-[10px] leading-none shrink-0"
+            >
+              {adminAuthModeShort.label}
+            </Badge>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function LayoutShellInner() {
@@ -127,24 +185,36 @@ function LayoutShellInner() {
 
   const navItems: readonly NavItem[] = isAdminRoute
     ? adminUser
-      ? ADMIN_NAV_ITEMS.filter(
+      ? ADMIN_PRIMARY_NAV_ITEMS.filter(
           (item) => !item.ownerOnly || adminUser.role === "owner",
         )
       : []
     : PUBLIC_NAV_ITEMS;
+
+  const adminMoreItems: readonly NavItem[] =
+    isAdminRoute && adminUser
+      ? ADMIN_MORE_NAV_ITEMS.filter(
+          (item) => !item.ownerOnly || adminUser.role === "owner",
+        )
+      : [];
+
+  const isAboutActive = pathname === "/about" || pathname.startsWith("/about/");
+  const isCreditsActive = pathname === "/credits" || pathname.startsWith("/credits/");
+  const isFaqActive = pathname === "/faq" || pathname.startsWith("/faq/");
+  const isPublicMoreActive = isAboutActive || isCreditsActive || isFaqActive;
+  const isMoreActive = isAdminRoute
+    ? adminMoreItems.some((item) => isNavItemActive(pathname, item))
+    : isPublicMoreActive;
   const adminRoleLabel = adminUser?.role === "owner" ? "主管理" : "协管";
-  const adminAuthModeShort =
-    adminUser && adminUser.authMode !== "bilibili-qr"
-      ? ADMIN_AUTH_MODE_SHORT[adminUser.authMode]
-      : null;
   const showForegroundEditingIndicator = !isAdminRoute && canEdit && editMode;
+  const showCenterNav = !isAdminRoute || Boolean(adminUser);
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
       <header className="sticky top-0 z-30 h-12 w-full border-b border-line bg-surface transition-colors duration-150">
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-full w-full px-3 sm:px-5">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2 h-full w-full px-3 sm:px-5">
           {/* 左槽：前后台统一品牌标识 */}
-          <div className="flex items-center justify-start min-w-0 shrink-0 lg:shrink">
+          <div className="flex items-center justify-start min-w-0">
             <Link
               to="/"
               aria-label={siteConfig.name}
@@ -162,78 +232,222 @@ function LayoutShellInner() {
             </Link>
           </div>
 
-          {/* 中槽：前台 5 入口 / 后台按角色动态裁剪模块，统一底沿 2px 指示线 */}
-          <nav
-            aria-label={isAdminRoute ? "后台模块导航" : "主导航"}
-            className="h-full flex items-center gap-0.5 sm:gap-1 min-w-0"
-          >
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.end
-                ? pathname === item.to
-                : pathname === item.to || pathname.startsWith(`${item.to}/`);
-              const labelClass = isAdminRoute
-                ? navItems.length > 5
-                  ? "hidden lg:inline"
-                  : "hidden md:inline"
-                : "hidden sm:inline";
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  aria-label={item.label}
-                  title={item.label}
-                  onClick={
-                    item.to === "/search"
-                      ? (event) => {
-                          if (
-                            event.defaultPrevented ||
-                            event.button !== 0 ||
-                            event.metaKey ||
-                            event.ctrlKey ||
-                            event.shiftKey ||
-                            event.altKey
-                          ) {
-                            return;
-                          }
-                          window.setTimeout(() => {
-                            window.dispatchEvent(
-                              new CustomEvent("midori:focus-search"),
-                            );
-                          }, 0);
-                        }
-                      : undefined
-                  }
-                  className={cn(
-                    "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring",
-                    isAdminRoute
-                      ? "gap-1 xl:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 text-xs xl:text-[13px]"
-                      : "gap-1.5 px-1.5 sm:px-2.5 text-[13px]",
-                    isActive
-                      ? "text-ink font-medium"
-                      : "text-ink-secondary hover:text-ink",
-                  )}
-                >
-                  <Icon
-                    className="size-4 shrink-0"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <span className={labelClass}>{item.label}</span>
-                  {isActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
-                    />
-                  ) : null}
-                </NavLink>
-              );
-            })}
-          </nav>
+          {/* 中槽：核心导航 + 「更多」 + 主题切换 */}
+          <div className="h-full flex items-center justify-center gap-0.5 sm:gap-1 min-w-0">
+            {showCenterNav ? (
+              <nav
+                aria-label={isAdminRoute ? "后台模块导航" : "主导航"}
+                className="h-full flex items-center gap-0.5 sm:gap-1 min-w-0"
+              >
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = isNavItemActive(pathname, item);
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      aria-label={item.label}
+                      title={item.label}
+                      onClick={
+                        item.to === "/search"
+                          ? (event) => {
+                              if (
+                                event.defaultPrevented ||
+                                event.button !== 0 ||
+                                event.metaKey ||
+                                event.ctrlKey ||
+                                event.shiftKey ||
+                                event.altKey
+                              ) {
+                                return;
+                              }
+                              window.setTimeout(() => {
+                                window.dispatchEvent(
+                                  new CustomEvent("midori:focus-search"),
+                                );
+                              }, 0);
+                            }
+                          : undefined
+                      }
+                      className={cn(
+                        "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px]",
+                        isActive
+                          ? "text-ink font-medium"
+                          : "text-ink-secondary hover:text-ink",
+                      )}
+                    >
+                      <Icon
+                        className="size-4 shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span className="hidden sm:inline">{item.label}</span>
+                      {isActive ? (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
+                        />
+                      ) : null}
+                    </NavLink>
+                  );
+                })}
 
-          {/* 右槽：主题切换 + 前后台统一管理员控制区 */}
-          <div className="flex items-center justify-end gap-0.5 sm:gap-1 shrink-0 min-w-0">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="更多"
+                      title="更多"
+                      className={cn(
+                        "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px] cursor-pointer",
+                        isMoreActive
+                          ? "text-ink font-medium"
+                          : "text-ink-secondary hover:text-ink data-[state=open]:text-ink",
+                      )}
+                    >
+                      <MoreHorizontal
+                        className="size-4 shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span className="hidden sm:inline">更多</span>
+                      <ChevronDown
+                        className="hidden sm:inline size-3.5 text-ink-muted shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      {isMoreActive ? (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
+                        />
+                      ) : null}
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    {!isAdminRoute ? (
+                      <>
+                        <DropdownMenuItem
+                          asChild
+                          className={cn(
+                            isAboutActive &&
+                              "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
+                          )}
+                        >
+                          <Link
+                            to="/about"
+                            aria-current={isAboutActive ? "page" : undefined}
+                          >
+                            <Info
+                              className={cn(
+                                "size-4",
+                                isAboutActive
+                                  ? "text-accent-soft-text"
+                                  : "text-ink-secondary",
+                              )}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>关于本站</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          asChild
+                          className={cn(
+                            isCreditsActive &&
+                              "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
+                          )}
+                        >
+                          <Link
+                            to="/credits"
+                            aria-current={isCreditsActive ? "page" : undefined}
+                          >
+                            <HeartHandshake
+                              className={cn(
+                                "size-4",
+                                isCreditsActive
+                                  ? "text-accent-soft-text"
+                                  : "text-ink-secondary",
+                              )}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>致谢名单</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          asChild
+                          className={cn(
+                            isFaqActive &&
+                              "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
+                          )}
+                        >
+                          <Link
+                            to="/faq"
+                            aria-current={isFaqActive ? "page" : undefined}
+                          >
+                            <CircleHelp
+                              className={cn(
+                                "size-4",
+                                isFaqActive
+                                  ? "text-accent-soft-text"
+                                  : "text-ink-secondary",
+                              )}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>常见问题与声明</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => setFeedbackOpen(true)}>
+                          <MessageSquarePlus
+                            className="size-4 text-ink-secondary"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span>反馈与协助</span>
+                        </DropdownMenuItem>
+                      </>
+                    ) : (
+                      adminMoreItems.map((item) => {
+                        const Icon = item.icon;
+                        const itemActive = isNavItemActive(pathname, item);
+                        return (
+                          <DropdownMenuItem
+                            key={item.to}
+                            asChild
+                            className={cn(
+                              itemActive &&
+                                "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
+                            )}
+                          >
+                            <Link
+                              to={item.to}
+                              aria-current={itemActive ? "page" : undefined}
+                            >
+                              <Icon
+                                className={cn(
+                                  "size-4",
+                                  itemActive
+                                    ? "text-accent-soft-text"
+                                    : "text-ink-secondary",
+                                )}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                              <span>{item.label}</span>
+                            </Link>
+                          </DropdownMenuItem>
+                        );
+                      })
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </nav>
+            ) : null}
+
             <Button
               type="button"
               variant="ghost"
@@ -248,7 +462,10 @@ function LayoutShellInner() {
             >
               <ThemeIcon theme={theme} />
             </Button>
+          </div>
 
+          {/* 右槽：管理员控制区（未登录保留空占位以维持三栏居中） */}
+          <div className="flex items-center justify-end min-w-0">
             {adminUser ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -292,43 +509,7 @@ function LayoutShellInner() {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-64">
-                  <div className="px-2.5 py-2 flex items-center gap-2.5 min-w-0">
-                    <UploaderAvatar
-                      url={adminUser.avatarUrl}
-                      name={adminUser.name}
-                      size="sm"
-                      className="size-8 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="truncate text-[13px] font-medium text-ink">
-                          {adminUser.name}
-                        </span>
-                        <Badge
-                          variant={
-                            adminUser.role === "owner" ? "accent" : "default"
-                          }
-                          className="shrink-0"
-                        >
-                          {adminRoleLabel}
-                        </Badge>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 min-w-0">
-                        <span className="truncate text-[11px] text-ink-muted leading-tight">
-                          {ADMIN_AUTH_MODE_LABEL[adminUser.authMode]}
-                          {adminUser.uid ? ` · UID ${adminUser.uid}` : ""}
-                        </span>
-                        {adminAuthModeShort ? (
-                          <Badge
-                            variant={adminAuthModeShort.variant}
-                            className="h-4 px-1 py-0 text-[10px] leading-none shrink-0"
-                          >
-                            {adminAuthModeShort.label}
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
+                  <AdminIdentityCard adminUser={adminUser} />
                   <DropdownMenuSeparator />
                   {!isAdminRoute ? (
                     <>

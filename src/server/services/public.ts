@@ -7,6 +7,42 @@ import type { DbClient } from "../db";
 import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
 import { toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
 import { getStreamQuickTags } from "./siteSettings";
+import { getAboutPageConfig, mergeAboutPageConfig } from "./siteSettings";
+import { siteConfig } from "../../config/site.config";
+import type { PublicAboutDto } from "../../shared/types";
+import { contributors, trackedUps } from "../db/schema";
+import { toContributorDto, toTrackedUpDto } from "./admin";
+
+export async function getPublicAbout(db?: DbClient): Promise<PublicAboutDto> {
+  const config = db ? (await getAboutPageConfig(db)).config : mergeAboutPageConfig(null);
+  const result: PublicAboutDto = {
+    config, site: { name: config.pageTitle, subtitle: config.pageSubtitle, streamerName: config.streamerName,
+      disclaimer: config.disclaimer, license: config.license, timezone: siteConfig.timezone,
+      purpose: config.introBody, principles: config.principles },
+    trackedUps: [], contributors: [],
+    stats: { watchWorkCount: 0, gameWorkCount: 0, completedWorkCount: 0, publishedStreamCount: 0,
+      activeVideoCount: 0, activeClipCount: 0, earliestStreamDate: null, latestStreamDate: null },
+  };
+  if (!db) return result;
+  const [data, blocked, ups, people] = await Promise.all([
+    snapshot(db), db.select().from(blocklist), db.select().from(trackedUps),
+    db.select().from(contributors).orderBy(contributors.createdAt, contributors.id),
+  ]);
+  const uids = new Set(blocked.filter(x => x.targetType === "uid").map(x => x.targetValue));
+  result.trackedUps = ups.filter(x => x.showInThanks === 1 && !uids.has(x.uid)).map(toTrackedUpDto);
+  result.contributors = people.filter(x => !x.uid || !uids.has(x.uid)).map(toContributorDto);
+  const dates = data.streamRows.map(x => x.streamDate).sort();
+  result.stats = {
+    watchWorkCount: data.workRows.filter(x => x.category !== "game").length,
+    gameWorkCount: data.workRows.filter(x => x.category === "game").length,
+    completedWorkCount: data.workRows.filter(x => x.status === "completed").length,
+    publishedStreamCount: data.streamRows.length,
+    activeVideoCount: data.videos.filter(x => x.availability === "active").length,
+    activeClipCount: data.publicClips.filter(x => x.availability === "active").length,
+    earliestStreamDate: dates[0] ?? null, latestStreamDate: dates[dates.length - 1] ?? null,
+  };
+  return result;
+}
 
 // Build every public projection from the same published-only, blocklist-filtered snapshot.
 async function snapshot(db: DbClient) {

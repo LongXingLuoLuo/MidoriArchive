@@ -20,6 +20,8 @@ import { recordAdminAudit } from "../services/adminAudit";
 import { adminSuggestionQuerySchema, adminSuggestionReviewSchema } from "../services/suggestionInput";
 import { deleteAdminSuggestion, getAdminSuggestionCounts, listAdminSuggestions, reviewAdminSuggestion, SuggestionError } from "../services/suggestions";
 import type { AdminAuditTargetType } from "../../shared/types";
+import { aboutPageConfigSchema, getAboutPageConfig, saveAboutPageConfig, resetAboutPageConfig } from "../services/siteSettings";
+import { AboutAssetError, parseAboutAssetForm, saveAboutAsset } from "../services/aboutAssets";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => getRequestDb(c)!;
@@ -90,6 +92,7 @@ async function checkBlocked(database: DbClient, data: { uid?: string | null; bvi
   if (await isBlocked(database, data)) throw new ApiError(409, "Target is blocked");
 }
 adminRoutes.onError((error, c) => {
+  if (error instanceof AboutAssetError) return c.json({ ok: false, error: error.message }, error.status);
   if (error instanceof ApiError) return c.json({ ok: false, error: error.message, ...(error.details ? { details: error.details } : {}) }, error.status);
   if (error instanceof SuggestionError) return c.json({
     ok: false, error: error.message,
@@ -103,6 +106,40 @@ adminRoutes.onError((error, c) => {
 adminRoutes.use("*", async (c, next) => { if (!getRequestDb(c)) return c.json({ ok: false, error: "Database is not configured" }, 503); await next(); });
 adminRoutes.use("/settings", requireOwner);
 adminRoutes.use("/settings/*", requireOwner);
+
+adminRoutes.get("/settings/about-page", async c => c.json({ ok: true, ...await getAboutPageConfig(db(c)) }));
+adminRoutes.put("/settings/about-page", async c => {
+  const result = await saveAboutPageConfig(db(c), await body(c, aboutPageConfigSchema));
+  audit(c, "settings.update", "settings", "about-page", "关于页面配置");
+  return c.json({ ok: true, ...result });
+});
+adminRoutes.delete("/settings/about-page", async c => {
+  const result = await resetAboutPageConfig(db(c));
+  audit(c, "settings.reset", "settings", "about-page", "关于页面配置");
+  return c.json({ ok: true, ...result });
+});
+adminRoutes.post("/settings/about-assets", async c => {
+  const form = await parseAboutAssetForm(c.req.raw);
+  const file = form.get("file");
+  if (!(file instanceof File)) return c.json({ ok: false, error: "缺少图片文件" }, 400);
+  const url = await saveAboutAsset(file, getRuntimeEnv(c).DATA_DIR);
+  audit(c, "settings.update", "settings", "about-assets", "关于页面图片");
+  return c.json({ ok: true, url });
+});
+adminRoutes.get("/bilibili/user", async c => {
+  const input = (c.req.query("uid") ?? c.req.query("input") ?? "").trim();
+  let userId = /^\d+$/.test(input) ? input : "";
+  if (!userId) {
+    try {
+      const url = new URL(input.includes("://") ? input : `https://${input}`);
+      const match = url.hostname.toLowerCase() === "space.bilibili.com" && /^\/(\d+)\/?$/.exec(url.pathname);
+      if (match && (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password && !url.port) userId = match[1];
+    } catch { /* invalid input */ }
+  }
+  if (!userId) invalid("Invalid Bilibili UID");
+  const profile = await fetchBilibiliUserProfile(userId);
+  return c.json({ ok: true, item: { uid: userId, ...profile }, blocked: await isBlocked(db(c), { uid: userId }) });
+});
 
 adminRoutes.get("/suggestions", c => {
   const query = adminSuggestionQuerySchema.safeParse(c.req.query());

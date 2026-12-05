@@ -4,11 +4,14 @@ import { Link, Navigate, Route, Routes } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
 import { Button } from "@/web/components/ui";
 import { AboutPage } from "@/web/pages/AboutPage";
+import { CreditsPage } from "@/web/pages/CreditsPage";
+import { FaqPage } from "@/web/pages/FaqPage";
 import { GamesPage } from "@/web/pages/GamesPage";
 import { SearchPage } from "@/web/pages/SearchPage";
 import { StreamsPage } from "@/web/pages/StreamsPage";
 import { WorkDetailPage } from "@/web/pages/WorkDetailPage";
 import { WorksPage } from "@/web/pages/WorksPage";
+import { AboutEditorManager } from "@/web/pages/admin/AboutEditorManager";
 import { AdminAuditLogsManager } from "@/web/pages/admin/AdminAuditLogsManager";
 import { AdminStudio } from "@/web/pages/admin/AdminStudio";
 import { AdminUsersManager } from "@/web/pages/admin/AdminUsersManager";
@@ -63,6 +66,8 @@ export function App() {
         <Route path="works/:slug" element={<WorkDetailPage />} />
         <Route path="streams" element={<StreamsPage />} />
         <Route path="about" element={<AboutPage />} />
+        <Route path="credits" element={<CreditsPage />} />
+        <Route path="faq" element={<FaqPage />} />
         {DomainShowcasePage && (
           <Route
             path="dev/components"
@@ -81,6 +86,7 @@ export function App() {
           <Route path="contributors" element={<ContributorsManager />} />
           <Route path="blocklist" element={<BlocklistManager />} />
           <Route path="users" element={<AdminUsersManager />} />
+          <Route path="about-editor" element={<AboutEditorManager />} />
           <Route path="audit-logs" element={<AdminAuditLogsManager />} />
           <Route path="settings" element={<SettingsManager />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
