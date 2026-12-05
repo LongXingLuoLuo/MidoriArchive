@@ -7,12 +7,10 @@
 
 | 文档路径 | 查阅场景 |
 | --- | --- |
-| [`SPEC.md`](./SPEC.md) | 顶层基线：合规红线、Non-Goals、技术栈、路由拓扑与跨仓库边界 |
-| [`spec/data-model.md`](./spec/data-model.md) | 15 张 SQLite 核心表职责、双域（`watch` / `game`）互斥约束、`L0–L4` 落点与多段录播、`blocklist` 联动清理、`published` 场次保护 |
-| [`spec/product-and-admin.md`](./spec/product-and-admin.md) | 前台导航（首页/影音/游戏/直播记录/更多）与弹窗/独立页双态详情、后台审核收件箱与子面板、粉丝反馈与协助契约 |
-| [`spec/design-system.md`](./spec/design-system.md) | 三层 CSS Design Tokens（亮/暗双主题）、共享组件层（`ui` / `domain` / `admin`）、交互 4 铁律与 Code Review 否决红线 |
-| [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker`（国内 VPS）↔ `MidoriArchive` 跨仓库分工、已落地接口与 S3 服务端契约 |
-| [`spec/self-hosted-migration-plan.md`](./spec/self-hosted-migration-plan.md) | 纯自托管架构（Bun + SQLite WAL + Docker + Caddy）、多协管鉴权审计、海外图片缓存代理与运维设计归档 |
+| [`spec/design-system.md`](./spec/design-system.md) | 视觉/交互契约、反 AI 味清单与三层 Token 双主题红线 |
+| [`spec/automation-and-roadmap.md`](./spec/automation-and-roadmap.md) | `bili-live-tracker` ↔ `MidoriArchive` 跨仓库分工、`/api/ingest/*` 服务端契约与联调验收标准 |
+
+> 唯一真相指针：精确表结构以 `src/server/db/schema.ts`、DTO 与 JSON 结构以 `src/shared/types.ts`、前后端路由以 `src/web/App.tsx` 与 `src/server/index.ts` 为唯一真相。
 
 ## 2. 常用命令与运行架构
 
@@ -56,36 +54,35 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 1. **纯 B 站外链，零音视频托管**：
    - 绝不下载、存储、代理或转码音视频；所有视频一律以 `target="_blank" rel="noopener noreferrer"` 新标签页直跳 B 站原稿件，**严禁站内 `iframe` 嵌入播放器**。
 2. **版权缺源保留档案 & `published` 场次保护**：
-   - 录播缺失或下架（`broken`）时，必须完整保留 `works` 与 `streams` 档案及幸存 `clips`，前台诚实提示缺源状态，严禁连带删档。
-   - 已人工审核发布的场次（`streams.status = 'published'`）受严格保护：自动同步仅允许增量补录播源与空白落点/目录，严禁覆盖标题、标签、作品关联、集数或状态。
-3. **外链图片、海外图代理与原图存储规范**：
-   - 数据库统一存储无 `@` 缩放参数的 `https://` 原图 URL。
-   - B 站图片继续浏览器直连并附带 `referrerPolicy="no-referrer"`，通过 `CoverMedia` / `UploaderAvatar` 按档位生成响应式变体与原图降级兜底（封面类严禁追加 `1c` 裁切）；海外 8 个白名单图床域名（`image.tmdb.org`、`lain.bgm.tv`、`shared.fastly.steamstatic.com`、`s4.anilist.co`、`images.igdb.com`、`cdn2.steamgriddb.com`、`cdn.steamgriddb.com`、`t.vndb.org`，以 `src/shared/mediaProxy.ts` 为唯一真相）的作品图在前端渲染层由 `resolveArtworkDisplayUrl` 透明改写为同域 `/api/media/proxy?url=...`，经服务端磁盘缓存代理加速加载。
-4. **前端组件复用与双主题 Token 纪律**：
-   - 必须优先复用 `src/web/components/{ui,domain,admin}/` 标准件与业务组件（开发态可在 `/dev/components` 实时预览核对），严禁手搓基础弹窗/下拉/表单控件。
-   - 严格遵循 `primitive.css → palettes/*.css → semantic.css → component.css` 三层语义变量，保持**亮色 / 暗色双主题**兼容；**严禁**硬编码色值（`#hex`/`rgb`/`hsl`/`oklch`）、Tailwind 裸调色板类、用 Emoji 充当 UI 图标，或调用 `window.alert|confirm|prompt`。
-5. **SQLite Schema 唯一真相、双域互斥与 `camelCase` JSON 契约**：
-   - **15 张核心表**（含 `admin_users`、`admin_login_codes`、`admin_audit_logs`）的精确列与索引以 `src/server/db/schema.ts` 为唯一真相；DTO 与 JSON 列结构以 `src/shared/types.ts` 为准；多段录播分组与缺段检测见 `src/shared/videoSources.ts`。
-   - 游戏域（`category = 'game'`）强制清空集数字段（`current_episode`、`total_episodes`、`episode_end`），影音域强制清空 `progress_summary`。
-   - 数据库列名使用 `snake_case`，但所有 `*_json` 列内部键名及 HTTP API 请求/响应载荷统一使用 **`camelCase`**（如 `startSec`、`durationSec`、`authorName`、`authorUid`）。
-6. **跨仓库职责边界**：
-   - 全自动录播/切片抓取、B 站小号扫码、WBI 节流熔断、廉价中转站 LLM 推理与多因子打分统一位于同级仓库 **`bili-live-tracker`**（国内 VPS）的 `archive-sync` 扩展模块。
-   - 本仓库只维护纯自托管 Bun + SQLite 站点、进程内 2 分钟直播兜底轮询、海外元数据检索（Bangumi / TMDB / Steam / IGDB / VNDB）与 7 源换图（含 SteamGridDB / AniList）、海外作品图同域缓存代理与 `/api/ingest/*` 服务端接口，**不再在本仓演进定时爬虫脚本，也不再依赖第三方 Danmakus 实时接口**。
+   - 录播失效（`broken`）时完整保留 `works`、`streams` 档案及幸存 `clips`，前台诚实提示缺源，严禁连带删档。
+   - `streams.status = 'published'` 受严格保护：自动同步仅允许增量补录播源与空白落点/目录，严禁覆盖标题、标签、作品关联、集数或状态。
+3. **`blocklist` 原子事务联动清理（Opt-out 防线）**：
+   - 按 `uid` / `bvid` 拉黑走 SQLite `db.transaction` 联动清理关联录播、切片、课代表目录，并停用 `tracked_ups` / 删除 `contributors`，但**保留 `works` 与 `streams` 壳子**；外部元数据快照拉取与主写事务解耦，绝不阻断清理。
+4. **外链图片原图存储 & 双路径分流**：
+   - 数据库只存无 `@` 参数的 `https://` 原图，绝不将 `/api/media/proxy` 落库；B 站图片直连并附带 `referrerPolicy="no-referrer"`（封面严禁 `1c` 裁切）。
+   - 8 个海外白名单图床（以 `src/shared/mediaProxy.ts` 为唯一真相）渲染层走 `/api/media/proxy` 磁盘缓存代理；后台上传的关于页静态图片存 `${DATA_DIR}/site-assets/`，经 `/api/media/assets/:filename` 访问。
+5. **数据模型核心不变量与 `camelCase` 契约**：
+   - 单表 `works` 逻辑分双域（`watch` 6 类含 `commentary`/`video_series` 配 3 档状态，`game` 1 类配 4 档状态），跨域切换自动清洗互斥字段（游戏清空集数、影音清空 `progress_summary`）。
+   - `L0–L4` 落点（`L0` 显式无关排除）与同 UP 多段录播分组缺段检测以 `src/shared/videoSources.ts` 为准；`clips` 禁止无归属孤儿入库；表列 `snake_case`，`*_json` 内部与 HTTP API 载荷统一 **`camelCase`**。
+6. **鉴权与审计红线**：
+   - 后台采用本地 HMAC 会话 Cookie + `owner` / `editor` 两级权限；`admin_login_codes` 仅限协管、零明文落盘且严禁为 `owner` 签发。
+   - 所有后台写操作必须记入 `admin_audit_logs`、强制非空可读 `targetLabel` 且自动脱敏敏感键（`code`/`password`/`secret`/`token`/`cookie` 等）。
+7. **前端组件复用与双主题纪律**：
+   - 严格遵循 `spec/design-system.md`：复用 `src/web/components/{ui,domain,admin}/` 标准件与业务组件，遵循 `primitive.css → palettes/*.css → semantic.css → component.css` 三层 Token 与亮/暗双主题，严禁硬编码色值、Emoji 图标或原生 `window.alert|confirm|prompt`。
+8. **跨仓库职责边界**：
+   - 全自动录播/切片抓取、小号扫码、WBI 节流熔断与 LLM 推理统一归 `bili-live-tracker`（国内 VPS）；本仓不演进定时爬虫脚本，也不依赖 Danmakus 实时接口。
 
-## 5. 前端页面与 API 路由族速览
+## 5. 代码入口指针（唯一真相）
 
-### 前端 SPA 路由（`src/web/App.tsx`）
-- **公开前台**：`/`（首页，全站聚合搜索、我的收藏、最近在看在玩与随机作品盲盒；兼容旧影音筛选 Query 重定向 `/watch`）· `/watch`（影音库，支持 `?work=<slug>` 弹窗）· `/games`（游戏库，支持 `?work=<slug>` 弹窗）· `/search`（兼容重定向至 `/`）· `/works/:slug`（作品独立详情页）· `/streams`（直播列表/日历，支持 `?stream=<id>` 弹窗）· `/about`（关于本站）· `/credits`（致谢名单）· `/faq`（常见问题与声明）。
-- **管理与开发**：`/admin`（收件箱、`/admin/suggestions` 粉丝反馈、`/admin/works` 作品、`/admin/tracked-ups` 跟踪 UP、`/admin/contributors` 贡献者、`/admin/blocklist` 黑名单、`/admin/users` 协管与登录码管理、`/admin/about-editor` 关于页编辑、`/admin/audit-logs` 操作审计日志、`/admin/settings` 设置）· `/dev/components`（仅 `import.meta.env.DEV` 挂载的组件画廊）。
+- **前端路由与组件**：SPA 路由入口见 `src/web/App.tsx`；共享标准件与业务组件位于 `src/web/components/{ui,domain,admin}/`（开发态可在 `/dev/components` 实时预览）。
+- **Schema 与共享契约**：15 张 SQLite 表与索引见 `src/server/db/schema.ts`；DTO 与 `*_json` 类型见 `src/shared/types.ts`；多段落点算法与媒体代理白名单分别见 `src/shared/videoSources.ts` 与 `src/shared/mediaProxy.ts`。
+- **服务端 API 路由族（`src/server/index.ts`）与鉴权边界**：
 
-### 服务端 API 路由族（`src/server/index.ts`）
-
-| 路由前缀 | 鉴权方式 | 状态与职责说明 |
-| --- | --- | --- |
-| `GET /api/health` | 公开 | Bun 服务运行态与 SQLite 连通性健康检查 |
-| `/api/public/*` | 公开只读 | 作品分域列表/详情（`watch`/`game`）、直播列表/日历/详情、站点元信息与关于页致谢（自动过滤 `blocklist`） |
-| `/api/media/*` | 公开（域名白名单） | `/api/media/proxy` 代理海外 8 白名单域名作品图磁盘缓存（回源去重 + 本地磁盘 LRU 清理）；`/api/media/assets/:filename` 提供后台上传的关于页静态图片资产（存 `${DATA_DIR}/site-assets/`） |
-| `/api/auth/*` | 公开（按 IP 限流） | B 站官方扫码验 UID（即验即焚）、协管一次性登录码兑换、主管理员应急口令登录与退出登录，签发本地 HMAC 会话 Cookie |
-| `/api/admin/*` | 本地 HMAC 会话 Cookie（`owner` / `editor` 两级权限） | `GET /api/admin/me`、审核收件箱（含从 `live_sessions` 导入场次）、粉丝反馈审阅（`/api/admin/suggestions*`）、分域作品管理、外部元数据搜图/换图/换源、切片管理、`tracked_ups`、`contributors`、`blocklist`、B 站用户资料查询（`GET /api/admin/bilibili/user`）（以上 `owner`/`editor` 可操作，写操作统一记审计日志）；`/api/admin/users*`（协管与一次性登录码管理）、`/api/admin/audit-logs`（操作审计查询）、`/api/admin/settings*`（含关于页配置 `/api/admin/settings/about-page` 与图片上传 `/api/admin/settings/about-assets`）仅限 `owner` |
-| `/api/ingest/*` | `Authorization: Bearer <LIVE_INGEST_TOKEN>` | **6 个接口已全部落地**：`POST /api/ingest/live-webhook`（接收 `bili-live-tracker` / 录播姬实时开下播事件写入 `live_sessions`），以及 S3 服务端接口 `GET /context`、`POST /works/resolve`、`POST /sync`、`GET /availability-targets`、`POST /availability`（等待 `bili-live-tracker` `archive-sync` 联调） |
-| `/api/suggestions/*` | 公开（挑战验证 + 可选 Turnstile + 加盐 `ip_hash` 限流） | **已上线**：`GET /challenge`（签发站内验证挑战）、`POST /`（粉丝免登录提交补全/纠错，支持可选 Turnstile + 挑战校验、加盐 `ip_hash` 限流与同类合并）、`POST /receipts`（凭签名回执查询处理状态） |
+| 路由前缀 | 鉴权边界 |
+| --- | --- |
+| `GET /api/health`、`/api/public/*` | 公开只读（自动过滤 `blocklist`） |
+| `/api/media/*` | 公开（白名单海外图代理 `/proxy` 与静态资产 `/assets/:filename`） |
+| `/api/auth/*` | 公开（B 站扫码验 UID 即验即焚 / 协管一次性码 / 应急口令，按 IP 限流） |
+| `/api/suggestions/*` | 公开（站内挑战 + 可选 Turnstile + 加盐 `ip_hash` 限流 + 回执查询） |
+| `/api/admin/*` | 本地 HMAC 会话 + `owner` / `editor` 两级权限（协管/关于页/审计/设置由 `requireOwner` 守卫） |
+| `/api/ingest/*` | `Authorization: Bearer <LIVE_INGEST_TOKEN>` |

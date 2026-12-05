@@ -1,6 +1,6 @@
-# 跨仓库自动采集契约与 S3/S4 演进路线
+# 跨仓库自动采集契约与 S3 联调验收
 
-> 本文档定义 `bili-live-tracker`（国内 VPS 采集端）与 `MidoriArchive`（香港轻量纯自托管站点端：Bun + Hono + `bun:sqlite` WAL）的跨仓库职责边界、本仓库已全面落地的直播存档与 S3 服务端采集能力，以及后续跨仓库联调与 S4 演进路线。
+> 本文档定义 `bili-live-tracker`（国内 VPS 采集端）与 `MidoriArchive`（香港轻量纯自托管站点端：Bun + Hono + `bun:sqlite` WAL）的跨仓库职责边界、本仓库已落地的直播存档与 S3 `/api/ingest/*` 服务端能力，以及 S3 三阶段跨仓库联调验收标准。
 
 ---
 
@@ -89,13 +89,12 @@
 
 ---
 
-## 3. 待推进路线：跨仓库联调与 S4 演进（Planned）
+## 3. 待推进路线：S3 跨仓库联调验收（Planned）
 
-`MidoriArchive` 本仓的纯自托管运行时与 S3 服务端/后台交付已全部就绪；后续工作聚焦于等待国内 VPS `bili-live-tracker` 完成 `archive-sync` 扩展模块后推进三阶段跨仓库联调验收，以及 S4 社区协助能力开放：
+`MidoriArchive` 本仓的纯自托管运行时、S3 服务端/后台接口，以及历史档案回溯脚本与粉丝免登录反馈能力（`/api/suggestions/*` + `/admin/suggestions`）均已落地，后续无跨仓 S4 阻塞项；待推进工作聚焦于等待国内 VPS `bili-live-tracker` 完成 `archive-sync` 扩展模块后的三阶段跨仓库联调验收：
 
 | 阶段 | 涉及仓库 | 核心目标与验收准入 |
 | --- | --- | --- |
-| **S3 Phase 1：上游底座与采样调参** | `bili-live-tracker` → `MidoriArchive` | 上游完成 B 站小号扫码登录、WBI 节流熔断及 30 天真实切片采样报告；对照采样分布通过 `/admin/settings` 热调 `clip_filter_config.scoring` 初始阈值，并与本仓已落地的 5 个 `/api/ingest/*` 接口完成联调冒烟。 |
+| **S3 Phase 1：上游底座与采样调参** | `bili-live-tracker` → `MidoriArchive` | 上游完成 B 站小号扫码登录、WBI 节流熔断及 30 天真实切片采样报告；对照采样分布通过 `/admin/settings` 热调 `clip_filter_config.scoring` 初始阈值，并与本仓已落地的 `/api/ingest/*` 接口完成联调冒烟。 |
 | **S3 Phase 2：场次 / 录播 / AI 建档联调** | `bili-live-tracker` → `MidoriArchive` | 跑通 `live_sessions` 下播 20 分钟冷静期建草稿、固定+散投录播匹配（含 `partIndex` 分段）、课代表原文提取与本仓统一解析、海外检索直建 `works` 与 `L0–L4` 落点；验证重跑 2 次 100% 幂等且绝不污染 `published` 场次。 |
 | **S3 Phase 3：切片上架与无人值守** | `bili-live-tracker` → `MidoriArchive` | 开启每 3 小时自动调度与存量 BV 存活巡检；连续观察 3 天无 `412` 风控、45s 直播心跳零中断、熟人切片顺畅上架、噪音被拦截、`blocklist` 拉黑后永不复抓。 |
-| **S4：社区协助与历史按需回溯** | `MidoriArchive` | 粉丝免登录反馈能力（`/api/suggestions/*` + `/admin/suggestions`，含可选 Turnstile、站内挑战校验、加盐 `ip_hash` 限流与 `dedupe_key` 同类合并）及历史档案回溯脚本工具链均已落地；后续按需推进存量历史分批回溯与社区体验持续迭代。 |
