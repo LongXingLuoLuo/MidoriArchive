@@ -294,7 +294,11 @@ export function WorkCard({
         progressTone={work.status === "paused" ? "muted" : "ok"}
         priority={priority}
         hoverZoom
-        className="transition-[border-color,box-shadow] duration-200 group-hover:border-accent/55 group-hover:shadow-popover group-focus-within:border-accent/55 group-focus-within:shadow-popover"
+        className="border-line/90 shadow-card transition-[border-color,box-shadow] duration-200 group-hover:border-accent/60 group-hover:shadow-popover group-focus-within:border-accent/60 group-focus-within:shadow-popover"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-control ring-1 ring-inset ring-accent/0 transition-[box-shadow] duration-200 group-hover:ring-accent/20 group-focus-within:ring-accent/20"
       />
       <FavoriteWorkButton
         workId={work.id}
@@ -309,8 +313,8 @@ export function WorkCard({
       className={cn("group relative min-w-0 rounded-control ui-press-card", className)}
     >
       {cover}
-      <div className="pt-2 space-y-1 min-w-0">
-        <h2 className="text-sm font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
+      <div className="pt-2.5 space-y-0.5 min-w-0">
+        <h2 className="text-[13.5px] sm:text-sm font-semibold tracking-[-0.01em] leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">
           <Link
             to={`/works/${encodeURIComponent(work.slug)}`}
             onClick={linkClick}
@@ -322,7 +326,7 @@ export function WorkCard({
         {gameProgressSummary && (
           <p
             title={gameProgressSummary}
-            className="text-xs text-ink-secondary truncate"
+            className="text-xs text-ink-muted truncate"
           >
             {gameProgressSummary}
           </p>

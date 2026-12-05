@@ -239,7 +239,7 @@ export function AboutOverviewView({
     {
       label: "影视与番剧收录",
       value: stats.watchWorkCount,
-      to: "/",
+      to: "/watch",
       icon: Film,
       sub: null as string | null,
     },

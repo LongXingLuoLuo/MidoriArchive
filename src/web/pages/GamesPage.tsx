@@ -7,6 +7,7 @@ import {
   type GameWorkStatus,
   type PublicWorkSummaryDto,
   type WorkDto,
+  type WorkStatus,
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import {
@@ -53,6 +54,27 @@ function parseStatus(raw: string | null): StatusFilter {
 
 function parseHasActiveVideo(raw: string | null): boolean {
   return raw === "1" || raw === "true";
+}
+
+function activeStatusRank(status: WorkStatus): number {
+  return status === "in_progress" || status === "recurring" ? 0 : 1;
+}
+
+function pickRecentGameWorks(
+  works: readonly PublicWorkSummaryDto[],
+  limit = 4,
+): PublicWorkSummaryDto[] {
+  return [...works]
+    .sort((a, b) => {
+      const rankDiff = activeStatusRank(a.status) - activeStatusRank(b.status);
+      if (rankDiff !== 0) return rankDiff;
+      const aDate = a.latestStreamDate ?? a.firstStreamDate ?? a.updatedAt.slice(0, 10);
+      const bDate = b.latestStreamDate ?? b.firstStreamDate ?? b.updatedAt.slice(0, 10);
+      const dateDiff = bDate.localeCompare(aDate);
+      if (dateDiff !== 0) return dateDiff;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    })
+    .slice(0, limit);
 }
 
 export function GamesPage() {
@@ -182,8 +204,15 @@ export function GamesPage() {
     };
   }, [status, hasActiveVideo, sort, qParam, reloadTick, silentReloadTick]);
 
+  const trimmedQ = qParam.trim();
   const hasFilters =
-    status !== "all" || hasActiveVideo || qParam.trim().length > 0;
+    status !== "all" || hasActiveVideo || trimmedQ.length > 0;
+  const isDefaultView = !hasFilters && sort === "desc";
+
+  const recentGameWorks = useMemo(
+    () => (isDefaultView ? pickRecentGameWorks(items, 4) : []),
+    [isDefaultView, items],
+  );
 
   const { visibleCount, hasMore, showMore, sentinelRef } = useProgressiveReveal({
     total: items.length,
@@ -298,7 +327,44 @@ export function GamesPage() {
                 className="py-16"
               />
             ) : (
-              <>
+              <div className="space-y-8 min-w-0">
+                {isDefaultView && recentGameWorks.length > 0 ? (
+                  <section aria-label="最近在玩" className="space-y-3.5 min-w-0">
+                    <header className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-1 shrink-0 rounded-full bg-accent"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex size-5 items-center justify-center rounded-control bg-accent-soft/80 text-accent-soft-text shrink-0"
+                        >
+                          <Gamepad2 className="size-3" strokeWidth={2} />
+                        </span>
+                        <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+                          最近在玩
+                        </h2>
+                      </div>
+                      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+                      <span className="text-xs text-ink-muted shrink-0">
+                        近期优先
+                      </span>
+                    </header>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
+                      {recentGameWorks.map((work, index) => (
+                        <WorkCard
+                          key={work.id}
+                          work={work}
+                          priority={index < 4}
+                          onSelect={(selected) => updateParams({ work: selected.slug })}
+                          adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
                 <WorkYearGrid
                   items={items.slice(0, visibleCount)}
                   ariaLabel="游戏列表"
@@ -306,7 +372,7 @@ export function GamesPage() {
                     <WorkCard
                       key={work.id}
                       work={work}
-                      priority={index < 4}
+                      priority={!isDefaultView && index < 4}
                       onSelect={(selected) => updateParams({ work: selected.slug })}
                       adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
                     />
@@ -330,7 +396,7 @@ export function GamesPage() {
                     </Button>
                   </div>
                 ) : null}
-              </>
+              </div>
             )}
           </div>
         )}

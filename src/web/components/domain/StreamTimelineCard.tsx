@@ -26,20 +26,22 @@ export interface StreamTimelineCardSkeletonProps {
 const WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 const SKELETON_TITLE_WIDTHS = ["w-4/5", "w-3/4", "w-2/3"] as const;
 
-function formatCompactDateMeta(
+function formatCompactDateParts(
   streamDate: string,
   startTime: string | null,
-): string {
+): { dateLabel: string; timeLabel: string | null } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(streamDate);
   if (!match) {
-    return [streamDate, startTime].filter(Boolean).join(" · ");
+    return { dateLabel: streamDate, timeLabel: startTime };
   }
   const [, y, m, d] = match;
   const dow = new Date(
     Date.UTC(Number(y), Number(m) - 1, Number(d)),
   ).getUTCDay();
-  const datePart = `${m}-${d} ${WEEKDAY_LABELS[dow] ?? ""}`;
-  return startTime ? `${datePart} · ${startTime}` : datePart;
+  return {
+    dateLabel: `${m}-${d} ${WEEKDAY_LABELS[dow] ?? ""}`.trim(),
+    timeLabel: startTime,
+  };
 }
 
 function formatMonthDayShort(streamDate: string): string {
@@ -111,7 +113,10 @@ export function StreamTimelineCard({
   headerAction,
   className,
 }: StreamTimelineCardProps) {
-  const dateMeta = formatCompactDateMeta(stream.streamDate, stream.startTime);
+  const { dateLabel, timeLabel } = formatCompactDateParts(
+    stream.streamDate,
+    stream.startTime,
+  );
   const compactDuration = formatCompactDuration(stream.durationSec);
   const { coverUrl, posterUrl } = resolveStreamCover(stream);
   const hasAnyArtwork = Boolean(coverUrl || posterUrl);
@@ -153,10 +158,15 @@ export function StreamTimelineCard({
     <article
       data-slot="stream-timeline-card"
       className={cn(
-        "relative group rounded-card border border-line bg-surface p-3 sm:p-3.5 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line-strong hover:bg-surface-elevated/40 hover:shadow-card ui-press-card min-w-0",
+        "relative group overflow-hidden rounded-card border border-line bg-surface p-3 sm:p-3.5 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line-strong hover:bg-surface-elevated/45 hover:shadow-card ui-press-card min-w-0",
         className,
       )}
     >
+      {/* 悬停/聚焦左侧细微强调边条 */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-accent opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+      />
       <div className="flex items-start gap-3 sm:gap-4 min-w-0">
         {/* 左侧 16:9 封面区 */}
         <div className="shrink-0 w-28 sm:w-40 md:w-44 pointer-events-none">
@@ -211,13 +221,25 @@ export function StreamTimelineCard({
         {/* 右侧正文区 */}
         <div className="min-w-0 flex-1 flex flex-col justify-between gap-2 self-stretch">
           <div className="space-y-1 min-w-0">
-            {/* 顶行：日期星期时刻 + 极简计数 + 可选操作槽 */}
-            <div className="flex items-center justify-between gap-2 text-xs text-ink-muted tabular-nums min-w-0">
-              <span className="truncate">{dateMeta}</span>
+            {/* 顶行：等宽日期星期时刻 + 极简计数 + 可选操作槽 */}
+            <div className="flex items-center justify-between gap-2 text-xs tabular-nums min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 truncate font-mono">
+                <span className="font-medium text-ink-secondary shrink-0">
+                  {dateLabel}
+                </span>
+                {timeLabel ? (
+                  <>
+                    <span aria-hidden="true" className="text-line-strong">
+                      ·
+                    </span>
+                    <span className="text-ink-muted shrink-0">{timeLabel}</span>
+                  </>
+                ) : null}
+              </div>
               {(metaCountText || headerAction) ? (
                 <div className="flex items-center gap-2 shrink-0">
                   {metaCountText ? (
-                    <span className="text-ink-secondary">
+                    <span className="text-ink-muted font-medium">
                       {metaCountText}
                     </span>
                   ) : null}

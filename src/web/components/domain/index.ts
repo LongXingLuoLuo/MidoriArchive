@@ -130,6 +130,10 @@ export {
 
 export { WorkDetailDialog, type WorkDetailDialogProps } from "./WorkDetailDialog";
 export {
+  RandomWorkCaseDialog,
+  type RandomWorkCaseDialogProps,
+} from "./RandomWorkCaseDialog";
+export {
   FeedbackDialog,
   type FeedbackDialogProps,
   type FeedbackContext,

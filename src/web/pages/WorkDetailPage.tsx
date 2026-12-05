@@ -63,7 +63,7 @@ export function WorkDetailPage() {
           message="未找到该作品档案。"
           action={
             <Button asChild variant="outline" size="sm">
-              <Link to="/">
+              <Link to="/watch">
                 <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>返回影音库</span>
               </Link>
@@ -94,7 +94,7 @@ export function WorkDetailPage() {
   const resolvedBackTo =
     typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//")
       ? raw
-      : isGame ? "/games" : "/";
+      : isGame ? "/games" : "/watch";
   const backLabel = isGame ? "返回游戏库" : "返回影音库";
 
   return (

@@ -25,13 +25,13 @@ describe("LayoutShell SSR", () => {
     const markup = renderShell("/");
     expectBrandLink(markup);
     const nav = markup.match(/<nav\b[^>]* aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? "";
-    for (const label of ["影音", "游戏", "搜索", "直播记录"]) {
+    for (const label of ["首页", "影音", "游戏", "直播记录"]) {
       expect(nav).toMatch(new RegExp(`<a\\b[^>]* aria-label="${label}"[^>]*>`));
     }
     expect(nav).not.toContain('aria-label="关于"');
     expect(nav).not.toContain('href="/about"');
     expect(nav).not.toContain(">关于<");
-    expect(nav).toMatch(/<a\b[^>]*href="\/search"/);
+    expect(nav).toMatch(/<a\b[^>]*href="\/watch"/);
     expect(nav).toMatch(moreButton);
     expect(markup).toMatch(new RegExp(`</nav>\\s*${themeButton.source}`));
   });
@@ -45,16 +45,18 @@ describe("LayoutShell SSR", () => {
     expect(moreButtonClasses("/")).not.toContain(activeClass);
   });
 
-  it("marks search as the current page", () => {
-    const markup = renderShell("/search");
-    expect(markup).toMatch(/<a\b(?=[^>]*href="\/search")(?=[^>]*aria-current="page")[^>]*>/);
+  it("marks home and watch as the current page on their respective routes", () => {
+    const homeMarkup = renderShell("/");
+    expect(homeMarkup).toMatch(/<a\b(?=[^>]*href="\/")(?=[^>]*aria-label="首页")(?=[^>]*aria-current="page")[^>]*>/);
+    const watchMarkup = renderShell("/watch");
+    expect(watchMarkup).toMatch(/<a\b(?=[^>]*href="\/watch")(?=[^>]*aria-current="page")[^>]*>/);
   });
 
   it("renders the brand and theme button without navigation or admin controls on signed-out admin SSR", () => {
     const markup = renderShell("/admin");
     expectBrandLink(markup);
     expect(markup).not.toContain('aria-label="后台模块导航"');
-    expect(markup).not.toContain('href="/search"');
+    expect(markup).not.toContain('href="/watch"');
     expect(markup).not.toMatch(moreButton);
     expect(markup).not.toContain('aria-label="管理员菜单：');
     expect(markup).toMatch(themeButton);

@@ -236,9 +236,18 @@ export function TitleCoverArtwork({
       data-slot="title-cover-artwork"
       data-orientation={orientation}
       data-pattern={patternVariant}
-      className={cn("ui-title-cover", className)}
+      className={cn(
+        "ui-title-cover bg-gradient-to-br from-surface via-surface-muted/80 to-surface-elevated",
+        className,
+      )}
     >
       <PatternBackdrop variant={patternVariant} patternId={patternId} />
+
+      {/* 极细装帧内衬光边，提升纸面书封质感 */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-line/50"
+      />
 
       {/* 超小缩略图（< 84px）：收敛为居中的精致首字方块徽记 */}
       <div className="ui-title-cover-micro relative z-10 h-full w-full items-center justify-center p-1">
@@ -260,11 +269,11 @@ export function TitleCoverArtwork({
       {/* 常规与中等尺寸（>= 84px）：16:9 刊头卡片 vs 2:3 精装海报双版式 */}
       {orientation === "portrait" ? (
         <div className="ui-title-cover-editorial ui-title-cover-portrait relative z-10 h-full w-full flex-col items-center justify-between text-center">
-          <span className="ui-title-cover-portrait-frame pointer-events-none absolute rounded-[calc(var(--radius-control)-2px)] border border-line-strong/75" />
+          <span className="ui-title-cover-portrait-frame pointer-events-none absolute rounded-[calc(var(--radius-control)-2px)] border border-line-strong/80" />
 
           <div className="relative z-10 flex max-w-full flex-col items-center gap-1.5 min-w-0">
             {normalizedEyebrow || imageFailed ? (
-              <span className="ui-title-cover-eyebrow !mb-0 flex max-w-full items-center justify-center gap-1 font-mono font-medium tracking-[0.08em] text-ink-muted">
+              <span className="ui-title-cover-eyebrow !mb-0 flex max-w-full items-center justify-center gap-1 font-mono font-medium uppercase tracking-[0.1em] text-ink-muted">
                 {imageFailed ? (
                   <ImageOff
                     className="size-2.5 shrink-0 opacity-75"
@@ -277,22 +286,24 @@ export function TitleCoverArtwork({
                 ) : null}
               </span>
             ) : null}
-            <span className="ui-title-cover-portrait-rule h-px bg-line-strong" />
+            <span className="ui-title-cover-portrait-rule relative h-px bg-line-strong/80">
+              <span className="absolute inset-y-0 left-1/2 w-2.5 -translate-x-1/2 bg-accent/65" />
+            </span>
           </div>
 
           <div className="relative z-10 flex min-h-0 w-full flex-1 items-center justify-center py-1">
-            <span className="ui-title-cover-portrait-title line-clamp-3 text-center font-semibold tracking-tight text-ink break-words">
+            <span className="ui-title-cover-portrait-title line-clamp-3 text-center font-semibold tracking-[-0.015em] text-ink break-words">
               {normalizedTitle}
             </span>
           </div>
 
           {monogram ? (
             <div className="relative z-10 flex items-center justify-center gap-2">
-              <span className="ui-title-cover-portrait-wing h-px w-3 bg-line-strong" />
-              <span className="ui-title-cover-portrait-seal inline-flex items-center justify-center rounded-[calc(var(--radius-control)-3px)] border border-line-strong bg-surface/85 font-mono font-semibold leading-none text-ink-secondary">
+              <span className="ui-title-cover-portrait-wing h-px w-3 bg-line-strong/80" />
+              <span className="ui-title-cover-portrait-seal inline-flex items-center justify-center rounded-[calc(var(--radius-control)-3px)] border border-line-strong/85 bg-surface/92 font-mono font-semibold leading-none text-ink-secondary shadow-card">
                 {monogram}
               </span>
-              <span className="ui-title-cover-portrait-wing h-px w-3 bg-line-strong" />
+              <span className="ui-title-cover-portrait-wing h-px w-3 bg-line-strong/80" />
             </div>
           ) : (
             <span className="h-px w-4 bg-line" />
@@ -300,6 +311,12 @@ export function TitleCoverArtwork({
         </div>
       ) : (
         <div className="ui-title-cover-editorial ui-title-cover-landscape relative z-10 h-full w-full items-center justify-start text-left">
+          {/* 精装档案内框线 */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-2 rounded-[calc(var(--radius-control)-3px)] border border-line/65"
+          />
+
           {monogram ? (
             <span className="ui-title-cover-watermark pointer-events-none absolute top-1/2 -translate-y-1/2 font-semibold leading-none select-none">
               {monogram}
@@ -307,13 +324,13 @@ export function TitleCoverArtwork({
           ) : null}
 
           <div className="ui-title-cover-landscape-body relative z-10 flex min-w-0 items-stretch">
-            <span className="flex w-0.5 shrink-0 flex-col overflow-hidden rounded-full bg-line-strong">
-              <span className="h-2.5 w-full shrink-0 bg-status-ok/75" />
+            <span className="flex w-[3px] shrink-0 flex-col overflow-hidden rounded-full bg-line-strong/75">
+              <span className="h-3.5 w-full shrink-0 bg-accent/85" />
             </span>
 
             <div className="flex min-w-0 flex-1 flex-col justify-center">
               {normalizedEyebrow || imageFailed ? (
-                <span className="ui-title-cover-eyebrow flex min-w-0 items-center gap-1 font-mono font-medium tracking-[0.06em] text-ink-muted">
+                <span className="ui-title-cover-eyebrow flex min-w-0 items-center gap-1 font-mono font-medium uppercase tracking-[0.08em] text-ink-muted">
                   {imageFailed ? (
                     <ImageOff
                       className="size-2.5 shrink-0 opacity-75"
@@ -326,7 +343,7 @@ export function TitleCoverArtwork({
                   ) : null}
                 </span>
               ) : null}
-              <span className="ui-title-cover-landscape-title line-clamp-2 font-semibold tracking-tight text-ink break-words">
+              <span className="ui-title-cover-landscape-title line-clamp-2 font-semibold tracking-[-0.015em] text-ink break-words">
                 {normalizedTitle}
               </span>
             </div>

@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bookmark,
   CalendarDays,
+  Dices,
   Film,
   Gamepad2,
   Pencil,
@@ -15,7 +16,6 @@ import type {
   PublicStreamSummaryDto,
   PublicWorkSummaryDto,
   WorkDto,
-  WorkStatus,
 } from "@/shared/types";
 import {
   fetchPublicStreamDetail,
@@ -32,6 +32,7 @@ import {
 import {
   CatalogSegmentedGroup,
   CatalogSegmentedItem,
+  RandomWorkCaseDialog,
   StateView,
   StreamDetailDialog,
   StreamTimelineCard,
@@ -63,59 +64,25 @@ function parseScope(raw: string | null): SearchScope {
   return "all";
 }
 
-function activeStatusRank(status: WorkStatus): number {
-  return status === "in_progress" || status === "recurring" ? 0 : 1;
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-function pickRecentWorks(
-  works: readonly PublicWorkSummaryDto[],
-  domain: "watch" | "game",
-  limit = 4,
-): PublicWorkSummaryDto[] {
-  const filtered = works.filter((w) =>
-    domain === "game" ? w.category === "game" : w.category !== "game",
-  );
-  return [...filtered]
-    .sort((a, b) => {
-      const rankDiff = activeStatusRank(a.status) - activeStatusRank(b.status);
-      if (rankDiff !== 0) return rankDiff;
-      const aDate = a.latestStreamDate ?? a.firstStreamDate ?? a.updatedAt.slice(0, 10);
-      const bDate = b.latestStreamDate ?? b.firstStreamDate ?? b.updatedAt.slice(0, 10);
-      const dateDiff = bDate.localeCompare(aDate);
-      if (dateDiff !== 0) return dateDiff;
-      return b.updatedAt.localeCompare(a.updatedAt);
-    })
-    .slice(0, limit);
-}
-
-function OverviewWorksSkeleton({
-  showSecondSection,
-}: {
-  showSecondSection: boolean;
-}) {
+function OverviewStreamsSkeleton({ count }: { count: number }) {
   return (
-    <div aria-label="正在加载概览内容" className="space-y-8">
-      <section className="space-y-3">
+    <section aria-label="正在加载近期直播记录" className="space-y-3.5 min-w-0">
+      <div className="flex items-center gap-3 min-w-0">
         <Skeleton className="h-5 w-28" />
-        <Skeleton className="h-12 w-full rounded-card" />
-      </section>
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-line">
-          <Skeleton className="h-5 w-24" />
-          <Skeleton className="h-4 w-16" />
-        </div>
-        <WorkGridSkeleton ariaLabel="正在加载推荐作品" count={4} />
-      </section>
-      {showSecondSection ? (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-line">
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-4 w-16" />
-          </div>
-          <WorkGridSkeleton ariaLabel="正在加载推荐作品" count={4} />
-        </section>
-      ) : null}
-    </div>
+        <span aria-hidden="true" className="h-px flex-1 bg-line" />
+        <Skeleton className="h-4 w-20" />
+      </div>
+      <div className="space-y-2.5">
+        <StreamTimelineCardSkeleton count={count} />
+      </div>
+    </section>
   );
 }
 
@@ -133,6 +100,8 @@ export function SearchPage() {
 
   const [searchInput, setSearchInput] = useState(qParam);
   const [confirmClearFavorites, setConfirmClearFavorites] = useState(false);
+  // 下一步将接入「随机挑一部」开箱弹窗（RandomWorkDialog）
+  const [randomOpen, setRandomOpen] = useState(false);
   const debounceRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -225,6 +194,32 @@ export function SearchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSearchInput]);
 
+  // 全局监听 `/` 快捷键聚焦搜索框（焦点不在输入类元素且无详情弹窗打开时）
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "/" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.defaultPrevented
+      ) {
+        return;
+      }
+      if (activeWorkSlug || activeStreamId || randomOpen) return;
+      if (isEditableElement(event.target) || isEditableElement(document.activeElement)) {
+        return;
+      }
+      event.preventDefault();
+      focusSearchInput();
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  }, [activeWorkSlug, activeStreamId, randomOpen, focusSearchInput]);
+
   useEffect(() => {
     return () => {
       clearPendingDebounce();
@@ -312,28 +307,33 @@ export function SearchPage() {
     if (hasQuery) return;
 
     const controller = new AbortController();
-    const needsStreams = scope === "streams";
-    const requestKey = JSON.stringify([needsStreams, reloadTick]);
+    const streamLimit = scope === "streams" ? 12 : scope === "all" ? 4 : 0;
+    const needsWorks = scope !== "streams";
+    const requestKey = JSON.stringify([needsWorks, streamLimit, reloadTick]);
     const silent = overviewRequestKeyRef.current === requestKey;
     overviewRequestKeyRef.current = requestKey;
     if (!silent) setOverviewLoading(true);
     setOverviewError(null);
 
     const tasks: [
-      Promise<Awaited<ReturnType<typeof fetchPublicWorks>>>,
+      Promise<Awaited<ReturnType<typeof fetchPublicWorks>> | null>,
       Promise<Awaited<ReturnType<typeof fetchPublicStreams>> | null>,
     ] = [
-      fetchPublicWorks({ group: "all" }, controller.signal),
-      needsStreams
-        ? fetchPublicStreams({ limit: 12 }, controller.signal)
+      needsWorks
+        ? fetchPublicWorks({ group: "all" }, controller.signal)
+        : Promise.resolve(null),
+      streamLimit > 0
+        ? fetchPublicStreams({ limit: streamLimit }, controller.signal)
         : Promise.resolve(null),
     ];
 
     Promise.all(tasks)
       .then(([worksRes, streamsRes]) => {
         if (controller.signal.aborted) return;
-        setOverviewWorks(worksRes.items);
-        setOverviewWorksLoaded(true);
+        if (worksRes) {
+          setOverviewWorks(worksRes.items);
+          setOverviewWorksLoaded(true);
+        }
         if (streamsRes) {
           setOverviewStreams(streamsRes.items);
           setOverviewStreamsLoaded(true);
@@ -517,7 +517,7 @@ export function SearchPage() {
     params.delete("work");
     params.delete("stream");
     const query = params.toString();
-    return query ? `/search?${query}` : "/search";
+    return query ? `/?${query}` : "/";
   }, [searchParams]);
 
   // 收藏列表按收藏顺序与当前域过滤
@@ -535,15 +535,9 @@ export function SearchPage() {
     return resolved;
   }, [favoriteIds, overviewWorks, scope]);
 
-  const recentWatchWorks = useMemo(
-    () => pickRecentWorks(overviewWorks, "watch", 4),
-    [overviewWorks],
-  );
-
-  const recentGameWorks = useMemo(
-    () => pickRecentWorks(overviewWorks, "game", 4),
-    [overviewWorks],
-  );
+  const handleOpenRandomPicker = () => {
+    setRandomOpen(true);
+  };
 
   const handleConfirmClearFavorites = () => {
     clearFavorites();
@@ -600,7 +594,14 @@ export function SearchPage() {
 
   const isOverviewInitialLoading =
     overviewLoading &&
-    (scope === "streams" ? !overviewStreamsLoaded : !overviewWorksLoaded);
+    (scope === "all" || scope === "streams"
+      ? !overviewStreamsLoaded
+      : !overviewWorksLoaded);
+
+  const visibleOverviewStreams = useMemo(
+    () => overviewStreams.slice(0, scope === "streams" ? 12 : 4),
+    [overviewStreams, scope],
+  );
 
   const searchSummaryText = useMemo(() => {
     if (!hasQuery) return "";
@@ -668,58 +669,194 @@ export function SearchPage() {
 
   return (
     <div className="min-w-0">
-      <h1 className="sr-only">全站搜索</h1>
+      {hasQuery ? (
+        <>
+          <h1 className="sr-only">全站搜索</h1>
 
-      {/* 吸顶搜索与范围切换区 */}
-      <section
-        aria-label="全站搜索与范围筛选"
-        className="sticky top-12 z-20 w-full border-b border-line bg-canvas/95 backdrop-blur-md"
-      >
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div role="search" className="relative flex-1 min-w-0">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={searchInput}
-              onChange={(event) => handleSearchInputChange(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder="搜索作品名称、别名、场次标题或标签…"
-              aria-label="搜索全站作品与直播记录"
-              className="h-9 sm:h-8 w-full rounded-control border border-line bg-surface shadow-card pl-9 pr-9 text-base sm:text-[13px] text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-none transition-[border-color,box-shadow] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
-            />
-            {searchInput.length > 0 ? (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                aria-label="清空搜索词"
-                className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex size-7 sm:size-6 items-center justify-center rounded-sm text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer transition-colors duration-150 ui-focus-ring"
+          {/* 输入关键词后：收敛为紧凑吸顶搜索条 */}
+          <section
+            aria-label="全站搜索与范围筛选"
+            className="sticky top-12 z-20 w-full border-b border-line bg-canvas/95 backdrop-blur-md"
+          >
+            <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div role="search" className="relative flex-1 min-w-0">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => handleSearchInputChange(event.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="搜索作品名称、别名、场次标题或标签…"
+                  aria-label="搜索全站作品与直播记录"
+                  className="h-9 sm:h-8 w-full rounded-control border border-line bg-surface shadow-card pl-9 pr-9 text-base sm:text-[13px] text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-none transition-[border-color,box-shadow] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {searchInput.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    aria-label="清空搜索词"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex size-7 sm:size-6 items-center justify-center rounded-sm text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer transition-colors duration-150 ui-focus-ring"
+                  >
+                    <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <kbd
+                    aria-hidden="true"
+                    className="pointer-events-none hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 h-5 min-w-5 px-1.5 rounded-[4px] border border-line bg-surface-muted/80 font-mono text-[11px] leading-none text-ink-muted"
+                  >
+                    /
+                  </kbd>
+                )}
+              </div>
+
+              <CatalogSegmentedGroup ariaLabel="搜索范围" className="self-start sm:self-auto shrink-0">
+                {SCOPE_OPTIONS.map((item) => (
+                  <CatalogSegmentedItem
+                    key={item.key}
+                    active={scope === item.key}
+                    onClick={() => updateParams({ scope: item.key })}
+                  >
+                    {item.label}
+                  </CatalogSegmentedItem>
+                ))}
+              </CatalogSegmentedGroup>
+            </div>
+          </section>
+        </>
+      ) : (
+        /* 未输入关键词时：舒展、居中的档案检索台（顶部自然透出 AmbientBackdrop 点阵纸纹与茶叶线稿） */
+        <section
+          aria-label="档案检索台"
+          className="max-w-6xl mx-auto px-3 sm:px-6 pt-8 sm:pt-12 pb-6 sm:pb-8 min-w-0"
+        >
+          <div className="max-w-2xl mx-auto text-center space-y-5">
+            <header className="space-y-2">
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-accent">
+                MidoriArchive
+              </p>
+              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-ink">
+                明前奶绿直播档案
+              </h1>
+              <p className="text-xs sm:text-[13px] text-ink-secondary">
+                检索补档作品、追更进度与历次直播记录
+              </p>
+            </header>
+
+            <div className="space-y-3.5 text-left">
+              <div role="search" className="relative min-w-0">
+                <Search
+                  className="pointer-events-none absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 size-[18px] text-ink-muted"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => handleSearchInputChange(event.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="搜索作品名称、别名、场次标题或标签…"
+                  aria-label="搜索全站作品与直播记录"
+                  className="h-11 sm:h-12 w-full rounded-card border border-line-strong/80 bg-surface/95 shadow-card pl-10 sm:pl-11 pr-12 text-base sm:text-sm text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:ring-4 focus:ring-accent/15 focus:outline-none transition-[border-color,box-shadow,background-color] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {searchInput.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    aria-label="清空搜索词"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-control text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer transition-colors duration-150 ui-focus-ring"
+                  >
+                    <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <kbd
+                    aria-hidden="true"
+                    title="按 / 键快速聚焦搜索"
+                    className="pointer-events-none hidden sm:inline-flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 h-6 min-w-6 px-1.5 rounded-[5px] border border-line bg-surface-muted/85 font-mono text-[11px] font-medium leading-none text-ink-muted"
+                  >
+                    /
+                  </kbd>
+                )}
+              </div>
+
+              {/* 范围分段 + 随机挑一部按钮 */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <CatalogSegmentedGroup ariaLabel="搜索范围" className="shrink-0">
+                  {SCOPE_OPTIONS.map((item) => (
+                    <CatalogSegmentedItem
+                      key={item.key}
+                      active={scope === item.key}
+                      onClick={() => updateParams({ scope: item.key })}
+                    >
+                      {item.label}
+                    </CatalogSegmentedItem>
+                  ))}
+                </CatalogSegmentedGroup>
+
+                {/* 随机挑一部入口：打开 CS 开箱风格随机抽选弹窗 */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-haspopup="dialog"
+                  onClick={handleOpenRandomPicker}
+                  className="h-8 px-3 gap-1.5 rounded-control border-accent/35 bg-accent-soft/75 text-xs font-medium text-accent-soft-text hover:bg-accent-soft hover:border-accent/55 hover:text-accent-soft-text shadow-none shrink-0"
+                >
+                  <Dices
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>随机挑一部</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* 轻量快捷直达链接 */}
+            <nav
+              aria-label="档案库快捷入口"
+              className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 pt-0.5 text-xs text-ink-secondary"
+            >
+              <Link
+                to="/watch"
+                className="inline-flex items-center gap-1.5 py-1 hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring"
               >
-                <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            ) : null}
+                <Film className="size-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
+                <span>影音库</span>
+              </Link>
+              <span aria-hidden="true" className="text-line-strong select-none">·</span>
+              <Link
+                to="/games"
+                className="inline-flex items-center gap-1.5 py-1 hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring"
+              >
+                <Gamepad2 className="size-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
+                <span>游戏库</span>
+              </Link>
+              <span aria-hidden="true" className="text-line-strong select-none">·</span>
+              <Link
+                to="/streams"
+                className="inline-flex items-center gap-1.5 py-1 hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring"
+              >
+                <CalendarDays className="size-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
+                <span>直播记录</span>
+              </Link>
+            </nav>
           </div>
-
-          <CatalogSegmentedGroup ariaLabel="搜索范围" className="self-start sm:self-auto shrink-0">
-            {SCOPE_OPTIONS.map((item) => (
-              <CatalogSegmentedItem
-                key={item.key}
-                active={scope === item.key}
-                onClick={() => updateParams({ scope: item.key })}
-              >
-                {item.label}
-              </CatalogSegmentedItem>
-            ))}
-          </CatalogSegmentedGroup>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 主内容区 */}
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-5 pb-10 min-w-0 min-h-[calc(100vh-10rem)]">
+      <div
+        className={cn(
+          "max-w-6xl mx-auto px-3 sm:px-6 pb-10 min-w-0",
+          hasQuery ? "pt-5 min-h-[calc(100vh-10rem)]" : "pt-2",
+        )}
+      >
         {hasQuery ? (
           isSearchInitialLoading ? (
             <div aria-label="正在搜索" className="space-y-6">
@@ -768,7 +905,7 @@ export function SearchPage() {
           ) : (
             <div
               className={cn(
-                "space-y-7 transition-opacity duration-150 motion-reduce:duration-0",
+                "space-y-8 transition-opacity duration-150 motion-reduce:duration-0",
                 searchLoading && "opacity-65 delay-150",
               )}
             >
@@ -788,14 +925,21 @@ export function SearchPage() {
               </div>
 
               {wantsSearchWorks && visibleSearchWorks.length > 0 ? (
-                <section aria-label="匹配的作品" className="space-y-3 min-w-0">
-                  <header className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                    <div className="flex items-baseline gap-2 min-w-0">
-                      <h2 className="text-sm font-semibold text-ink">作品</h2>
-                      <span className="text-xs text-ink-muted tabular-nums">
-                        {visibleSearchWorks.length}
+                <section aria-label="匹配的作品" className="space-y-3.5 min-w-0">
+                  <header className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-1 shrink-0 rounded-full bg-accent"
+                      />
+                      <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+                        作品
+                      </h2>
+                      <span className="text-xs font-medium text-ink-muted tabular-nums">
+                        {visibleSearchWorks.length} 部
                       </span>
                     </div>
+                    <span aria-hidden="true" className="h-px flex-1 bg-line" />
                   </header>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
                     {visibleSearchWorks
@@ -824,20 +968,25 @@ export function SearchPage() {
               ) : null}
 
               {wantsSearchStreams && visibleSearchStreams.length > 0 ? (
-                <section aria-label="匹配的直播记录" className="space-y-3 min-w-0">
-                  <header className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                    <div className="flex items-baseline gap-2 min-w-0">
-                      <h2 className="text-sm font-semibold text-ink">
+                <section aria-label="匹配的直播记录" className="space-y-3.5 min-w-0">
+                  <header className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-1 shrink-0 rounded-full bg-accent"
+                      />
+                      <h2 className="text-[15px] font-semibold tracking-tight text-ink">
                         直播记录
                       </h2>
-                      <span className="text-xs text-ink-muted tabular-nums">
-                        {searchStreamsTotal}
+                      <span className="text-xs font-medium text-ink-muted tabular-nums">
+                        {searchStreamsTotal} 场
                       </span>
                     </div>
+                    <span aria-hidden="true" className="h-px flex-1 bg-line" />
                     {searchStreamsTotal > visibleSearchStreams.length ? (
                       <Link
                         to={`/streams?q=${encodeURIComponent(trimmedQ)}`}
-                        className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink transition-colors duration-150 rounded-control ui-focus-ring shrink-0"
+                        className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring shrink-0"
                       >
                         <span>在直播记录中查看全部</span>
                         <ArrowRight
@@ -858,18 +1007,10 @@ export function SearchPage() {
             </div>
           )
         ) : isOverviewInitialLoading ? (
-          scope === "streams" ? (
-            <div aria-label="正在加载近期直播记录" className="space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-line">
-                <Skeleton className="h-5 w-28" />
-                <Skeleton className="h-4 w-24" />
-              </div>
-              <div className="space-y-2.5">
-                <StreamTimelineCardSkeleton count={6} />
-              </div>
-            </div>
+          scope === "all" || scope === "streams" ? (
+            <OverviewStreamsSkeleton count={scope === "streams" ? 6 : 4} />
           ) : (
-            <OverviewWorksSkeleton showSecondSection={scope === "all"} />
+            <WorkGridSkeleton ariaLabel="正在加载收藏内容" count={4} />
           )
         ) : overviewError ? (
           <StateView
@@ -885,24 +1026,31 @@ export function SearchPage() {
               overviewLoading && "opacity-65 delay-150",
             )}
           >
-            {scope !== "streams" ? (
-              <section aria-label="我的收藏" className="space-y-3 min-w-0">
-                <header className="flex items-center justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Bookmark
-                      className="size-4 text-ink-muted shrink-0"
-                      strokeWidth={1.75}
+            {/* 我的收藏：仅在有收藏时展示，无收藏时保持页面干净聚焦 */}
+            {scope !== "streams" && favoriteWorks.length > 0 ? (
+              <section aria-label="我的收藏" className="space-y-3.5 min-w-0">
+                <header className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
                       aria-hidden="true"
+                      className="h-4 w-1 shrink-0 rounded-full bg-accent"
                     />
-                    <h2 className="text-sm font-semibold text-ink">我的收藏</h2>
-                    {favoriteWorks.length > 0 ? (
-                      <span className="text-xs text-ink-muted tabular-nums">
-                        {favoriteWorks.length}
-                      </span>
-                    ) : null}
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex size-5 items-center justify-center rounded-control bg-accent-soft/80 text-accent-soft-text shrink-0"
+                    >
+                      <Bookmark className="size-3" strokeWidth={2} />
+                    </span>
+                    <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+                      我的收藏
+                    </h2>
+                    <span className="text-xs font-medium text-ink-muted tabular-nums">
+                      {favoriteWorks.length} 部
+                    </span>
                   </div>
+                  <span aria-hidden="true" className="h-px flex-1 bg-line" />
 
-                  {favoriteWorks.length > 0 && scope === "all" ? (
+                  {scope === "all" ? (
                     confirmClearFavorites ? (
                       <div className="flex items-center gap-1 shrink-0">
                         <Button
@@ -938,123 +1086,37 @@ export function SearchPage() {
                   ) : null}
                 </header>
 
-                {favoriteWorks.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
-                    {favoriteWorks.map((work, index) =>
-                      renderWorkCard(work, index),
-                    )}
-                  </div>
-                ) : (
-                  <div className="rounded-card border border-dashed border-line-strong/70 bg-surface/65 px-4 py-3.5 flex items-center gap-2.5 text-xs sm:text-[13px] text-ink-secondary">
-                    <Bookmark
-                      className="size-4 text-ink-muted shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <p className="leading-relaxed">
-                      {scope === "watch"
-                        ? "暂未收藏影音作品，点击作品封面左上角或详情页书签按钮即可加入本地收藏。"
-                        : scope === "game"
-                          ? "暂未收藏游戏作品，点击游戏封面左上角或详情页书签按钮即可加入本地收藏。"
-                          : "暂无收藏作品，点击任意作品封面左上角或详情页书签按钮即可加入本地收藏。"}
-                    </p>
-                  </div>
-                )}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
+                  {favoriteWorks.map((work, index) =>
+                    renderWorkCard(work, index),
+                  )}
+                </div>
               </section>
             ) : null}
 
-            {scope === "all" || scope === "watch" ? (
-              <section aria-label="最近在看" className="space-y-3 min-w-0">
-                <header className="flex items-center justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Film
-                      className="size-4 text-ink-muted shrink-0"
-                      strokeWidth={1.75}
+            {/* 近期直播记录：scope 为 all（展示 4 场）或 streams（展示 12 场）时展示 */}
+            {scope === "all" || scope === "streams" ? (
+              <section aria-label="近期直播记录" className="space-y-3.5 min-w-0">
+                <header className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
                       aria-hidden="true"
+                      className="h-4 w-1 shrink-0 rounded-full bg-accent"
                     />
-                    <h2 className="text-sm font-semibold text-ink">最近在看</h2>
-                  </div>
-                  <Link
-                    to="/"
-                    className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink transition-colors duration-150 rounded-control ui-focus-ring shrink-0"
-                  >
-                    <span>查看全部</span>
-                    <ArrowRight
-                      className="size-3.5"
-                      strokeWidth={1.75}
+                    <span
                       aria-hidden="true"
-                    />
-                  </Link>
-                </header>
-
-                {recentWatchWorks.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
-                    {recentWatchWorks.map((work, index) =>
-                      renderWorkCard(work, index),
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs sm:text-[13px] text-ink-muted py-2">
-                    影音库暂未收录公开作品。
-                  </p>
-                )}
-              </section>
-            ) : null}
-
-            {scope === "all" || scope === "game" ? (
-              <section aria-label="最近在玩" className="space-y-3 min-w-0">
-                <header className="flex items-center justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Gamepad2
-                      className="size-4 text-ink-muted shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <h2 className="text-sm font-semibold text-ink">最近在玩</h2>
-                  </div>
-                  <Link
-                    to="/games"
-                    className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink transition-colors duration-150 rounded-control ui-focus-ring shrink-0"
-                  >
-                    <span>查看全部</span>
-                    <ArrowRight
-                      className="size-3.5"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </Link>
-                </header>
-
-                {recentGameWorks.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5">
-                    {recentGameWorks.map((work, index) =>
-                      renderWorkCard(work, index),
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs sm:text-[13px] text-ink-muted py-2">
-                    游戏库暂未收录公开游戏。
-                  </p>
-                )}
-              </section>
-            ) : null}
-
-            {scope === "streams" ? (
-              <section aria-label="近期直播记录" className="space-y-3 min-w-0">
-                <header className="flex items-center justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CalendarDays
-                      className="size-4 text-ink-muted shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <h2 className="text-sm font-semibold text-ink">
+                      className="inline-flex size-5 items-center justify-center rounded-control bg-accent-soft/80 text-accent-soft-text shrink-0"
+                    >
+                      <CalendarDays className="size-3" strokeWidth={2} />
+                    </span>
+                    <h2 className="text-[15px] font-semibold tracking-tight text-ink">
                       近期直播记录
                     </h2>
                   </div>
+                  <span aria-hidden="true" className="h-px flex-1 bg-line" />
                   <Link
                     to="/streams"
-                    className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink transition-colors duration-150 rounded-control ui-focus-ring shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring shrink-0"
                   >
                     <span>前往直播记录</span>
                     <ArrowRight
@@ -1065,9 +1127,9 @@ export function SearchPage() {
                   </Link>
                 </header>
 
-                {overviewStreams.length > 0 ? (
+                {visibleOverviewStreams.length > 0 ? (
                   <div className="space-y-2.5 min-w-0">
-                    {overviewStreams.map((stream, index) =>
+                    {visibleOverviewStreams.map((stream, index) =>
                       renderStreamCard(stream, index),
                     )}
                   </div>
@@ -1080,9 +1142,37 @@ export function SearchPage() {
                 )}
               </section>
             ) : null}
+
+            {/* 切换至影音/游戏范围且尚无收藏时的克制单行直达提示 */}
+            {(scope === "watch" || scope === "game") &&
+            favoriteWorks.length === 0 ? (
+              <div className="py-8 text-center">
+                <p className="text-xs sm:text-[13px] text-ink-muted">
+                  输入关键词即可检索{scope === "watch" ? "影音作品" : "游戏"}，或{" "}
+                  <Link
+                    to={scope === "watch" ? "/watch" : "/games"}
+                    className="inline-flex items-center gap-0.5 font-medium text-accent hover:underline underline-offset-4"
+                  >
+                    <span>前往{scope === "watch" ? "影音库" : "游戏库"}浏览全部</span>
+                    <ArrowRight className="size-3" strokeWidth={2} aria-hidden="true" />
+                  </Link>
+                </p>
+              </div>
+            ) : null}
           </div>
         )}
       </div>
+
+      {/* 随机挑一部（CS 开箱风格抽选弹窗） */}
+      <RandomWorkCaseDialog
+        open={randomOpen}
+        onOpenChange={setRandomOpen}
+        works={overviewWorks}
+        initialDomain={
+          scope === "watch" || scope === "game" ? scope : "all"
+        }
+        onSelectWork={(selected) => updateParams({ work: selected.slug })}
+      />
 
       {/* 作品详情弹窗 */}
       <WorkDetailDialog

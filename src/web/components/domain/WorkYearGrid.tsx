@@ -49,13 +49,20 @@ export function WorkYearGrid({ items, renderCard, ariaLabel, className }: WorkYe
   let cardIndex = 0;
 
   return (
-    <section aria-label={ariaLabel} className={cn("space-y-7 min-w-0", className)}>
+    <section aria-label={ariaLabel} className={cn("space-y-8 min-w-0", className)}>
       {groups.map((group) => (
-        <div key={group.key} className="space-y-3 min-w-0">
-          <header className="pb-1.5 border-b border-line min-w-0">
-            <h2 className="text-sm font-semibold text-ink tabular-nums">
-              {group.label}
-            </h2>
+        <div key={group.key} className="space-y-3.5 min-w-0">
+          <header className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <div
+                aria-hidden="true"
+                className="h-4 w-1 shrink-0 rounded-full bg-accent"
+              />
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink tabular-nums">
+                {group.label}
+              </h2>
+            </div>
+            <div aria-hidden="true" className="h-px flex-1 bg-line" />
           </header>
           <div className={GRID_CLASS_NAME}>
             {group.items.map((work) => renderCard(work, cardIndex++))}

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { FileQuestion } from "lucide-react";
-import { Link, Navigate, Route, Routes } from "react-router";
+import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from "react-router";
 import { LayoutShell } from "@/web/components/LayoutShell";
 import { Button } from "@/web/components/ui";
 import { AboutPage } from "@/web/pages/AboutPage";
@@ -31,6 +31,29 @@ const DomainShowcasePage = import.meta.env.DEV
     )
   : null;
 
+const LEGACY_WORKS_QUERY_KEYS = ["category", "status", "hasActiveVideo", "sort"] as const;
+const SEARCH_QUERY_KEYS = ["q", "scope", "stream"] as const;
+
+function HomeRoute() {
+  const [searchParams] = useSearchParams();
+  const hasLegacyWorksParam = LEGACY_WORKS_QUERY_KEYS.some((key) =>
+    searchParams.has(key),
+  );
+  const hasSearchParam = SEARCH_QUERY_KEYS.some((key) => searchParams.has(key));
+
+  if (hasLegacyWorksParam && !hasSearchParam) {
+    const query = searchParams.toString();
+    return <Navigate to={query ? `/watch?${query}` : "/watch"} replace />;
+  }
+
+  return <SearchPage />;
+}
+
+function LegacySearchRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/${location.search}`} replace />;
+}
+
 function NotFoundView() {
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0">
@@ -44,11 +67,11 @@ function NotFoundView() {
           未找到该页面
         </h1>
         <p className="text-sm text-ink-secondary leading-relaxed">
-          链接地址可能已变更，你可以先返回影音库继续浏览。
+          链接地址可能已变更，你可以先返回首页继续浏览。
         </p>
         <div className="pt-1">
           <Button asChild size="sm">
-            <Link to="/">返回影音库</Link>
+            <Link to="/">返回首页</Link>
           </Button>
         </div>
       </section>
@@ -60,9 +83,10 @@ export function App() {
   return (
     <Routes>
       <Route element={<LayoutShell />}>
-        <Route index element={<WorksPage />} />
+        <Route index element={<HomeRoute />} />
+        <Route path="watch" element={<WorksPage />} />
         <Route path="games" element={<GamesPage />} />
-        <Route path="search" element={<SearchPage />} />
+        <Route path="search" element={<LegacySearchRedirect />} />
         <Route path="works/:slug" element={<WorkDetailPage />} />
         <Route path="streams" element={<StreamsPage />} />
         <Route path="about" element={<AboutPage />} />

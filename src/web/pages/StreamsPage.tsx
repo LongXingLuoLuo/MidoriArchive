@@ -671,6 +671,7 @@ export function StreamsPage() {
               onToggleFilterMonth={handleToggleFilterMonth}
               onResetRange={handleResetRange}
               latestActiveMonth={latestActiveMonth}
+              className="bg-surface/95 shadow-card"
             />
           </aside>
 
@@ -744,45 +745,66 @@ export function StreamsPage() {
                 className="py-16"
               />
             ) : (
-              <section aria-label="直播记录时间轴" className="space-y-6 min-w-0">
+              <section aria-label="直播记录时间轴" className="space-y-7 min-w-0">
                 {monthGroups.map((group, groupIndex) => (
-                  <div key={group.month} className="space-y-2.5 min-w-0">
-                    <header className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line min-w-0">
-                      <h2 className="text-sm font-semibold text-ink tabular-nums">
-                        {formatMonthHeading(group.month)}
-                      </h2>
-                      <span className="text-xs text-ink-muted tabular-nums shrink-0">
+                  <div key={group.month} className="space-y-3 min-w-0">
+                    <header className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-1 shrink-0 rounded-full bg-accent"
+                        />
+                        <h2 className="text-[15px] font-semibold tracking-tight text-ink tabular-nums">
+                          {formatMonthHeading(group.month)}
+                        </h2>
+                      </div>
+                      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+                      <span className="text-xs font-medium text-ink-muted tabular-nums shrink-0">
                         {group.items.length} 场
                       </span>
                     </header>
 
-                    <div className="space-y-2.5 min-w-0">
+                    <div className="relative space-y-2.5 sm:pl-5 min-w-0">
+                      {/* 桌面端轻时间轴竖向连线 */}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none hidden sm:block absolute left-[5px] top-4 bottom-4 w-px bg-line"
+                      />
                       {group.items.map((stream, itemIndex) => (
-                        <StreamTimelineCard
+                        <div
                           key={stream.id}
-                          stream={stream}
-                          priority={groupIndex === 0 && itemIndex < 3}
-                          onOpenDetail={openStreamDetail}
-                          headerAction={
-                            canEdit && editMode ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`编辑场次：${stream.title}`}
-                                onClick={() => setEditingStreamId(stream.id)}
-                                className="h-7 px-2 sm:px-2.5 -my-1 text-xs text-ink-secondary hover:text-ink"
-                              >
-                                <Pencil
-                                  className="size-3.5 shrink-0"
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
-                                <span className="hidden sm:inline">编辑</span>
-                              </Button>
-                            ) : undefined
-                          }
-                        />
+                          className="relative group/timeline-item min-w-0"
+                        >
+                          {/* 桌面端场次节点圆点（卡片悬停/聚焦时柔和亮起） */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none hidden sm:block absolute -left-5 top-5 size-[11px] rounded-full border-2 border-line-strong bg-canvas transition-colors duration-150 group-hover/timeline-item:border-accent group-hover/timeline-item:bg-accent group-focus-within/timeline-item:border-accent group-focus-within/timeline-item:bg-accent"
+                          />
+                          <StreamTimelineCard
+                            stream={stream}
+                            priority={groupIndex === 0 && itemIndex < 3}
+                            onOpenDetail={openStreamDetail}
+                            headerAction={
+                              canEdit && editMode ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`编辑场次：${stream.title}`}
+                                  onClick={() => setEditingStreamId(stream.id)}
+                                  className="h-7 px-2 sm:px-2.5 -my-1 text-xs text-ink-secondary hover:text-ink"
+                                >
+                                  <Pencil
+                                    className="size-3.5 shrink-0"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="hidden sm:inline">编辑</span>
+                                </Button>
+                              ) : undefined
+                            }
+                          />
+                        </div>
                       ))}
                     </div>
                   </div>

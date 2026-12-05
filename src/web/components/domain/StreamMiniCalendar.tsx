@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import type { PublicStreamActivityDayDto } from "@/shared/types";
 import { formatStreamDuration } from "@/web/api/public";
 import { Button } from "@/web/components/ui";
@@ -156,7 +156,7 @@ export function StreamMiniCalendar({
       data-slot="stream-mini-calendar"
       className={cn(
         "min-w-0",
-        framed && "rounded-card border border-line bg-surface p-3.5",
+        framed && "rounded-card border border-line bg-surface shadow-card p-3.5",
         className,
       )}
     >
@@ -174,6 +174,12 @@ export function StreamMiniCalendar({
         </Button>
 
         <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-5 items-center justify-center rounded-control bg-accent-soft/80 text-accent-soft-text shrink-0"
+          >
+            <CalendarDays className="size-3" strokeWidth={2} />
+          </span>
           <span className="text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
             {formatMonthLabel(safeViewMonth)}
           </span>
@@ -249,7 +255,7 @@ export function StreamMiniCalendar({
                 className={cn(
                   "h-[34px] flex flex-col items-center justify-center rounded-control text-xs tabular-nums select-none",
                   isToday
-                    ? "border border-line-strong text-ink-secondary font-medium"
+                    ? "ring-1 ring-inset ring-accent/55 text-ink font-medium"
                     : "text-ink-muted/50",
                 )}
               >
@@ -277,10 +283,10 @@ export function StreamMiniCalendar({
               className={cn(
                 "h-[34px] w-full flex flex-col items-center justify-center gap-1 rounded-control text-xs tabular-nums cursor-pointer transition-colors duration-150 ui-press ui-focus-ring",
                 isSelected
-                  ? "bg-accent text-accent-ink font-semibold"
+                  ? "bg-accent-soft text-accent-soft-text ring-1 ring-inset ring-accent/55 font-semibold"
                   : cn(
                       "text-ink font-medium hover:bg-surface-muted",
-                      isToday && "border border-line-strong",
+                      isToday && "ring-1 ring-inset ring-accent/65 font-semibold",
                     ),
               )}
             >
@@ -288,11 +294,11 @@ export function StreamMiniCalendar({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "size-1 rounded-full shrink-0",
+                  "size-1.5 rounded-full shrink-0",
                   isSelected
                     ? dayInfo.hasActiveVideo
-                      ? "bg-accent-ink"
-                      : "bg-accent-ink/50"
+                      ? "bg-accent"
+                      : "bg-accent-soft-text/50"
                     : dayInfo.hasActiveVideo
                       ? "bg-status-ok"
                       : "bg-line-strong",

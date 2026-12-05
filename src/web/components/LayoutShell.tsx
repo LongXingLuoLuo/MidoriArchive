@@ -63,9 +63,9 @@ interface NavItem {
 }
 
 const PUBLIC_NAV_ITEMS: readonly NavItem[] = [
-  { to: "/", label: "影音", icon: Film, end: true },
+  { to: "/", label: "首页", icon: Search, end: true },
+  { to: "/watch", label: "影音", icon: Film, end: false },
   { to: "/games", label: "游戏", icon: Gamepad2, end: false },
-  { to: "/search", label: "搜索", icon: Search, end: false },
   { to: "/streams", label: "直播记录", icon: CalendarDays, end: false },
 ];
 
@@ -252,7 +252,7 @@ function LayoutShellInner() {
                       aria-label={item.label}
                       title={item.label}
                       onClick={
-                        item.to === "/search"
+                        item.to === "/"
                           ? (event) => {
                               if (
                                 event.defaultPrevented ||

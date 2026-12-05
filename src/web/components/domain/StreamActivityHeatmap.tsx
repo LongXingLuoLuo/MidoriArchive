@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { Activity, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { PublicStreamActivityDayDto } from "@/shared/types";
 import { formatStreamDuration } from "@/web/api/public";
 import {
@@ -387,16 +387,24 @@ export function StreamActivityHeatmap({
       aria-label={title}
       data-slot="stream-activity-heatmap"
       className={cn(
-        "rounded-card border border-line bg-surface px-3.5 py-3 sm:px-4 min-w-0",
+        "rounded-card border border-line bg-surface shadow-card px-3.5 py-3 sm:px-4 min-w-0",
         className,
       )}
     >
       {/* 顶栏：标题 + 轻量统计（左） / 年份切换 + 图例 + 折叠开关（右） */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 min-w-0">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
-          <h2 className="text-xs font-semibold text-ink tracking-tight shrink-0">
-            {title}
-          </h2>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-5 items-center justify-center rounded-control bg-accent-soft/80 text-accent-soft-text"
+            >
+              <Activity className="size-3" strokeWidth={2} />
+            </span>
+            <h2 className="text-xs font-semibold text-ink tracking-tight shrink-0">
+              {title}
+            </h2>
+          </div>
           <p className="text-xs text-ink-muted tabular-nums truncate">
             <span>{rangeLabel}</span>
             <span aria-hidden="true" className="mx-1.5 text-line-strong">
