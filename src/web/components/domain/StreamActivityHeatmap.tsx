@@ -372,7 +372,7 @@ export function StreamActivityHeatmap({
           aria-label={LEVEL_TITLES[level]}
           className={cn(
             compact ? "size-2" : "size-2.5",
-            "rounded-[2px]",
+            "rounded-[3px]",
             LEVEL_BG_CLASSES[level],
             level === 0 && "ring-1 ring-inset ring-line/60",
           )}
@@ -459,7 +459,7 @@ export function StreamActivityHeatmap({
                       aria-pressed={isActive}
                       onClick={() => handleRangeChange(opt)}
                       className={cn(
-                        "inline-flex items-center h-5 px-2 rounded-[calc(var(--radius-control)-2px)] text-[11px] font-medium tabular-nums whitespace-nowrap cursor-pointer transition-colors duration-150 ui-focus-ring",
+                        "inline-flex items-center h-5 px-2 rounded-[calc(var(--radius-control)-2px)] text-[11px] font-medium tabular-nums whitespace-nowrap cursor-pointer transition-colors duration-150 ui-press ui-focus-ring",
                         isActive
                           ? "bg-surface text-ink shadow-card"
                           : "text-ink-secondary hover:text-ink",
@@ -532,7 +532,7 @@ export function StreamActivityHeatmap({
             {/* 右侧可横向滚动区：月份标尺 + N 周 × 7 日矩阵 */}
             <div
               ref={scrollContainerRef}
-              className="min-w-0 flex-1 overflow-x-auto py-1 -my-1 px-0.5 -mx-0.5"
+              className="min-w-0 flex-1 overflow-x-auto ui-scrollbar-none py-1 -my-1 px-0.5 -mx-0.5"
               onMouseLeave={() => setHoveredDate(null)}
             >
               <div className="inline-flex flex-col min-w-max">
@@ -593,7 +593,7 @@ export function StreamActivityHeatmap({
                               role="gridcell"
                               onMouseEnter={() => setHoveredDate(cell.date)}
                               className={cn(
-                                "size-[11px] sm:size-3 rounded-[2px] transition-colors duration-150",
+                                "size-[11px] sm:size-3 rounded-[3px] transition-colors duration-150",
                                 LEVEL_BG_CLASSES[0],
                                 "ring-1 ring-inset ring-line/50",
                                 isSelected &&
@@ -628,7 +628,7 @@ export function StreamActivityHeatmap({
                               onSelectDate?.(isSelected ? null : cell.date)
                             }
                             className={cn(
-                              "size-[11px] sm:size-3 rounded-[2px] cursor-pointer transition-[box-shadow,opacity] duration-150 hover:opacity-85 ui-focus-ring",
+                              "size-[11px] sm:size-3 rounded-[3px] cursor-pointer transition-[transform,opacity,box-shadow] duration-120 hover:ring-1 hover:ring-accent/60 active:scale-90 ui-focus-ring",
                               LEVEL_BG_CLASSES[cell.level],
                               isSelected &&
                                 "ring-2 ring-accent ring-offset-1 ring-offset-surface",
@@ -643,9 +643,9 @@ export function StreamActivityHeatmap({
             </div>
           </div>
 
-          {/* 固定高度单行状态槽：悬停/聚焦/选中日详情，杜绝高度跳动与视口溢出 */}
-          <div className="flex items-center justify-between gap-2 min-h-5 text-xs min-w-0">
-            <div className="min-w-0 flex-1 truncate tabular-nums">
+          {/* 固定高度单行状态槽：悬停/聚焦/选中日详情，窄屏分行展示防截断 */}
+          <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2 min-h-5 text-xs min-w-0">
+            <div className="min-w-0 w-full sm:w-auto sm:flex-1 sm:truncate tabular-nums">
               {inspectedDate ? (
                 inspectedDay && inspectedDay.streamCount > 0 ? (
                   <span className="text-ink-secondary">
@@ -688,12 +688,17 @@ export function StreamActivityHeatmap({
                 )
               ) : (
                 <span className="text-ink-muted">
-                  按开播日直播时长着色（跨天计入开播日）· 悬停看详情，点击筛选日期
+                  <span className="sm:hidden">
+                    按开播日时长着色 · 点击日期筛选
+                  </span>
+                  <span className="hidden sm:inline">
+                    按开播日直播时长着色（跨天计入开播日）· 悬停看详情，点击筛选日期
+                  </span>
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2 shrink-0">
               {/* 窄屏图例 */}
               {renderLegend(true)}
 
@@ -701,7 +706,7 @@ export function StreamActivityHeatmap({
                 <button
                   type="button"
                   onClick={() => onSelectDate(null)}
-                  className="inline-flex items-center gap-1 text-[11px] text-ink-muted hover:text-ink cursor-pointer transition-colors duration-150 rounded-control px-1.5 py-0.5 ui-focus-ring"
+                  className="inline-flex items-center gap-1 text-[11px] text-ink-muted hover:text-ink cursor-pointer transition-colors duration-150 rounded-control px-1.5 py-0.5 ui-press ui-focus-ring"
                 >
                   <X className="size-3" strokeWidth={1.75} aria-hidden="true" />
                   <span>取消日期</span>

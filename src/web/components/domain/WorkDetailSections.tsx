@@ -99,14 +99,14 @@ export function WorkDetailHeaderSummary({
   const aliasesText = work.aliases.length > 0 ? work.aliases.join(" / ") : null;
 
   const progressAndStatsBlock = (
-    <div className={cn("space-y-2 max-w-md", variant === "page" && "pt-0.5")}>
+    <div className={cn("space-y-2.5 max-w-md", variant === "page" && "pt-0.5")}>
       {progressText && (
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs sm:text-sm tabular-nums">
           <span className="font-medium text-ink leading-relaxed break-words">
             {progressText}
           </span>
           {progressPercent !== null && (
-            <span className="text-xs text-ink-muted shrink-0">
+            <span className="text-xs font-medium text-ink-secondary shrink-0">
               {progressPercent}%
             </span>
           )}
@@ -119,7 +119,7 @@ export function WorkDetailHeaderSummary({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label="观看进度"
-          className="ui-progress-track"
+          className="ui-progress-track h-1.5"
         >
           <div
             className="ui-progress-bar"
@@ -128,9 +128,9 @@ export function WorkDetailHeaderSummary({
         </div>
       )}
       {work.streamCount > 0 && work.activeVideoStreamCount > 0 && work.activeVideoStreamCount < work.streamCount && (
-        <p className="text-xs text-status-warn tabular-nums">其中 {work.streamCount - work.activeVideoStreamCount} 场暂缺可用录播</p>
+        <p className="text-xs text-status-warn tabular-nums leading-relaxed">其中 {work.streamCount - work.activeVideoStreamCount} 场暂缺可用录播</p>
       )}
-      {editControls}
+      {editControls ? <div className="pt-0.5">{editControls}</div> : null}
     </div>
   );
 
@@ -148,11 +148,15 @@ export function WorkDetailHeaderSummary({
           posterUrl={work.posterUrl}
           title={work.title}
           fallbackLabel={categoryLabel}
+          className="shadow-card"
         />
 
-        <div className="min-w-0 space-y-2.5">
+        <div className="min-w-0 space-y-3 pt-0.5">
           {aliasesText && (
-            <p title={aliasesText} className="text-xs text-ink-muted truncate">
+            <p
+              title={aliasesText}
+              className="text-xs leading-relaxed text-ink-muted line-clamp-2"
+            >
               别称：{aliasesText}
             </p>
           )}
@@ -176,6 +180,7 @@ export function WorkDetailHeaderSummary({
         title={work.title}
         fallbackLabel={categoryLabel}
         priority
+        className="shadow-card"
       />
 
       <div className="min-w-0 space-y-3">
@@ -403,7 +408,7 @@ export function WorkDetailStreamsAndClips({
             aria-controls={streamsPanelId}
             onClick={() => updatePanelState({ tab: "streams" })}
             className={cn(
-              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-press ui-focus-ring tabular-nums",
               activeTab === "streams"
                 ? "bg-surface text-ink shadow-card"
                 : "text-ink-secondary hover:text-ink",
@@ -420,7 +425,7 @@ export function WorkDetailStreamsAndClips({
             aria-controls={clipsPanelId}
             onClick={() => updatePanelState({ tab: "clips" })}
             className={cn(
-              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+              "inline-flex items-center gap-1.5 h-8 px-3 rounded-[calc(var(--radius-control)-2px)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-press ui-focus-ring tabular-nums",
               activeTab === "clips"
                 ? "bg-surface text-ink shadow-card"
                 : "text-ink-secondary hover:text-ink",

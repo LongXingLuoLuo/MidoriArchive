@@ -690,7 +690,7 @@ export function SearchPage() {
               onKeyDown={handleSearchKeyDown}
               placeholder="搜索作品名称、别名、场次标题或标签…"
               aria-label="搜索全站作品与直播记录"
-              className="h-9 sm:h-8 w-full rounded-control border border-line bg-surface pl-9 pr-9 text-base sm:text-[13px] text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:outline-none transition-[border-color] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
+              className="h-9 sm:h-8 w-full rounded-control border border-line bg-surface shadow-card pl-9 pr-9 text-base sm:text-[13px] text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-none transition-[border-color,box-shadow] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
             />
             {searchInput.length > 0 ? (
               <button
@@ -945,7 +945,7 @@ export function SearchPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-card border border-line bg-surface px-4 py-3.5 flex items-center gap-2.5 text-xs sm:text-[13px] text-ink-secondary">
+                  <div className="rounded-card border border-dashed border-line-strong/70 bg-surface/65 px-4 py-3.5 flex items-center gap-2.5 text-xs sm:text-[13px] text-ink-secondary">
                     <Bookmark
                       className="size-4 text-ink-muted shrink-0"
                       strokeWidth={1.75}

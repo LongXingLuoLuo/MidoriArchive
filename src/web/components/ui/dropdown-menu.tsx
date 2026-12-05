@@ -27,7 +27,7 @@ export function DropdownMenuSubTrigger({
       className={cn(
         "flex cursor-pointer select-none items-center gap-2 rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-sm text-ink outline-none",
         "transition-colors duration-120 ease-out",
-        "focus:bg-surface-muted data-[state=open]:bg-surface-muted",
+        "focus:bg-surface-muted active:bg-surface-elevated data-[state=open]:bg-surface-muted",
         "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
         inset && "pl-8",
         className,
@@ -105,8 +105,8 @@ export function DropdownMenuItem({
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
         variant === "destructive"
-          ? "text-status-danger focus:bg-status-danger-soft focus:text-status-danger"
-          : "text-ink focus:bg-surface-muted focus:text-ink",
+          ? "text-status-danger focus:bg-status-danger-soft focus:text-status-danger active:bg-status-danger-soft"
+          : "text-ink focus:bg-surface-muted focus:text-ink active:bg-surface-elevated",
         inset && "pl-8",
         className,
       )}
@@ -128,7 +128,7 @@ export function DropdownMenuCheckboxItem({
       className={cn(
         "relative flex cursor-pointer select-none items-center gap-2 rounded-[calc(var(--radius-control)-2px)] py-1.5 pr-2.5 pl-8 text-sm text-ink outline-none",
         "transition-colors duration-120 ease-out",
-        "focus:bg-surface-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "focus:bg-surface-muted active:bg-surface-elevated data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
       {...props}
@@ -154,7 +154,7 @@ export function DropdownMenuRadioItem({
       className={cn(
         "relative flex cursor-pointer select-none items-center gap-2 rounded-[calc(var(--radius-control)-2px)] py-1.5 pr-2.5 pl-8 text-sm text-ink outline-none",
         "transition-colors duration-120 ease-out",
-        "focus:bg-surface-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "focus:bg-surface-muted active:bg-surface-elevated data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
       {...props}

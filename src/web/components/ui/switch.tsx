@@ -10,7 +10,8 @@ export function Switch({ className, ...props }: SwitchProps) {
       data-slot="switch"
       className={cn(
         "peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-pill border border-transparent",
-        "transition-[background-color,border-color,opacity] duration-150 ease-out",
+        "transition-[background-color,border-color,opacity,transform] duration-150 ease-out",
+        "active:scale-95 disabled:active:scale-100",
         "data-[state=checked]:bg-accent data-[state=unchecked]:bg-line-strong",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
         "disabled:cursor-not-allowed disabled:opacity-50",

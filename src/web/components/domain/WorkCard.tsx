@@ -270,7 +270,8 @@ export function WorkCard({
         topRightBadge={isMissingRecording ? <CoverBadge tone="warn" icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}>暂缺录播</CoverBadge> : null}
         progressPercent={progressPercent}
         priority={priority}
-        className="transition-[border-color] duration-150 group-hover:border-line-strong"
+        hoverZoom
+        className="transition-[border-color,box-shadow] duration-200 group-hover:border-line-strong group-hover:shadow-card"
       />
       <FavoriteWorkButton
         workId={work.id}
@@ -281,7 +282,9 @@ export function WorkCard({
   );
 
   return (
-    <div className={cn("group relative min-w-0 rounded-control", className)}>
+    <div
+      className={cn("group relative min-w-0 rounded-control ui-press-card", className)}
+    >
       {cover}
       <div className="pt-2 space-y-1 min-w-0">
         <h2 className="text-sm font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent">

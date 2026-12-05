@@ -56,7 +56,7 @@ export function CatalogSegmentedGroup({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-0.5 h-8 max-w-full overflow-x-auto overflow-y-hidden rounded-lg border border-line bg-surface-muted/70 p-0.5",
+        "inline-flex items-center gap-0.5 h-8 max-w-full overflow-x-auto overflow-y-hidden ui-scrollbar-none rounded-lg border border-line bg-surface-muted/70 p-0.5",
         className,
       )}
     >
@@ -84,10 +84,10 @@ export function CatalogSegmentedItem({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center h-[26px] px-2.5 rounded-md text-xs whitespace-nowrap cursor-pointer select-none transition-[background-color,color,box-shadow] duration-150 ui-focus-ring",
+        "inline-flex shrink-0 items-center justify-center h-[26px] px-2.5 rounded-md border text-xs whitespace-nowrap cursor-pointer select-none transition-[background-color,color,border-color,box-shadow] duration-150 ui-press ui-focus-ring",
         active
-          ? "bg-surface text-ink font-medium shadow-card"
-          : "text-ink-secondary hover:text-ink",
+          ? "bg-surface text-ink font-medium border-line/80 shadow-card"
+          : "border-transparent text-ink-secondary hover:text-ink",
         className,
       )}
     >
@@ -115,7 +115,7 @@ export function CatalogSwitchToggle({
     <label
       htmlFor={id}
       className={cn(
-        "inline-flex items-center gap-2 h-8 px-2 rounded-md text-xs font-medium hover:text-ink hover:bg-surface-muted/60 cursor-pointer select-none whitespace-nowrap transition-colors duration-150",
+        "inline-flex items-center gap-2 h-8 px-2 rounded-md text-xs font-medium hover:text-ink hover:bg-surface-muted/60 cursor-pointer select-none whitespace-nowrap transition-colors duration-150 ui-press",
         checked ? "text-ink" : "text-ink-secondary",
         className,
       )}

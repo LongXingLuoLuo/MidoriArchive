@@ -30,6 +30,7 @@ import {
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { siteConfig } from "@/config/site.config";
 import type { AdminAuthMode, AdminUser } from "@/shared/types";
+import { AmbientBackdrop } from "@/web/components/AmbientBackdrop";
 import { FeedbackDialog } from "@/web/components/domain";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import {
@@ -210,7 +211,8 @@ function LayoutShellInner() {
   const showCenterNav = !isAdminRoute || Boolean(adminUser);
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
+    <div className="relative isolate min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
+      {!isAdminRoute ? <AmbientBackdrop /> : null}
       <header className="sticky top-0 z-30 h-12 w-full border-b border-line bg-surface transition-colors duration-150">
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2 h-full w-full px-3 sm:px-5">
           {/* 左槽：前后台统一品牌标识 */}
@@ -218,7 +220,7 @@ function LayoutShellInner() {
             <Link
               to="/"
               aria-label={siteConfig.name}
-              className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink rounded-md py-1 ui-focus-ring"
+              className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink rounded-md py-1 ui-press ui-focus-ring"
             >
               <img
                 src="/favicon.svg"
@@ -271,7 +273,7 @@ function LayoutShellInner() {
                           : undefined
                       }
                       className={cn(
-                        "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px]",
+                        "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-press ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px]",
                         isActive
                           ? "text-ink font-medium"
                           : "text-ink-secondary hover:text-ink",
@@ -300,7 +302,7 @@ function LayoutShellInner() {
                       aria-label="更多"
                       title="更多"
                       className={cn(
-                        "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px] cursor-pointer",
+                        "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-press ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px] cursor-pointer",
                         isMoreActive
                           ? "text-ink font-medium"
                           : "text-ink-secondary hover:text-ink data-[state=open]:text-ink",
@@ -452,7 +454,7 @@ function LayoutShellInner() {
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8 text-ink-secondary hover:text-ink shrink-0"
+              className="size-8 text-ink-secondary hover:text-ink shrink-0 ui-press"
               onClick={toggleTheme}
               aria-label={
                 theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"
@@ -473,7 +475,7 @@ function LayoutShellInner() {
                     type="button"
                     aria-label={`管理员菜单：${adminUser.name}（${adminRoleLabel}${showForegroundEditingIndicator ? "，前台编辑模式已开启" : ""}）`}
                     title={`${adminUser.name} · ${adminRoleLabel}${showForegroundEditingIndicator ? " · 编辑中" : ""}`}
-                    className="inline-flex items-center gap-1.5 h-8 w-8 justify-center sm:w-auto sm:pl-1 sm:pr-1.5 xl:pr-2 rounded-md border border-transparent text-xs text-ink-secondary hover:text-ink hover:bg-surface-muted/70 data-[state=open]:bg-surface-muted data-[state=open]:text-ink cursor-pointer transition-colors duration-150 shrink-0 min-w-0 ui-focus-ring"
+                    className="inline-flex items-center gap-1.5 h-8 w-8 justify-center sm:w-auto sm:pl-1 sm:pr-1.5 xl:pr-2 rounded-md border border-transparent text-xs text-ink-secondary hover:text-ink hover:bg-surface-muted/70 data-[state=open]:bg-surface-muted data-[state=open]:text-ink cursor-pointer transition-colors duration-150 shrink-0 min-w-0 ui-press ui-focus-ring"
                   >
                     <span className="relative inline-flex shrink-0">
                       <UploaderAvatar
@@ -601,7 +603,7 @@ function LayoutShellInner() {
 
           <footer className="mt-auto border-t border-line bg-surface/60">
             <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-ink-muted">
-              <p className="leading-relaxed max-w-2xl">
+              <p className="leading-relaxed max-w-3xl">
                 {siteConfig.disclaimer}
               </p>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">

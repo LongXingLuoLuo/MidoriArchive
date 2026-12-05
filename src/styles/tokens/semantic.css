@@ -1,147 +1,23 @@
 /* ============================================================================
  * Layer 2: Semantic Design Tokens (亮色 / 暗色双主题语义层)
  * ----------------------------------------------------------------------------
- * 将 Layer 1 基元映射为跨主题一致的语义变量。
- * 切换 <html data-theme="..."> 即可全局切换色板、材质质感、字体气质、圆角与阴影。
+ * 色板与阴影通过顶部 @import 解耦注入；换配色只需新建 palettes/<name>.css
+ * 并替换下方 @import 路径即可，业务代码零改动。
+ * 下方仅保留跨色板共享的字体、圆角与媒体磨砂徽标变量映射。
  * ========================================================================== */
 
-/* 亮色主题（默认）：shadcn/ui New York / Zinc 纯净极简 */
-:root,
-[data-theme="light"] {
-  color-scheme: light;
+@import "./palettes/warm-midori.css";
 
-  --heatmap-0: var(--raw-heatmap-light-0);
-  --heatmap-1: var(--raw-heatmap-light-1);
-  --heatmap-2: var(--raw-heatmap-light-2);
-  --heatmap-3: var(--raw-heatmap-light-3);
-  --heatmap-4: var(--raw-heatmap-light-4);
-
-  /* 画布与表面 */
-  --bg-canvas: var(--raw-zinc-0);
-  --bg-canvas-glow: none;
-  --bg-surface: var(--raw-zinc-0);
-  --bg-surface-elevated: var(--raw-zinc-50);
-  --bg-surface-muted: var(--raw-zinc-100);
-  --bg-overlay: var(--raw-overlay-light);
-
-  /* 文本层级 */
-  --text-primary: var(--raw-zinc-950);
-  --text-secondary: var(--raw-zinc-600);
-  --text-muted: var(--raw-zinc-500);
-
-  /* 边框与分割（1px 纤细锐利边界） */
-  --border-subtle: var(--raw-zinc-200);
-  --border-strong: var(--raw-zinc-300);
-  --border-accent: var(--raw-zinc-300);
-
-  /* 主操作强调色（干练深炭黑） */
-  --accent-primary: var(--raw-zinc-900);
-  --accent-primary-hover: var(--raw-zinc-800);
-  --accent-on: var(--raw-zinc-50);
-  --accent-on-primary: var(--raw-zinc-50);
-  --accent-soft: var(--raw-zinc-100);
-  --accent-soft-text: var(--raw-zinc-900);
-
-  /* 状态语义色（清透克制翡翠绿作状态正常色） */
-  --status-ok: var(--raw-ok-light-fg);
-  --status-ok-soft: var(--raw-ok-light-bg);
-  --status-ok-border: var(--raw-ok-light-border);
-  --status-warn: var(--raw-warn-light-fg);
-  --status-warn-soft: var(--raw-warn-light-bg);
-  --status-warn-border: var(--raw-warn-light-border);
-  --status-danger: var(--raw-danger-light-fg);
-  --status-danger-hover: var(--raw-danger-light-hover);
-  --status-danger-on: var(--raw-zinc-0);
-  --status-danger-soft: var(--raw-danger-light-bg);
-  --status-danger-border: var(--raw-danger-light-border);
-
+:root {
   /* 字体语义 */
   --font-sans: var(--raw-font-sans);
   --font-display: var(--raw-font-sans);
   --font-mono: var(--raw-font-mono);
 
-  /* 形状与投影（shadcn/ui New York 收紧圆角与克制浮层阴影） */
+  /* 形状圆角（shadcn/ui New York 收紧圆角比例） */
   --radius-card: var(--raw-radius-md);
   --radius-control: var(--raw-radius-sm);
   --radius-pill: var(--raw-radius-full);
-  --shadow-card: var(--raw-shadow-zinc-card);
-  --shadow-popover: var(--raw-shadow-zinc-popover);
-  --shadow-drawer: var(--raw-shadow-zinc-drawer);
-
-  /* 媒体封面磨砂浮层徽标与底沿极细进度条（跨主题一致的高对比深色磨砂玻璃材质） */
-  --media-badge-bg: var(--raw-media-badge-bg);
-  --media-badge-bg-muted: var(--raw-media-badge-bg-muted);
-  --media-badge-fg: var(--raw-media-badge-fg);
-  --media-badge-fg-muted: var(--raw-media-badge-fg-muted);
-  --media-badge-border: var(--raw-media-badge-border);
-  --media-badge-live-border: var(--raw-media-badge-live-border);
-  --media-badge-warn-bg: var(--raw-media-badge-warn-bg);
-  --media-badge-warn-fg: var(--raw-media-badge-warn-fg);
-  --media-badge-warn-border: var(--raw-media-badge-warn-border);
-  --media-progress-track: var(--raw-media-progress-track);
-}
-
-/* 暗色主题：纯粹深黑 Zinc */
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  --heatmap-0: var(--raw-heatmap-dark-0);
-  --heatmap-1: var(--raw-heatmap-dark-1);
-  --heatmap-2: var(--raw-heatmap-dark-2);
-  --heatmap-3: var(--raw-heatmap-dark-3);
-  --heatmap-4: var(--raw-heatmap-dark-4);
-
-  /* 画布与表面 */
-  --bg-canvas: var(--raw-zinc-950);
-  --bg-canvas-glow: none;
-  --bg-surface: var(--raw-zinc-925);
-  --bg-surface-elevated: var(--raw-dark-elevated);
-  --bg-surface-muted: var(--raw-zinc-900);
-  --bg-overlay: var(--raw-overlay-dark);
-
-  /* 文本层级 */
-  --text-primary: var(--raw-zinc-50);
-  --text-secondary: var(--raw-zinc-400);
-  --text-muted: var(--raw-zinc-500);
-
-  /* 边框与分割（极细半透明白边） */
-  --border-subtle: var(--raw-dark-border-subtle);
-  --border-strong: var(--raw-dark-border-strong);
-  --border-accent: var(--raw-dark-border-accent);
-
-  /* 主操作强调色（干练纯白配深黑文字） */
-  --accent-primary: var(--raw-zinc-50);
-  --accent-primary-hover: var(--raw-zinc-200);
-  --accent-on: var(--raw-zinc-950);
-  --accent-on-primary: var(--raw-zinc-950);
-  --accent-soft: var(--raw-zinc-800);
-  --accent-soft-text: var(--raw-zinc-50);
-
-  /* 状态语义色（清透绿点缀） */
-  --status-ok: var(--raw-ok-dark-fg);
-  --status-ok-soft: var(--raw-ok-dark-bg);
-  --status-ok-border: var(--raw-ok-dark-border);
-  --status-warn: var(--raw-warn-dark-fg);
-  --status-warn-soft: var(--raw-warn-dark-bg);
-  --status-warn-border: var(--raw-warn-dark-border);
-  --status-danger: var(--raw-danger-dark-fg);
-  --status-danger-hover: var(--raw-danger-dark-hover);
-  --status-danger-on: var(--raw-zinc-950);
-  --status-danger-soft: var(--raw-danger-dark-bg);
-  --status-danger-border: var(--raw-danger-dark-border);
-
-  /* 字体语义 */
-  --font-sans: var(--raw-font-sans);
-  --font-display: var(--raw-font-sans);
-  --font-mono: var(--raw-font-mono);
-
-  /* 形状与投影 */
-  --radius-card: var(--raw-radius-md);
-  --radius-control: var(--raw-radius-sm);
-  --radius-pill: var(--raw-radius-full);
-  --shadow-card: var(--raw-shadow-dark-card);
-  --shadow-popover: var(--raw-shadow-dark-popover);
-  --shadow-drawer: var(--raw-shadow-dark-drawer);
 
   /* 媒体封面磨砂浮层徽标与底沿极细进度条（跨主题一致的高对比深色磨砂玻璃材质） */
   --media-badge-bg: var(--raw-media-badge-bg);

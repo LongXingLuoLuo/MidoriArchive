@@ -107,6 +107,21 @@
     color: var(--text-primary);
   }
 
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  a,
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  label {
+    touch-action: manipulation;
+  }
+
   a:focus-visible,
   button:focus-visible {
     outline: 2px solid var(--accent-primary);
@@ -114,8 +129,48 @@
   }
 }
 
+@layer utilities {
+  .ui-scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .ui-scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ui-press {
+    transition-property: transform;
+    transition-duration: 100ms;
+    transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+  }
+
+  .ui-press:active {
+    transform: scale(0.97);
+  }
+
+  .ui-press:disabled:active {
+    transform: scale(1);
+  }
+
+  .ui-press-card {
+    transition-property: transform;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+  }
+
+  .ui-press-card:active {
+    transform: scale(0.99);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   body {
     transition: none;
+  }
+
+  .ui-press:active,
+  .ui-press-card:active {
+    transform: none;
   }
 }

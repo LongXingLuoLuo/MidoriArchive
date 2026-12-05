@@ -44,12 +44,17 @@
     border-radius: var(--radius-control);
     transition:
       background-color var(--motion-base) ease,
-      border-color var(--motion-base) ease;
+      border-color var(--motion-base) ease,
+      transform var(--motion-fast) cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .ui-card-interactive:hover {
     background-color: var(--bg-surface-elevated);
     border-color: var(--border-strong);
+  }
+
+  .ui-card-interactive:active:not(:disabled) {
+    transform: scale(0.99);
   }
 
   .ui-panel {
@@ -124,7 +129,15 @@
       background-color var(--motion-base) ease,
       border-color var(--motion-base) ease,
       color var(--motion-base) ease,
-      opacity var(--motion-fast) ease;
+      opacity var(--motion-fast) ease,
+      transform var(--motion-fast) cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ui-btn-primary:active:not(:disabled),
+  .ui-btn-secondary:active:not(:disabled),
+  .ui-btn-ghost:active:not(:disabled),
+  .ui-btn-danger:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   .ui-btn-sm {
@@ -278,12 +291,17 @@
     transition:
       background-color var(--motion-base) ease,
       border-color var(--motion-base) ease,
-      color var(--motion-base) ease;
+      color var(--motion-base) ease,
+      transform var(--motion-fast) cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .ui-chip-toggle:hover {
     border-color: var(--border-strong);
     color: var(--text-primary);
+  }
+
+  .ui-chip-toggle:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   .ui-chip-toggle[data-active="true"] {
@@ -478,7 +496,7 @@
   }
 
   .ui-dialog-motion[data-state="open"] {
-    animation: ui-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: ui-dialog-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 
   .ui-dialog-motion[data-state="closed"] {
@@ -486,7 +504,7 @@
   }
 
   .ui-popover-motion[data-state="open"] {
-    animation: ui-popover-in 140ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: ui-popover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 
   .ui-popover-motion[data-state="closed"] {
@@ -501,7 +519,7 @@
 
   .ui-progress-track {
     width: 100%;
-    height: 0.42rem;
+    height: 0.48rem;
     border-radius: var(--badge-radius);
     background-color: var(--bg-surface-muted);
     border: 1px solid var(--border-subtle);
@@ -511,7 +529,7 @@
   .ui-progress-bar {
     height: 100%;
     border-radius: var(--badge-radius);
-    background-color: var(--status-ok);
+    background-color: var(--accent-primary);
     transition: width var(--motion-slow) ease;
   }
 
@@ -1023,5 +1041,14 @@
   .ui-popover-motion,
   .ui-skeleton {
     animation: none !important;
+  }
+
+  .ui-btn-primary:active:not(:disabled),
+  .ui-btn-secondary:active:not(:disabled),
+  .ui-btn-ghost:active:not(:disabled),
+  .ui-btn-danger:active:not(:disabled),
+  .ui-chip-toggle:active:not(:disabled),
+  .ui-card-interactive:active:not(:disabled) {
+    transform: none;
   }
 }

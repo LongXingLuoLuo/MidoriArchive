@@ -12,7 +12,8 @@ export function Checkbox({ className, ...props }: CheckboxProps) {
       className={cn(
         "peer inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px]",
         "border border-line-strong bg-surface text-accent-ink",
-        "transition-[background-color,border-color,color] duration-150 ease-out",
+        "transition-[background-color,border-color,color,transform] duration-150 ease-out",
+        "active:scale-95 disabled:active:scale-100",
         "data-[state=checked]:border-accent data-[state=checked]:bg-accent",
         "data-[state=indeterminate]:border-accent data-[state=indeterminate]:bg-accent",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",

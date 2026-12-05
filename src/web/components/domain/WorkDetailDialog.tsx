@@ -8,6 +8,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
+import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 import { isGameCategory, type PublicWorkDetailDto } from "@/shared/types";
 import {
   Badge,
@@ -119,6 +120,12 @@ export function WorkDetailDialog({
     ? getWorkDetailStatusBadgeVariant(headerWork.status)
     : null;
 
+  const backdropCoverUrl = resolveArtworkDisplayUrl(
+    activeDetail?.work.coverUrl?.trim() ||
+      activeDetail?.work.posterUrl?.trim() ||
+      null,
+  );
+
   const descriptionText = loading
     ? "正在读取作品详情与录播清单"
     : error
@@ -133,7 +140,27 @@ export function WorkDetailDialog({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent size="3xl" align="top">
-          <DialogHeader className="pr-12 sm:pr-14">
+          {backdropCoverUrl ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-0 h-52 sm:h-60 overflow-hidden select-none"
+              style={{
+                maskImage:
+                  "linear-gradient(to bottom, black 0%, black 32%, transparent 100%)",
+                WebkitMaskImage:
+                  "linear-gradient(to bottom, black 0%, black 32%, transparent 100%)",
+              }}
+            >
+              <img
+                src={backdropCoverUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                decoding="async"
+                className="h-full w-full object-cover object-center opacity-[0.12] blur-2xl scale-110"
+              />
+            </div>
+          ) : null}
+          <DialogHeader className="relative z-10 bg-transparent pr-12 sm:pr-14">
             {headerWork ? (
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -211,7 +238,7 @@ export function WorkDetailDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <DialogBody className="space-y-6 [scrollbar-gutter:stable]">
+          <DialogBody className="relative z-10 space-y-6 [scrollbar-gutter:stable]">
             {loading ? (
               <WorkDetailDialogSkeleton />
             ) : error ? (

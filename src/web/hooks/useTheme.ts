@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { siteConfig, THEME_STORAGE_KEY } from "../../config/site.config";
 import type { ThemeId } from "../../shared/types";
 
@@ -37,6 +37,9 @@ function readTheme(): ThemeId {
 }
 
 let currentTheme = readTheme();
+if (typeof document !== "undefined") {
+  document.documentElement.dataset.theme = currentTheme;
+}
 const listeners = new Set<() => void>();
 
 function applyTheme(next: ThemeId) {
@@ -91,5 +94,10 @@ export function useTheme(): {
   themes: typeof siteConfig.themes;
 } {
   const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, () => siteConfig.defaultTheme);
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme = theme;
+    }
+  }, [theme]);
   return { theme, setTheme: setThemeStore, toggleTheme: toggleThemeStore, themes: siteConfig.themes };
 }

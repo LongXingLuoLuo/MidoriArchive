@@ -1,0 +1,131 @@
+/* ============================================================================
+ * Palette: Warm Midori (暖阳奶油 + 明前抹茶绿 · 默认双主题色板)
+ * ----------------------------------------------------------------------------
+ * 换配色只需新建 palettes/<name>.css 并在 semantic.css 顶部替换 @import 即可，
+ * 业务代码零改动。
+ * ========================================================================== */
+
+/* 亮色主题（默认）：奶油暖黄底 + 明前抹茶绿点缀 */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* 画布与表面 */
+  --bg-canvas: #FAF5EB;
+  --bg-canvas-glow: none;
+  --bg-surface: #FFFDF9;
+  --bg-surface-elevated: #F5EEE0;
+  --bg-surface-muted: #EFE7D6;
+  --bg-overlay: rgba(28, 22, 16, 0.44);
+
+  /* 文本层级 */
+  --text-primary: #231E18;
+  --text-secondary: #5C5245;
+  --text-muted: #847868;
+
+  /* 边框与分割 */
+  --border-subtle: #E7DEC9;
+  --border-strong: #D3C5AC;
+  --border-accent: #A5D5BE;
+
+  /* 主操作强调色（明前抹茶绿） */
+  --accent-primary: #16795A;
+  --accent-primary-hover: #116148;
+  --accent-on: #FFFDF9;
+  --accent-on-primary: #FFFDF9;
+  --accent-soft: #E5F4EC;
+  --accent-soft-text: #125E46;
+
+  /* 状态语义色 */
+  --status-ok: #15803D;
+  --status-ok-soft: #EBF7EE;
+  --status-ok-border: #BBE5C8;
+  --status-warn: #B45309;
+  --status-warn-soft: #FEF5E2;
+  --status-warn-border: #F3D38D;
+  --status-danger: #C83232;
+  --status-danger-hover: #A92626;
+  --status-danger-on: #FFFDF9;
+  --status-danger-soft: #FDF0EE;
+  --status-danger-border: #F5C2BC;
+
+  /* 活跃度热力图阶梯 */
+  --heatmap-0: #EFE8D9;
+  --heatmap-1: #CAE9D7;
+  --heatmap-2: #7CCEA8;
+  --heatmap-3: #269C72;
+  --heatmap-4: #146B4E;
+
+  /* 投影层级 */
+  --shadow-card: 0 1px 2px rgba(42, 32, 18, 0.05);
+  --shadow-popover: 0 8px 24px -4px rgba(42, 32, 18, 0.11), 0 2px 6px -2px rgba(42, 32, 18, 0.05);
+  --shadow-drawer: 0 20px 44px -10px rgba(42, 32, 18, 0.16), 0 4px 14px -4px rgba(42, 32, 18, 0.06);
+
+  /* 背景纹理与水印装饰语义变量 */
+  --backdrop-grid-color: rgba(124, 98, 60, 0.07);
+  --backdrop-watermark-color: rgba(22, 121, 90, 0.065);
+  --backdrop-warm-tint: rgba(240, 222, 182, 0.34);
+  --backdrop-custom-image: none;
+}
+
+/* 暗色主题：深焙咖啡炭 + 清透薄荷抹茶绿 */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* 画布与表面 */
+  --bg-canvas: #141210;
+  --bg-canvas-glow: none;
+  --bg-surface: #1B1815;
+  --bg-surface-elevated: #24201C;
+  --bg-surface-muted: #201C18;
+  --bg-overlay: rgba(10, 8, 6, 0.72);
+
+  /* 文本层级 */
+  --text-primary: #F5EFE4;
+  --text-secondary: #B6AB9B;
+  --text-muted: #847A6C;
+
+  /* 边框与分割 */
+  --border-subtle: rgba(255, 244, 224, 0.09);
+  --border-strong: rgba(255, 244, 224, 0.17);
+  --border-accent: rgba(60, 196, 150, 0.30);
+
+  /* 主操作强调色（清透薄荷抹茶绿） */
+  --accent-primary: #3CC496;
+  --accent-primary-hover: #57D4A9;
+  --accent-on: #0F1A15;
+  --accent-on-primary: #0F1A15;
+  --accent-soft: rgba(60, 196, 150, 0.14);
+  --accent-soft-text: #7BE3BE;
+
+  /* 状态语义色 */
+  --status-ok: #4ADE80;
+  --status-ok-soft: rgba(74, 222, 128, 0.12);
+  --status-ok-border: rgba(74, 222, 128, 0.28);
+  --status-warn: #FBBF24;
+  --status-warn-soft: rgba(251, 191, 36, 0.12);
+  --status-warn-border: rgba(251, 191, 36, 0.28);
+  --status-danger: #F87171;
+  --status-danger-hover: #EF4444;
+  --status-danger-on: #141210;
+  --status-danger-soft: rgba(248, 113, 113, 0.12);
+  --status-danger-border: rgba(248, 113, 113, 0.28);
+
+  /* 活跃度热力图阶梯 */
+  --heatmap-0: #231F1B;
+  --heatmap-1: rgba(60, 196, 150, 0.22);
+  --heatmap-2: rgba(60, 196, 150, 0.44);
+  --heatmap-3: rgba(60, 196, 150, 0.70);
+  --heatmap-4: #4ADE80;
+
+  /* 投影层级 */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.34);
+  --shadow-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.52), 0 2px 6px -2px rgba(0, 0, 0, 0.34);
+  --shadow-drawer: 0 20px 48px -12px rgba(0, 0, 0, 0.72), 0 4px 14px -4px rgba(0, 0, 0, 0.44);
+
+  /* 背景纹理与水印装饰语义变量 */
+  --backdrop-grid-color: rgba(255, 236, 200, 0.045);
+  --backdrop-watermark-color: rgba(60, 196, 150, 0.065);
+  --backdrop-warm-tint: rgba(92, 72, 42, 0.18);
+  --backdrop-custom-image: none;
+}

@@ -126,7 +126,7 @@ export function Calendar({
         day: "group/day relative p-0 text-center text-xs",
         day_button: cn(
           "inline-flex size-8 items-center justify-center rounded-control text-xs font-normal tabular-nums cursor-pointer",
-          "transition-[background-color,color] duration-150 ease-out",
+          "transition-[background-color,color,transform] duration-150 ease-out active:scale-95",
           "focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
           "data-[unselected=true]:text-ink data-[unselected=true]:hover:bg-surface-muted",
           "data-[unselected=true]:data-[today=true]:bg-surface-muted",

@@ -47,7 +47,7 @@ export function FavoriteWorkButton({
         title={actionLabel}
         onClick={handleClick}
         className={cn(
-          "h-8 sm:h-7 px-2.5 gap-1.5 shrink-0",
+          "h-8 sm:h-7 px-2.5 gap-1.5 shrink-0 ui-press",
           favorited
             ? "border-line text-ink"
             : "text-ink-secondary hover:text-ink",
@@ -75,15 +75,15 @@ export function FavoriteWorkButton({
       title={actionLabel}
       onClick={handleClick}
       className={cn(
-        "absolute top-2 left-2 z-20 inline-flex size-8 items-center justify-center rounded-control border border-line bg-surface/85 backdrop-blur-sm cursor-pointer transition-[opacity,color,background-color,border-color] duration-150 ui-focus-ring",
+        "absolute top-2 left-2 z-20 inline-flex size-7 items-center justify-center rounded-control border border-[var(--media-badge-border)] bg-[var(--media-badge-bg)] text-[var(--media-badge-fg)] backdrop-blur-md cursor-pointer transition-[opacity,color,background-color,border-color,transform] duration-150 ui-press ui-focus-ring",
         favorited
-          ? "opacity-100 text-accent hover:border-line-strong hover:bg-surface"
-          : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 text-ink-secondary hover:text-ink hover:border-line-strong hover:bg-surface",
+          ? "opacity-100 text-status-ok"
+          : "opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 hover:text-[var(--media-badge-fg)]",
         className,
       )}
     >
       <Bookmark
-        className={cn("size-4 shrink-0", favorited && "fill-current text-accent")}
+        className={cn("size-3.5 shrink-0", favorited && "fill-current")}
         strokeWidth={1.75}
         aria-hidden="true"
       />

@@ -168,7 +168,7 @@ export function StreamMiniCalendar({
           size="icon"
           aria-label="上个月"
           onClick={() => onViewMonthChange(shiftMonth(safeViewMonth, -1))}
-          className="size-7 shrink-0 text-ink-secondary hover:text-ink"
+          className="size-7 shrink-0 text-ink-secondary hover:text-ink ui-press"
         >
           <ChevronLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
         </Button>
@@ -186,7 +186,7 @@ export function StreamMiniCalendar({
                   ? "跳转到本月"
                   : `跳转到最新有记录月份（${formatMonthLabel(quickJumpMonth)}）`
               }
-              className="inline-flex items-center h-5 px-1.5 rounded-control border border-line bg-surface-muted/70 text-[11px] font-medium text-ink-secondary hover:border-line-strong hover:text-ink cursor-pointer transition-colors duration-150 ui-focus-ring"
+              className="inline-flex items-center h-5 px-1.5 rounded-control border border-line bg-surface-muted/70 text-[11px] font-medium text-ink-secondary hover:border-line-strong hover:text-ink cursor-pointer transition-colors duration-150 ui-press ui-focus-ring"
             >
               {quickJumpLabel}
             </button>
@@ -199,7 +199,7 @@ export function StreamMiniCalendar({
           size="icon"
           aria-label="下个月"
           onClick={() => onViewMonthChange(shiftMonth(safeViewMonth, 1))}
-          className="size-7 shrink-0 text-ink-secondary hover:text-ink"
+          className="size-7 shrink-0 text-ink-secondary hover:text-ink ui-press"
         >
           <ChevronRight
             className="size-4"
@@ -275,7 +275,7 @@ export function StreamMiniCalendar({
               title={tooltipParts.join(" · ")}
               onClick={() => onSelectDate?.(isSelected ? null : cell.date)}
               className={cn(
-                "h-[34px] w-full flex flex-col items-center justify-center gap-1 rounded-control text-xs tabular-nums cursor-pointer transition-colors duration-150 ui-focus-ring",
+                "h-[34px] w-full flex flex-col items-center justify-center gap-1 rounded-control text-xs tabular-nums cursor-pointer transition-colors duration-150 ui-press ui-focus-ring",
                 isSelected
                   ? "bg-accent text-accent-ink font-semibold"
                   : cn(
@@ -338,7 +338,7 @@ export function StreamMiniCalendar({
                   isFilteringThisMonth ? null : safeViewMonth,
                 )
               }
-              className="h-7 flex-1 text-xs"
+              className="h-7 flex-1 text-xs ui-press"
             >
               {isFilteringThisMonth ? "仅看本月中" : "仅看本月"}
             </Button>
@@ -350,7 +350,7 @@ export function StreamMiniCalendar({
               variant="ghost"
               size="sm"
               onClick={onResetRange}
-              className="h-7 px-2.5 text-xs text-ink-secondary hover:text-ink shrink-0"
+              className="h-7 px-2.5 text-xs text-ink-secondary hover:text-ink shrink-0 ui-press"
             >
               查看全部
             </Button>

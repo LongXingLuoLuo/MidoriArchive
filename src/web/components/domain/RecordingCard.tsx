@@ -97,7 +97,7 @@ function RecordingPartPills({
               rel="noopener noreferrer"
               title={`${partNumLabel}（已失效）：${video.title}`}
               aria-label={`${partNumLabel} 已失效，查看原稿链接`}
-              className="inline-flex items-center rounded-control border border-line bg-surface-muted/50 px-2 py-0.5 text-[11px] leading-snug text-ink-muted line-through hover:text-ink-secondary hover:border-line-strong tabular-nums transition-colors duration-150 ui-focus-ring"
+              className="inline-flex items-center rounded-control border border-line bg-surface-muted/50 px-2 py-0.5 text-[11px] leading-snug text-ink-muted line-through hover:text-ink-secondary hover:border-line-strong tabular-nums transition-colors duration-150 ui-press ui-focus-ring"
             >
               {partNumLabel}
             </a>
@@ -121,7 +121,7 @@ function RecordingPartPills({
             rel="noopener noreferrer"
             title={`${fullLabel} — ${video.title}`}
             aria-label={`前往 B 站观看 ${fullLabel}`}
-            className="inline-flex items-center gap-1 rounded-control border border-line bg-surface-muted/60 hover:bg-accent-soft hover:border-line-accent hover:text-ink px-2 py-0.5 text-[11px] leading-snug font-medium text-ink-secondary tabular-nums transition-colors duration-150 ui-focus-ring"
+            className="inline-flex items-center gap-1 rounded-control border border-line bg-surface-muted/65 hover:bg-accent-soft hover:border-line-accent hover:text-ink px-2 py-0.5 text-[11px] leading-snug font-medium text-ink-secondary tabular-nums transition-colors duration-150 ui-press ui-focus-ring"
           >
             <span>{partNumLabel}</span>
             {compactAnchor && (
@@ -234,9 +234,9 @@ export function RecordingCard({
   );
 
   const switcherPillClass = cn(
-    "relative z-10 inline-flex items-center gap-1 h-6 max-w-full px-2 rounded-control border text-xs tabular-nums transition-colors duration-150 cursor-pointer ui-focus-ring",
+    "relative z-10 inline-flex items-center gap-1 h-6 max-w-full px-2 rounded-control border text-xs tabular-nums transition-[color,background-color,border-color] duration-150 cursor-pointer ui-press ui-focus-ring",
     popoverOpen
-      ? "border-line-strong bg-surface-muted text-ink"
+      ? "border-line-strong bg-surface-muted text-ink shadow-card"
       : "border-line bg-surface-muted/70 text-ink-secondary hover:border-line-strong hover:bg-surface-muted hover:text-ink",
   );
 
@@ -392,9 +392,9 @@ export function RecordingCard({
         data-slot="recording-card"
         data-layout="horizontal"
         className={cn(
-          "rounded-card border border-line bg-surface overflow-hidden flex flex-col min-w-0 transition-colors duration-150",
+          "rounded-card border border-line bg-surface overflow-hidden flex flex-col min-w-0 transition-[border-color,background-color,box-shadow] duration-150",
           hasPlayableVideo
-            ? "hover:border-line-strong hover:bg-surface-elevated/45"
+            ? "ui-press-card hover:border-line-strong hover:bg-surface-elevated/45 hover:shadow-card"
             : "bg-surface-muted/35",
           className,
         )}
@@ -455,8 +455,10 @@ export function RecordingCard({
       data-slot="recording-card"
       data-layout="vertical"
       className={cn(
-        "rounded-card border border-line bg-surface overflow-hidden flex flex-col min-w-0 transition-colors duration-150",
-        hasPlayableVideo ? "hover:border-line-strong" : "bg-surface-muted/35",
+        "rounded-card border border-line bg-surface overflow-hidden flex flex-col min-w-0 transition-[border-color,box-shadow] duration-150",
+        hasPlayableVideo
+          ? "ui-press-card hover:border-line-strong hover:shadow-card"
+          : "bg-surface-muted/35",
         className,
       )}
     >

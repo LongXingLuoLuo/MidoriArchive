@@ -153,7 +153,7 @@ export function StreamTimelineCard({
     <article
       data-slot="stream-timeline-card"
       className={cn(
-        "relative group rounded-card border border-line bg-surface p-3 sm:p-3.5 transition-colors duration-150 hover:border-line-strong hover:bg-surface-elevated/40 min-w-0",
+        "relative group rounded-card border border-line bg-surface p-3 sm:p-3.5 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line-strong hover:bg-surface-elevated/40 hover:shadow-card ui-press-card min-w-0",
         className,
       )}
     >
@@ -258,7 +258,7 @@ export function StreamTimelineCard({
                         ? `${work.title} · ${progressText}`
                         : work.title
                     }
-                    className="inline-flex items-center gap-1 max-w-[210px] sm:max-w-[260px] h-6 px-2 rounded-control border border-line bg-surface-muted/75 text-xs text-ink-secondary hover:border-line-strong hover:bg-surface-muted hover:text-ink transition-colors duration-150 ui-focus-ring"
+                    className="inline-flex items-center gap-1 max-w-[210px] sm:max-w-[260px] h-6 px-2 rounded-control border border-line bg-surface-muted/75 text-xs text-ink-secondary hover:border-line-strong hover:bg-surface-muted hover:text-ink transition-colors duration-150 ui-press ui-focus-ring"
                   >
                     {isGame ? (
                       <Gamepad2

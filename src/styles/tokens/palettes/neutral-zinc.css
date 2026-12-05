@@ -1,0 +1,129 @@
+/* ============================================================================
+ * Palette: Neutral Zinc (shadcn/ui New York / Zinc 纯净中性灰阶备选色板)
+ * ----------------------------------------------------------------------------
+ * 换配色只需在 semantic.css 顶部将 @import 切换为 "./palettes/neutral-zinc.css"
+ * 即可无缝回切经典纯净灰阶主题，业务代码零改动。
+ * ========================================================================== */
+
+/* 亮色主题：shadcn/ui New York / Zinc 纯净极简 */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --heatmap-0: var(--raw-heatmap-light-0);
+  --heatmap-1: var(--raw-heatmap-light-1);
+  --heatmap-2: var(--raw-heatmap-light-2);
+  --heatmap-3: var(--raw-heatmap-light-3);
+  --heatmap-4: var(--raw-heatmap-light-4);
+
+  /* 画布与表面 */
+  --bg-canvas: var(--raw-zinc-0);
+  --bg-canvas-glow: none;
+  --bg-surface: var(--raw-zinc-0);
+  --bg-surface-elevated: var(--raw-zinc-50);
+  --bg-surface-muted: var(--raw-zinc-100);
+  --bg-overlay: var(--raw-overlay-light);
+
+  /* 文本层级 */
+  --text-primary: var(--raw-zinc-950);
+  --text-secondary: var(--raw-zinc-600);
+  --text-muted: var(--raw-zinc-500);
+
+  /* 边框与分割（1px 纤细锐利边界） */
+  --border-subtle: var(--raw-zinc-200);
+  --border-strong: var(--raw-zinc-300);
+  --border-accent: var(--raw-zinc-300);
+
+  /* 主操作强调色（干练深炭黑） */
+  --accent-primary: var(--raw-zinc-900);
+  --accent-primary-hover: var(--raw-zinc-800);
+  --accent-on: var(--raw-zinc-50);
+  --accent-on-primary: var(--raw-zinc-50);
+  --accent-soft: var(--raw-zinc-100);
+  --accent-soft-text: var(--raw-zinc-900);
+
+  /* 状态语义色（清透克制翡翠绿作状态正常色） */
+  --status-ok: var(--raw-ok-light-fg);
+  --status-ok-soft: var(--raw-ok-light-bg);
+  --status-ok-border: var(--raw-ok-light-border);
+  --status-warn: var(--raw-warn-light-fg);
+  --status-warn-soft: var(--raw-warn-light-bg);
+  --status-warn-border: var(--raw-warn-light-border);
+  --status-danger: var(--raw-danger-light-fg);
+  --status-danger-hover: var(--raw-danger-light-hover);
+  --status-danger-on: var(--raw-zinc-0);
+  --status-danger-soft: var(--raw-danger-light-bg);
+  --status-danger-border: var(--raw-danger-light-border);
+
+  /* 投影层级 */
+  --shadow-card: var(--raw-shadow-zinc-card);
+  --shadow-popover: var(--raw-shadow-zinc-popover);
+  --shadow-drawer: var(--raw-shadow-zinc-drawer);
+
+  /* 背景纹理与水印装饰语义变量 */
+  --backdrop-grid-color: rgba(9, 9, 11, 0.05);
+  --backdrop-watermark-color: rgba(5, 150, 105, 0.055);
+  --backdrop-warm-tint: rgba(244, 244, 245, 0.45);
+  --backdrop-custom-image: none;
+}
+
+/* 暗色主题：纯粹深黑 Zinc */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --heatmap-0: var(--raw-heatmap-dark-0);
+  --heatmap-1: var(--raw-heatmap-dark-1);
+  --heatmap-2: var(--raw-heatmap-dark-2);
+  --heatmap-3: var(--raw-heatmap-dark-3);
+  --heatmap-4: var(--raw-heatmap-dark-4);
+
+  /* 画布与表面 */
+  --bg-canvas: var(--raw-zinc-950);
+  --bg-canvas-glow: none;
+  --bg-surface: var(--raw-zinc-925);
+  --bg-surface-elevated: var(--raw-dark-elevated);
+  --bg-surface-muted: var(--raw-zinc-900);
+  --bg-overlay: var(--raw-overlay-dark);
+
+  /* 文本层级 */
+  --text-primary: var(--raw-zinc-50);
+  --text-secondary: var(--raw-zinc-400);
+  --text-muted: var(--raw-zinc-500);
+
+  /* 边框与分割（极细半透明白边） */
+  --border-subtle: var(--raw-dark-border-subtle);
+  --border-strong: var(--raw-dark-border-strong);
+  --border-accent: var(--raw-dark-border-accent);
+
+  /* 主操作强调色（干练纯白配深黑文字） */
+  --accent-primary: var(--raw-zinc-50);
+  --accent-primary-hover: var(--raw-zinc-200);
+  --accent-on: var(--raw-zinc-950);
+  --accent-on-primary: var(--raw-zinc-950);
+  --accent-soft: var(--raw-zinc-800);
+  --accent-soft-text: var(--raw-zinc-50);
+
+  /* 状态语义色（清透绿点缀） */
+  --status-ok: var(--raw-ok-dark-fg);
+  --status-ok-soft: var(--raw-ok-dark-bg);
+  --status-ok-border: var(--raw-ok-dark-border);
+  --status-warn: var(--raw-warn-dark-fg);
+  --status-warn-soft: var(--raw-warn-dark-bg);
+  --status-warn-border: var(--raw-warn-dark-border);
+  --status-danger: var(--raw-danger-dark-fg);
+  --status-danger-hover: var(--raw-danger-dark-hover);
+  --status-danger-on: var(--raw-zinc-950);
+  --status-danger-soft: var(--raw-danger-dark-bg);
+  --status-danger-border: var(--raw-danger-dark-border);
+
+  /* 投影层级 */
+  --shadow-card: var(--raw-shadow-dark-card);
+  --shadow-popover: var(--raw-shadow-dark-popover);
+  --shadow-drawer: var(--raw-shadow-dark-drawer);
+
+  /* 背景纹理与水印装饰语义变量 */
+  --backdrop-grid-color: rgba(255, 255, 255, 0.04);
+  --backdrop-watermark-color: rgba(52, 211, 153, 0.055);
+  --backdrop-warm-tint: rgba(39, 39, 42, 0.24);
+  --backdrop-custom-image: none;
+}

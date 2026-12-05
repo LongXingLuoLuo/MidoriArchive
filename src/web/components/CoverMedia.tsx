@@ -30,6 +30,8 @@ export interface CoverMediaProps {
   framed?: boolean;
   /** 首屏高优先级加载（默认 false，使用 lazy） */
   priority?: boolean;
+  /** 父级 group-hover 时主图极克制微推放大（默认 false） */
+  hoverZoom?: boolean;
   /** 容器自定义类名 */
   className?: string;
   /** 图片元素自定义类名 */
@@ -51,6 +53,7 @@ export function CoverMedia({
   progressPercent,
   framed = true,
   priority = false,
+  hoverZoom = false,
   className,
   imgClassName,
   sizePreset = "card",
@@ -129,7 +132,7 @@ export function CoverMedia({
       data-slot="cover-media"
       ref={containerRef}
       className={cn(
-        "@container pointer-events-none relative w-full overflow-hidden bg-surface-muted select-none",
+        "@container pointer-events-none relative w-full overflow-hidden bg-surface-muted ring-1 ring-inset ring-ink/[0.06] select-none",
         orientation === "portrait" ? "aspect-[2/3]" : "aspect-video",
         framed && "rounded-control border border-line",
         className,
@@ -169,7 +172,15 @@ export function CoverMedia({
             decoding="async"
             onLoad={handleLoad}
             onError={handleError}
-            className={cn("pointer-events-none", useBlurredContain ? "relative z-10 h-full w-full object-contain p-1" : "h-full w-full object-cover object-center", imgClassName)}
+            className={cn(
+              "pointer-events-none",
+              useBlurredContain
+                ? "relative z-10 h-full w-full object-contain p-1"
+                : "h-full w-full object-cover object-center",
+              hoverZoom &&
+                "transition-transform duration-300 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100",
+              imgClassName,
+            )}
             />
           </picture> : <img
             key={`raw:${activeUrl}`}
@@ -186,6 +197,8 @@ export function CoverMedia({
               useBlurredContain
                 ? "relative z-10 h-full w-full object-contain p-1"
                 : "h-full w-full object-cover object-center",
+              hoverZoom &&
+                "transition-transform duration-300 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100",
               imgClassName,
             )}
           />}

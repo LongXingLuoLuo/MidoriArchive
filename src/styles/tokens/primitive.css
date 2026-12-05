@@ -70,7 +70,7 @@
   --raw-overlay-dark: rgba(0, 0, 0, 0.68);
 
   /* 字体栈基元 */
-  --raw-font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --raw-font-sans: "Inter", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --raw-font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, ui-monospace, monospace;
 
   /* 圆角阶梯基元（收紧至 shadcn/ui New York 精致比例） */
