@@ -75,15 +75,15 @@ export function FavoriteWorkButton({
       title={actionLabel}
       onClick={handleClick}
       className={cn(
-        "absolute top-2 left-2 z-20 inline-flex size-7 items-center justify-center rounded-control border border-[var(--media-badge-border)] bg-[var(--media-badge-bg)] text-[var(--media-badge-fg)] backdrop-blur-md cursor-pointer transition-[opacity,color,background-color,border-color,transform] duration-150 ui-press ui-focus-ring",
+        "absolute top-2 right-2 z-20 inline-flex size-8 items-center justify-center rounded-control ui-cover-favorite cursor-pointer transition-[opacity,color,background-color,border-color,transform] duration-150 ui-press ui-focus-ring",
         favorited
-          ? "opacity-100 text-status-ok"
-          : "opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 hover:text-[var(--media-badge-fg)]",
+          ? "opacity-100 ui-cover-favorite-active"
+          : "opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
         className,
       )}
     >
       <Bookmark
-        className={cn("size-3.5 shrink-0", favorited && "fill-current")}
+        className={cn("size-4 shrink-0", favorited && "fill-current")}
         strokeWidth={1.75}
         aria-hidden="true"
       />

@@ -895,6 +895,7 @@ describe("domain components", () => {
   it.each([
     [{}, "default", false, false, false],
     [{ tone: "live" as const }, "live", true, false, false],
+    [{ tone: "recurring" as const }, "recurring", false, false, false],
     [{ tone: "muted" as const }, "muted", false, true, false],
     [{ mono: true }, "default", false, false, true],
   ] as const)("renders cover badge variants %#", (props, tone, dot, muted, mono) => {
@@ -904,6 +905,7 @@ describe("domain components", () => {
     expect(markup).toContain("ui-cover-badge");
     expect(markup).toContain("tabular-nums");
     expect(markup.includes("ui-cover-badge-dot")).toBe(dot);
+    expect(markup.includes("ui-cover-badge-recurring")).toBe(tone === "recurring");
     expect(markup.includes("ui-cover-badge-muted")).toBe(muted);
     expect(markup.includes("font-mono")).toBe(mono);
     expect(markup).toContain("角标");
@@ -937,7 +939,60 @@ describe("domain components", () => {
     streamCount: 6,
   };
 
-  it("renders the in-progress badge and progress without duplicating metadata", () => {
+  function expectHoverProgress(markup: string) {
+    const classes = markup.match(/data-slot="cover-progress" class="([^"]+)"/)?.[1].split(" ");
+    expect(classes).toEqual(expect.arrayContaining([
+      "opacity-100",
+      "[@media(hover:hover)]:opacity-0",
+      "[@media(hover:hover)]:group-hover:opacity-100",
+      "[@media(hover:hover)]:group-focus-within:opacity-100",
+    ]));
+  }
+
+  function expectBottomStatus(
+    markup: string,
+    status: string,
+    statusClass: string,
+    label: string,
+  ) {
+    expect(markup).toContain('data-slot="cover-bottom-bar"');
+    const match = markup.match(
+      /<span data-slot="work-card-status" data-status="([^"]+)" title="([^"]+)" aria-label="([^"]+)" class="([^"]+)">(<svg\b.*?<\/svg>)<span class="sr-only">([^<]+)<\/span><\/span>/,
+    );
+    expect(match?.[1]).toBe(status);
+    expect(match?.[2]).toBe(label);
+    expect(match?.[3]).toBe(label);
+    expect(match?.[4].split(" ")).toEqual(expect.arrayContaining([
+      "ui-cover-meta-status",
+      statusClass,
+    ]));
+    expect(match?.[6]).toBe(label);
+  }
+
+  function expectBottomDetail(
+    markup: string,
+    label: string,
+    hoverOnly: boolean,
+  ) {
+    const match = markup.match(
+      /<span data-slot="work-card-detail" class="([^"]+)">(.*?)<\/span>/,
+    );
+    expect(match).not.toBeNull();
+    const classes = match?.[1].split(" ") ?? [];
+    expect(classes).toContain("ui-cover-meta-detail");
+    if (hoverOnly) {
+      expect(classes).toEqual(expect.arrayContaining([
+        "opacity-0",
+        "[@media(hover:hover)]:group-hover:opacity-100",
+        "[@media(hover:hover)]:group-focus-within:opacity-100",
+      ]));
+    } else {
+      expect(classes).not.toContain("opacity-0");
+    }
+    expect(match?.[2].replace(/<svg\b.*?<\/svg>/g, "").replace(/<\/?span>/g, "")).toBe(label);
+  }
+
+  it("renders the in-progress icon status, episode detail and hover progress without duplicating metadata", () => {
     const markup = render(createElement(WorkCard, { work: seriesWork }));
     expect(markup).toContain('href="/works/my-work"');
     expect(markup).toContain("测试作品");
@@ -947,21 +1002,24 @@ describe("domain components", () => {
     expect(markup).toContain("tabular-nums");
     expect(markup).toMatch(/<img[^>]*referrerPolicy="no-referrer"/i);
     expect(markup).not.toContain("暂缺录播");
-    expect(markup).toMatch(/absolute right-2 z-20 bottom-2\.5"><span[^>]*class="[^"]*ui-cover-badge-live[^"]*"[^>]*><svg[^>]*>.*<\/svg>正在看 · 18\/76<\/span>/);
+    expectBottomStatus(markup, "in_progress", "ui-cover-meta-status-live", "正在看");
+    expectBottomDetail(markup, "18/76", false);
     expect(markup).not.toContain("ui-cover-badge-dot");
     expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:24%"/);
     expect(markup).toContain("absolute inset-x-0 bottom-0 z-20 h-0.5");
+    expectHoverProgress(markup);
   });
 
-  it("renders completed on the cover with a full progress bar only", () => {
+  it("renders completed icon on the cover with a hover detail disclosure and no progress bar", () => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, status: "completed" },
     }));
-    expect(markup).toMatch(/absolute right-2 z-20 bottom-2\.5"><span[^>]*class="[^"]*ui-cover-badge[^"]*"[^>]*><svg[^>]*>.*<\/svg>已看完<\/span>/);
-    expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:100%"/);
+    expectBottomStatus(markup, "completed", "ui-cover-meta-status-completed", "已看完");
+    expectBottomDetail(markup, "剧集 · 全 76 集", true);
+    expect(markup).not.toContain('data-slot="cover-progress"');
+    expect(markup).not.toContain("ui-cover-progress-fill");
     expect(markup).not.toContain(">剧集</p>");
     expect(markup).not.toContain("场");
-    expect(markup.match(/已看完/g)).toHaveLength(1);
   });
 
   it("keeps the actual livestream progress on a paused watch card", () => {
@@ -969,61 +1027,64 @@ describe("domain components", () => {
       work: { ...seriesWork, status: "paused" },
     }));
 
-    expect(markup).toContain(">已搁置 · 18/76</span>");
-    expect(markup).toContain("ui-cover-badge-muted");
-    expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:24%"/);
+    expectBottomStatus(markup, "paused", "ui-cover-meta-status-paused", "已搁置");
+    expectBottomDetail(markup, "18/76", false);
+    expect(markup).toMatch(/class="ui-cover-progress-fill-muted h-full" style="width:24%"/);
     expect(markup).not.toMatch(/class="ui-cover-progress-fill[^"]*" style="width:100%"/);
+    expectHoverProgress(markup);
   });
 
   it.each([
-    ["in_progress", "游玩中"],
-    ["completed", "已通关"],
-    ["recurring", "常驻"],
-    ["paused", "已搁置"],
-  ] as const)("renders game status %s and a summary without episode progress", (status, label) => {
+    ["in_progress", "游玩中", "ui-cover-meta-status-live"],
+    ["completed", "已通关", "ui-cover-meta-status-completed"],
+    ["recurring", "常驻", "ui-cover-meta-status-recurring"],
+    ["paused", "已搁置", "ui-cover-meta-status-paused"],
+  ] as const)("renders game status %s and a summary without episode progress", (status, label, statusClass) => {
     const summary = "一周目通关 · DLC 进行中";
     const markup = render(createElement(WorkCard, {
       // Legacy episode counts must not surface on a game card.
       work: { ...seriesWork, category: "game", status, progressSummary: summary },
     }));
 
-    expect(markup).toContain(`>${label}</span>`);
+    expectBottomStatus(markup, status, statusClass, label);
     expect(markup).toContain(`>${summary}</p>`);
+    expectBottomDetail(markup, "查看详情", true);
     expect(markup).not.toContain("游戏 ·");
+    expect(markup).not.toMatch(/>游戏<\/(?:span|p)>/);
     expect(markup).not.toMatch(/\d+ 场/);
     expect(markup).not.toMatch(/18\s*\/\s*76|(?:18|76)\s*集|EP\d+/);
     expect(markup).not.toContain("ui-cover-progress-fill");
   });
 
-  it("renders a muted paused badge on the cover", () => {
+  it("renders a paused icon and hover category when episodes are absent", () => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, status: "paused", currentEpisode: null, totalEpisodes: null },
     }));
-    expect(markup).toMatch(/absolute right-2 z-20 bottom-2"><span[^>]*class="[^"]*ui-cover-badge-muted[^"]*"[^>]*><svg[^>]*>.*<\/svg>已搁置<\/span>/);
+    expectBottomStatus(markup, "paused", "ui-cover-meta-status-paused", "已搁置");
+    expectBottomDetail(markup, "剧集", true);
   });
 
   it.each([
-    [{}, "正在看 · 18/76", "muted"],
-    [{ currentEpisode: 18, totalEpisodes: null }, "正在看 · 第 18 集", "muted"],
-    [{ currentEpisode: null, totalEpisodes: null }, "正在看", "muted"],
-    [{ status: "completed" as const }, "已看完", "default"],
-    [{ status: "paused" as const }, "已搁置 · 18/76", "muted"],
-    [{ status: "paused" as const, totalEpisodes: null }, "已搁置 · 第 18 集", "muted"],
-    [{ status: "paused" as const, currentEpisode: null, totalEpisodes: null }, "已搁置", "muted"],
-  ])("shows a warning and the work status when recordings are missing %#", (changes, label, tone) => {
+    [{}, "in_progress", "正在看", "ui-cover-meta-status-muted", "18/76", false],
+    [{ currentEpisode: 18, totalEpisodes: null }, "in_progress", "正在看", "ui-cover-meta-status-muted", "第 18 集", false],
+    [{ currentEpisode: null, totalEpisodes: null }, "in_progress", "正在看", "ui-cover-meta-status-muted", "剧集", true],
+    [{ status: "completed" as const }, "completed", "已看完", "ui-cover-meta-status-completed", "剧集 · 全 76 集", true],
+    [{ status: "paused" as const }, "paused", "已搁置", "ui-cover-meta-status-paused", "18/76", false],
+    [{ status: "paused" as const, totalEpisodes: null }, "paused", "已搁置", "ui-cover-meta-status-paused", "第 18 集", false],
+    [{ status: "paused" as const, currentEpisode: null, totalEpisodes: null }, "paused", "已搁置", "ui-cover-meta-status-paused", "剧集", true],
+  ])("shows a warning and the work status when recordings are missing %#", (changes, status, label, statusClass, detail, hoverOnly) => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, ...changes, activeVideoStreamCount: 0 },
     }));
-    expect(markup).toMatch(/absolute top-2 right-2 z-20"><span[^>]*class="[^"]*ui-cover-badge-warn[^"]*"[^>]*>.*暂缺录播<\/span>/);
-    expect(markup).toContain(`absolute right-2 z-20 bottom-2"><span data-slot="cover-badge" data-tone="${tone}"`);
-    expect(markup).toContain(`>${label}</span>`);
+    expect(markup).toMatch(/absolute top-2 left-2 z-20[^"<>]*"><span[^>]*class="[^"]*ui-cover-badge-warn[^"]*"[^>]*>.*暂缺录播<\/span>/);
+    expectBottomStatus(markup, status, statusClass, label);
+    expectBottomDetail(markup, detail, hoverOnly);
     expect(markup).not.toContain("ui-cover-badge-dot");
     expect(markup).not.toContain("ui-cover-progress-fill");
     expect(markup).not.toContain(">剧集</p>");
     expect(markup).not.toContain("场");
     expect(markup).not.toContain("已看 18/76 集");
     expect(markup.match(/暂缺录播/g)).toHaveLength(1);
-    expect(markup.split(label)).toHaveLength(2);
   });
 
   it("renders interactive and non-interactive compact rows", () => {

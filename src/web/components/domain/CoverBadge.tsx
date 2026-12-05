@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/web/lib/utils";
 
-export type CoverBadgeTone = "default" | "live" | "muted" | "warn";
+export type CoverBadgeTone = "default" | "live" | "recurring" | "muted" | "warn";
 
 export interface CoverBadgeProps {
   children: ReactNode;
@@ -25,6 +25,7 @@ export function CoverBadge({
       className={cn(
         "ui-cover-badge tabular-nums",
         tone === "live" && "ui-cover-badge-live",
+        tone === "recurring" && "ui-cover-badge-recurring",
         tone === "muted" && "ui-cover-badge-muted",
         tone === "warn" && "ui-cover-badge-warn",
         mono && "font-mono",

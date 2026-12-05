@@ -619,11 +619,24 @@
   }
 
   .ui-cover-badge-live {
+    background-color: var(--media-badge-live-bg);
     border-color: var(--media-badge-live-border);
+    color: var(--media-badge-live-fg);
+  }
+
+  .ui-cover-badge-recurring {
+    background-color: var(--media-badge-recurring-bg);
+    border-color: var(--media-badge-recurring-border);
+    color: var(--media-badge-recurring-fg);
+  }
+
+  .ui-cover-badge-recurring-icon {
+    color: var(--media-badge-recurring-icon);
   }
 
   .ui-cover-badge-muted {
     background-color: var(--media-badge-bg-muted);
+    border-color: var(--media-badge-muted-border);
     color: var(--media-badge-fg-muted);
   }
 
@@ -641,6 +654,112 @@
     flex-shrink: 0;
   }
 
+  .ui-cover-scrim {
+    background: var(--media-scrim-bottom);
+  }
+
+  .ui-cover-bottom-bar {
+    background: var(--media-bottom-scrim);
+    text-shadow: var(--media-meta-shadow);
+    transition: background var(--motion-base) ease;
+  }
+
+  .group:hover .ui-cover-bottom-bar,
+  .group:focus-within .ui-cover-bottom-bar {
+    background: var(--media-bottom-scrim-hover);
+  }
+
+  .ui-cover-meta-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.275rem;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .ui-cover-meta-status-live {
+    color: var(--media-meta-live-fg);
+    font-weight: 600;
+  }
+
+  .ui-cover-meta-icon-live {
+    color: var(--media-meta-live-icon);
+  }
+
+  .ui-cover-meta-status-recurring {
+    color: var(--media-meta-recurring-fg);
+    font-weight: 500;
+  }
+
+  .ui-cover-meta-icon-recurring {
+    color: var(--media-meta-recurring-icon);
+  }
+
+  .ui-cover-meta-status-paused {
+    color: var(--media-meta-paused-fg);
+    font-weight: 500;
+  }
+
+  .ui-cover-meta-icon-paused {
+    color: var(--media-meta-paused-icon);
+  }
+
+  .ui-cover-meta-status-completed {
+    color: var(--media-meta-completed-fg);
+    font-weight: 500;
+    transition: color var(--motion-fast) ease;
+  }
+
+  .group:hover .ui-cover-meta-status-completed,
+  .group:focus-within .ui-cover-meta-status-completed {
+    color: var(--media-meta-completed-fg-hover);
+  }
+
+  .ui-cover-meta-status-muted {
+    color: var(--media-meta-muted-fg);
+    font-weight: 500;
+  }
+
+  .ui-cover-meta-detail {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    font-weight: 500;
+    color: var(--media-meta-detail-fg);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .ui-cover-favorite {
+    border: 1px solid var(--media-badge-border);
+    background-color: var(--media-badge-bg);
+    color: var(--media-badge-fg);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .ui-cover-favorite:hover {
+    background-color: var(--media-badge-bg-hover);
+    border-color: var(--media-badge-border-hover);
+    color: var(--media-badge-fg);
+  }
+
+  .ui-cover-favorite-active {
+    background-color: var(--media-badge-live-bg);
+    border-color: var(--media-badge-live-border);
+    color: var(--status-ok);
+  }
+
+  .ui-cover-favorite-active:hover {
+    background-color: var(--media-badge-live-bg);
+    border-color: var(--media-badge-fg);
+    color: var(--status-ok);
+  }
+
   .ui-cover-progress-track {
     background-color: var(--media-progress-track);
     overflow: hidden;
@@ -648,6 +767,11 @@
 
   .ui-cover-progress-fill {
     background-color: var(--status-ok);
+    transition: width var(--motion-slow) ease;
+  }
+
+  .ui-cover-progress-fill-muted {
+    background-color: var(--media-progress-muted);
     transition: width var(--motion-slow) ease;
   }
 

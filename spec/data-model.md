@@ -73,7 +73,7 @@
 2. **双域互斥字段硬约束（跨域改分类时自动清洗）**：
    - **游戏域（`category = 'game'`）**：强制禁用并清空 `works.current_episode = null`、`works.total_episodes = null` 以及关联 `stream_works.episode_end = null`（不触发集数推进）；仅使用 `works.progress_summary`（一句进度摘要）与 `stream_works.progress_note`。
    - **影音域（`category != 'game'`）**：强制清空 `works.progress_summary = null`；使用 `current_episode` / `total_episodes`，且当 `stream_works.episode_end` 写入正整数时自动向上推进 `works.current_episode = max(current_episode, episode_end)`。
-3. **进度条展示规则**：影音有总集数且有可用录播时，`completed` 为 100%，`in_progress` / `paused` 按实际 `current_episode / total_episodes` 计算；游戏域隐藏进度条。
+3. **进度条展示规则**：影音有总集数且有可用录播时，详情页/弹窗中 `completed` 按 100% 展示，`in_progress` / `paused` 按实际 `current_episode / total_episodes` 计算；前台作品卡片（`WorkCard`）仅对 `in_progress` / `paused` 在悬停时于封面底沿显露极细进度条，`completed` 卡片不渲染底沿进度条；游戏域全程隐藏进度条。
 
 ### 2.4 时间轴彻底降级（`chapter_notes_json`）
 - 不设独立时间轴表或段落枚举；仅在 `stream_videos.chapter_notes_json` 中内聚弱依赖提取到的课代表目录 `{ authorName, authorUid?, items: [{ page, startSec, title }] }`。有则展示可点击空降列表并署名作者，无则静默省略。

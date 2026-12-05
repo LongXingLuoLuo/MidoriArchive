@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import {
-  Check,
+  CheckCircle2,
   ChevronRight,
   Pause,
   Play,
@@ -58,161 +58,184 @@ export interface WorkCardProps {
   adminActions?: ReactNode;
 }
 
-function renderGameCoverBadge(work: WorkCardData): ReactNode {
-  const label = getWorkStatusLabel(work.status, "game");
+const HOVER_REVEAL_DETAIL_CLASS =
+  "ui-cover-meta-detail opacity-0 [@media(hover:hover)]:translate-y-0.5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-focus-within:translate-y-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:transform-none";
+
+function renderWorkBottomStatus(work: WorkCardData): ReactNode {
+  const domain = isGameCategory(work.category) ? "game" : "watch";
+  const statusLabel = getWorkStatusLabel(work.status, domain);
   const hasActiveVideo = work.activeVideoStreamCount > 0;
 
   switch (work.status) {
     case "in_progress":
       return (
-        <CoverBadge
-          tone={hasActiveVideo ? "live" : "muted"}
-          icon={
-            hasActiveVideo ? (
-              <Play
-                className="size-3 shrink-0 text-status-ok fill-current"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            ) : (
-              <Play
-                className="size-3 shrink-0 opacity-80"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            )
-          }
+        <span
+          data-slot="work-card-status"
+          data-status={work.status}
+          title={statusLabel}
+          aria-label={statusLabel}
+          className={cn(
+            "ui-cover-meta-status",
+            hasActiveVideo
+              ? "ui-cover-meta-status-live"
+              : "ui-cover-meta-status-muted",
+          )}
         >
-          {label}
-        </CoverBadge>
-      );
-
-    case "completed":
-      return (
-        <CoverBadge
-          tone="default"
-          icon={
-            <Check
-              className="size-3 shrink-0"
-              strokeWidth={2.25}
-              aria-hidden="true"
-            />
-          }
-        >
-          {label}
-        </CoverBadge>
+          <Play
+            className={cn(
+              "size-4 shrink-0",
+              hasActiveVideo
+                ? "fill-current ui-cover-meta-icon-live"
+                : "opacity-80",
+            )}
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <span className="sr-only">{statusLabel}</span>
+        </span>
       );
 
     case "recurring":
       return (
-        <CoverBadge
-          tone={hasActiveVideo ? "live" : "default"}
-          icon={
-            <Repeat
-              className={cn(
-                "size-3 shrink-0",
-                hasActiveVideo ? "text-status-ok" : "opacity-85",
-              )}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          }
+        <span
+          data-slot="work-card-status"
+          data-status={work.status}
+          title={statusLabel}
+          aria-label={statusLabel}
+          className={cn(
+            "ui-cover-meta-status",
+            hasActiveVideo
+              ? "ui-cover-meta-status-recurring"
+              : "ui-cover-meta-status-muted",
+          )}
         >
-          {label}
-        </CoverBadge>
+          <Repeat
+            className={cn(
+              "size-4 shrink-0",
+              hasActiveVideo ? "ui-cover-meta-icon-recurring" : "opacity-80",
+            )}
+            strokeWidth={2.25}
+            aria-hidden="true"
+          />
+          <span className="sr-only">{statusLabel}</span>
+        </span>
       );
 
     case "paused":
       return (
-        <CoverBadge
-          tone="muted"
-          icon={
-            <Pause
-              className="size-3 shrink-0 opacity-85"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          }
+        <span
+          data-slot="work-card-status"
+          data-status={work.status}
+          title={statusLabel}
+          aria-label={statusLabel}
+          className="ui-cover-meta-status ui-cover-meta-status-paused"
         >
-          {label}
-        </CoverBadge>
-      );
-  }
-}
-
-function renderWatchCoverBadge(work: WorkCardData): ReactNode {
-  const statusLabel = getWorkStatusLabel(work.status, "watch");
-
-  if (work.status === "in_progress" || work.status === "paused") {
-    let label = statusLabel;
-    if (
-      work.currentEpisode !== null &&
-      work.totalEpisodes !== null &&
-      work.totalEpisodes > 0
-    ) {
-      label += ` · ${work.currentEpisode}/${work.totalEpisodes}`;
-    } else if (work.currentEpisode !== null) {
-      label += ` · 第 ${work.currentEpisode} 集`;
-    }
-    const hasActiveVideo = work.activeVideoStreamCount > 0;
-    const icon =
-      work.status === "paused" ? (
-        <Pause
-          className="size-3 shrink-0 opacity-85"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-      ) : hasActiveVideo ? (
-        <Play
-          className="size-3 shrink-0 text-status-ok fill-current"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-      ) : (
-        <Play
-          className="size-3 shrink-0 opacity-80"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-      );
-    return (
-      <CoverBadge
-        tone={work.status === "in_progress" && hasActiveVideo ? "live" : "muted"}
-        icon={icon}
-      >
-        {label}
-      </CoverBadge>
-    );
-  }
-
-  if (work.status === "completed") {
-    return (
-      <CoverBadge
-        tone="default"
-        icon={
-          <Check
-            className="size-3 shrink-0"
-            strokeWidth={2.25}
+          <Pause
+            className="size-4 shrink-0 fill-current ui-cover-meta-icon-paused"
+            strokeWidth={2}
             aria-hidden="true"
           />
-        }
+          <span className="sr-only">{statusLabel}</span>
+        </span>
+      );
+
+    case "completed":
+      return (
+        <span
+          data-slot="work-card-status"
+          data-status={work.status}
+          title={statusLabel}
+          aria-label={statusLabel}
+          className="ui-cover-meta-status ui-cover-meta-status-completed"
+        >
+          <CheckCircle2
+            className="size-4 shrink-0"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <span className="sr-only">{statusLabel}</span>
+        </span>
+      );
+  }
+}
+
+function renderWorkBottomDetail(work: WorkCardData): ReactNode {
+  const isGame = isGameCategory(work.category);
+  const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
+
+  if (
+    !isGame &&
+    (work.status === "in_progress" || work.status === "paused") &&
+    work.currentEpisode !== null
+  ) {
+    const episodeText =
+      work.totalEpisodes !== null && work.totalEpisodes > 0
+        ? `${work.currentEpisode}/${work.totalEpisodes}`
+        : `第 ${work.currentEpisode} 集`;
+
+    return (
+      <span
+        data-slot="work-card-detail"
+        className="ui-cover-meta-detail tabular-nums"
       >
-        {statusLabel}
-      </CoverBadge>
+        {episodeText}
+      </span>
     );
   }
 
-  return <CoverBadge tone="muted">{statusLabel}</CoverBadge>;
+  if (isGame) {
+    return (
+      <span
+        data-slot="work-card-detail"
+        className={HOVER_REVEAL_DETAIL_CLASS}
+      >
+        <span>查看详情</span>
+        <ChevronRight
+          className="size-3 shrink-0"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      </span>
+    );
+  }
+
+  if (
+    work.status === "completed" &&
+    work.totalEpisodes !== null &&
+    work.totalEpisodes > 0
+  ) {
+    return (
+      <span
+        data-slot="work-card-detail"
+        className={cn(HOVER_REVEAL_DETAIL_CLASS, "tabular-nums")}
+      >
+        {`${categoryLabel} · 全 ${work.totalEpisodes} 集`}
+      </span>
+    );
+  }
+
+  return (
+    <span data-slot="work-card-detail" className={HOVER_REVEAL_DETAIL_CLASS}>
+      {categoryLabel}
+    </span>
+  );
 }
 
-function renderWorkCoverBadge(work: WorkCardData): ReactNode {
-  return isGameCategory(work.category)
-    ? renderGameCoverBadge(work)
-    : renderWatchCoverBadge(work);
+function renderWorkBottomBar(work: WorkCardData): ReactNode {
+  return (
+    <>
+      {renderWorkBottomStatus(work)}
+      {renderWorkBottomDetail(work)}
+    </>
+  );
 }
 
 function resolveWorkProgressPercent(work: WorkCardData): number | null {
   if (isGameCategory(work.category)) {
+    return null;
+  }
+
+  if (work.status !== "in_progress" && work.status !== "paused") {
     return null;
   }
 
@@ -222,10 +245,6 @@ function resolveWorkProgressPercent(work: WorkCardData): number | null {
     work.totalEpisodes <= 0
   ) {
     return null;
-  }
-
-  if (work.status === "completed") {
-    return 100;
   }
 
   if (work.currentEpisode !== null && work.currentEpisode > 0) {
@@ -248,7 +267,7 @@ export function WorkCard({
   const isGame = isGameCategory(work.category);
   const categoryLabel = CATEGORY_SHORT_LABEL[work.category];
   const isMissingRecording = work.activeVideoStreamCount === 0;
-  const coverBadge = renderWorkCoverBadge(work);
+  const bottomBar = renderWorkBottomBar(work);
   const progressPercent = resolveWorkProgressPercent(work);
   const gameProgressSummary = isGame
     ? work.progressSummary?.trim() || null
@@ -266,12 +285,14 @@ export function WorkCard({
         posterUrl={work.posterUrl}
         title={work.title}
         fallbackLabel={categoryLabel}
-        badge={coverBadge}
-        topRightBadge={isMissingRecording ? <CoverBadge tone="warn" icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}>暂缺录播</CoverBadge> : null}
+        bottomBar={bottomBar}
+        topLeftBadge={isMissingRecording ? <CoverBadge tone="warn" icon={<VideoOff className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />}>暂缺录播</CoverBadge> : null}
         progressPercent={progressPercent}
+        progressRevealOnHover
+        progressTone={work.status === "paused" ? "muted" : "ok"}
         priority={priority}
         hoverZoom
-        className="transition-[border-color,box-shadow] duration-200 group-hover:border-line-strong group-hover:shadow-card"
+        className="transition-[border-color,box-shadow] duration-200 group-hover:border-accent/55 group-hover:shadow-popover group-focus-within:border-accent/55 group-focus-within:shadow-popover"
       />
       <FavoriteWorkButton
         workId={work.id}

@@ -21,13 +21,37 @@
 
   /* 媒体封面磨砂浮层徽标与底沿极细进度条（跨主题一致的高对比深色磨砂玻璃材质） */
   --media-badge-bg: var(--raw-media-badge-bg);
+  --media-badge-bg-hover: var(--raw-media-badge-bg-hover);
   --media-badge-bg-muted: var(--raw-media-badge-bg-muted);
   --media-badge-fg: var(--raw-media-badge-fg);
   --media-badge-fg-muted: var(--raw-media-badge-fg-muted);
   --media-badge-border: var(--raw-media-badge-border);
+  --media-badge-border-hover: var(--raw-media-badge-border-hover);
+  --media-badge-muted-border: var(--raw-media-badge-muted-border);
+  --media-badge-live-bg: var(--raw-media-badge-live-bg);
+  --media-badge-live-fg: var(--raw-media-badge-live-fg);
   --media-badge-live-border: var(--raw-media-badge-live-border);
+  --media-badge-recurring-bg: var(--raw-media-badge-recurring-bg);
+  --media-badge-recurring-fg: var(--raw-media-badge-recurring-fg);
+  --media-badge-recurring-border: var(--raw-media-badge-recurring-border);
+  --media-badge-recurring-icon: var(--raw-media-badge-recurring-icon);
   --media-badge-warn-bg: var(--raw-media-badge-warn-bg);
   --media-badge-warn-fg: var(--raw-media-badge-warn-fg);
   --media-badge-warn-border: var(--raw-media-badge-warn-border);
+  --media-scrim-bottom: var(--raw-media-scrim-bottom);
+  --media-bottom-scrim: var(--raw-media-bottom-scrim);
+  --media-bottom-scrim-hover: var(--raw-media-bottom-scrim-hover);
+  --media-meta-shadow: var(--raw-media-meta-shadow);
+  --media-meta-detail-fg: var(--raw-media-meta-detail-fg);
+  --media-meta-live-icon: var(--raw-media-meta-live-icon);
+  --media-meta-live-fg: var(--raw-media-meta-live-fg);
+  --media-meta-recurring-icon: var(--raw-media-meta-recurring-icon);
+  --media-meta-recurring-fg: var(--raw-media-meta-recurring-fg);
+  --media-meta-paused-icon: var(--raw-media-meta-paused-icon);
+  --media-meta-paused-fg: var(--raw-media-meta-paused-fg);
+  --media-meta-completed-fg: var(--raw-media-meta-completed-fg);
+  --media-meta-completed-fg-hover: var(--raw-media-meta-completed-fg-hover);
+  --media-meta-muted-fg: var(--raw-media-meta-muted-fg);
   --media-progress-track: var(--raw-media-progress-track);
+  --media-progress-muted: var(--raw-media-progress-muted);
 }

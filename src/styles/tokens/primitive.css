@@ -92,13 +92,37 @@
 
   /* 媒体封面磨砂浮层徽标与底沿极细进度条基元 */
   --raw-media-badge-bg: rgba(9, 9, 11, 0.72);
-  --raw-media-badge-bg-muted: rgba(24, 24, 27, 0.64);
+  --raw-media-badge-bg-hover: rgba(9, 9, 11, 0.88);
+  --raw-media-badge-bg-muted: rgba(39, 36, 32, 0.72);
   --raw-media-badge-fg: #fafafa;
-  --raw-media-badge-fg-muted: rgba(250, 250, 250, 0.84);
+  --raw-media-badge-fg-muted: rgba(245, 239, 228, 0.78);
   --raw-media-badge-border: rgba(255, 255, 255, 0.14);
-  --raw-media-badge-live-border: rgba(52, 211, 153, 0.36);
+  --raw-media-badge-border-hover: rgba(255, 255, 255, 0.38);
+  --raw-media-badge-muted-border: rgba(214, 200, 180, 0.22);
+  --raw-media-badge-live-bg: rgba(6, 54, 39, 0.84);
+  --raw-media-badge-live-fg: #ecfdf5;
+  --raw-media-badge-live-border: rgba(52, 211, 153, 0.52);
+  --raw-media-badge-recurring-bg: rgba(15, 39, 68, 0.84);
+  --raw-media-badge-recurring-fg: #eff6ff;
+  --raw-media-badge-recurring-border: rgba(96, 165, 250, 0.48);
+  --raw-media-badge-recurring-icon: #93c5fd;
   --raw-media-badge-warn-bg: rgba(69, 26, 3, 0.84);
   --raw-media-badge-warn-fg: #fde68a;
   --raw-media-badge-warn-border: rgba(251, 191, 36, 0.45);
+  --raw-media-scrim-bottom: linear-gradient(to top, rgba(9, 9, 11, 0.68) 0%, rgba(9, 9, 11, 0.24) 48%, transparent 100%);
+  --raw-media-bottom-scrim: linear-gradient(to top, rgba(9, 9, 11, 0.80) 0%, rgba(9, 9, 11, 0.44) 52%, transparent 100%);
+  --raw-media-bottom-scrim-hover: linear-gradient(to top, rgba(9, 9, 11, 0.88) 0%, rgba(9, 9, 11, 0.52) 58%, transparent 100%);
+  --raw-media-meta-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  --raw-media-meta-detail-fg: rgba(250, 250, 250, 0.92);
+  --raw-media-meta-live-icon: #4ade80;
+  --raw-media-meta-live-fg: #ecfdf5;
+  --raw-media-meta-recurring-icon: #60a5fa;
+  --raw-media-meta-recurring-fg: #eff6ff;
+  --raw-media-meta-paused-icon: #fbbf24;
+  --raw-media-meta-paused-fg: #fef3c7;
+  --raw-media-meta-completed-fg: rgba(250, 250, 250, 0.78);
+  --raw-media-meta-completed-fg-hover: rgba(250, 250, 250, 0.95);
+  --raw-media-meta-muted-fg: rgba(245, 239, 228, 0.74);
   --raw-media-progress-track: rgba(255, 255, 255, 0.22);
+  --raw-media-progress-muted: rgba(245, 239, 228, 0.68);
 }

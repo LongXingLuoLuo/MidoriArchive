@@ -70,6 +70,8 @@ describe("favorite works", () => {
     const overlayMarkup = renderToStaticMarkup(createElement(FavoriteWorkButton, { workId: "favorite-ssr" }));
     expect(overlayMarkup).toContain('aria-label="收藏作品"');
     expect(overlayMarkup).toContain('aria-pressed="false"');
+    const overlayClasses = overlayMarkup.match(/<button[^>]*class="([^"]+)"/)?.[1].split(" ");
+    expect(overlayClasses).toEqual(expect.arrayContaining(["top-2", "right-2", "size-8"]));
 
     const buttonMarkup = renderToStaticMarkup(createElement(FavoriteWorkButton, { workId: "favorite-ssr", variant: "button" }));
     expect(buttonMarkup).toContain('aria-pressed="false"');

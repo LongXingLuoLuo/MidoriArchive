@@ -20,12 +20,22 @@ export interface CoverMediaProps {
   fallbackLabel?: string;
   /** 可选右下角状态/进度或切片时长角标 */
   badge?: ReactNode;
+  /** 可选左下角悬停显露徽标（静息隐藏，hover/focus 时柔和显现） */
+  bottomLeftHoverBadge?: ReactNode;
+  /** 可选底部无框渐变元信息条 */
+  bottomBar?: ReactNode;
   /** 可选左上角范围/进度角标 */
   topLeftBadge?: ReactNode;
   /** 可选右上角异常告警角标 */
   topRightBadge?: ReactNode;
+  /** 是否渲染底部微渐变护底遮罩 */
+  hoverScrim?: boolean;
   /** 可选封面底沿 2px 极细进度条百分比（0 < p <= 100 时显示） */
   progressPercent?: number | null;
+  /** 底沿进度条是否仅在支持 hover 的设备上悬停/聚焦时显现 */
+  progressRevealOnHover?: boolean;
+  /** 底沿进度条填充色调 */
+  progressTone?: "ok" | "muted";
   /** 是否开启圆角与 1px 边框（默认 true） */
   framed?: boolean;
   /** 首屏高优先级加载（默认 false，使用 lazy） */
@@ -48,9 +58,14 @@ export function CoverMedia({
   title,
   fallbackLabel,
   badge,
+  bottomLeftHoverBadge,
+  bottomBar,
   topLeftBadge,
   topRightBadge,
+  hoverScrim = false,
   progressPercent,
+  progressRevealOnHover = false,
+  progressTone = "ok",
   framed = true,
   priority = false,
   hoverZoom = false,
@@ -233,6 +248,13 @@ export function CoverMedia({
         </div>
       )}
 
+      {hoverScrim ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 ui-cover-scrim transition-opacity duration-200 opacity-30 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+        />
+      ) : null}
+
       {topLeftBadge ? (
         <div
           className={cn(
@@ -252,6 +274,17 @@ export function CoverMedia({
         </div>
       ) : null}
 
+      {bottomLeftHoverBadge ? (
+        <div
+          className={cn(
+            "pointer-events-none absolute left-2 z-20 opacity-0 [@media(hover:hover)]:translate-y-0.5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-focus-within:translate-y-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:transform-none",
+            clampedProgress !== null ? "bottom-2.5" : "bottom-2",
+          )}
+        >
+          {bottomLeftHoverBadge}
+        </div>
+      ) : null}
+
       {badge ? (
         <div
           className={cn(
@@ -263,14 +296,31 @@ export function CoverMedia({
         </div>
       ) : null}
 
+      {bottomBar ? (
+        <div
+          data-slot="cover-bottom-bar"
+          className="ui-cover-bottom-bar pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-2 px-2.5 pb-2 pt-7"
+        >
+          {bottomBar}
+        </div>
+      ) : null}
+
       {clampedProgress !== null ? (
         <div
           aria-hidden="true"
           data-slot="cover-progress"
-          className="ui-cover-progress-track pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5"
+          className={cn(
+            "ui-cover-progress-track pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5",
+            progressRevealOnHover &&
+              "transition-opacity duration-150 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
+          )}
         >
           <div
-            className="ui-cover-progress-fill h-full"
+            className={
+              progressTone === "muted"
+                ? "ui-cover-progress-fill-muted h-full"
+                : "ui-cover-progress-fill h-full"
+            }
             style={{ width: `${clampedProgress}%` }}
           />
         </div>

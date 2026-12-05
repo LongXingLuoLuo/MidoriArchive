@@ -123,9 +123,28 @@ const BASE_COVER_BADGE_TONES: readonly BaseToneDemo[] = [
     ),
   },
   {
+    key: "recurring",
+    propLabel: 'tone="recurring" + Repeat',
+    description: "独立冷青石蓝磨砂，专用于游戏域有可用录播的常驻项目",
+    badge: (
+      <CoverBadge
+        tone="recurring"
+        icon={
+          <Repeat
+            className="size-3 shrink-0 ui-cover-badge-recurring-icon"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        }
+      >
+        常驻
+      </CoverBadge>
+    ),
+  },
+  {
     key: "default",
     propLabel: 'tone="default"',
-    description: "中性深色磨砂，用于已看完 / 已通关 / 无录播常驻",
+    description: "中性深色磨砂，用于已看完 / 已通关与常规悬停角标",
     badge: (
       <CoverBadge
         tone="default"
@@ -163,7 +182,7 @@ const BASE_COVER_BADGE_TONES: readonly BaseToneDemo[] = [
   {
     key: "warn",
     propLabel: 'tone="warn" + VideoOff',
-    description: "封面右上角暖琥珀警示，无可用录播源时与右下角状态叠加",
+    description: "封面左上角暖琥珀警示，无可用录播源时与右下角状态及右上角收藏避让叠加",
     badge: (
       <CoverBadge
         tone="warn"
@@ -216,7 +235,7 @@ const WATCH_STATUS_MATRIX: readonly StatusMatrixRow<WatchWorkStatus>[] = [
         aria-hidden="true"
       />
     ),
-    ruleNote: "activeVideoStreamCount = 0 时降为 muted，隐藏进度条并叠右上角告警",
+    ruleNote: "activeVideoStreamCount = 0 时降为 muted，隐藏进度条并叠左上角告警",
   },
   {
     rowKey: "watch-completed",
@@ -230,7 +249,7 @@ const WATCH_STATUS_MATRIX: readonly StatusMatrixRow<WatchWorkStatus>[] = [
         aria-hidden="true"
       />
     ),
-    ruleNote: "单勾图标；有总集数与录播时进度条固定 100%",
+    ruleNote: "单勾图标；已看完不显示底沿进度条，悬停左下角显露分类与总集数",
   },
   {
     rowKey: "watch-paused",
@@ -277,7 +296,7 @@ const GAME_STATUS_MATRIX: readonly StatusMatrixRow<GameWorkStatus>[] = [
         aria-hidden="true"
       />
     ),
-    ruleNote: "无可用录播时降为 muted，右上角叠加暖琥珀暂缺录播",
+    ruleNote: "无可用录播时降为 muted，左上角叠加暖琥珀暂缺录播",
   },
   {
     rowKey: "game-completed",
@@ -297,22 +316,22 @@ const GAME_STATUS_MATRIX: readonly StatusMatrixRow<GameWorkStatus>[] = [
     rowKey: "game-recurring-live",
     status: "recurring",
     condition: "有可用录播",
-    coverTone: "live",
+    coverTone: "recurring",
     coverText: getWorkStatusLabel("recurring", "game"),
     coverIcon: (
       <Repeat
-        className="size-3 shrink-0 text-status-ok"
+        className="size-3 shrink-0 ui-cover-badge-recurring-icon"
         strokeWidth={2}
         aria-hidden="true"
       />
     ),
-    ruleNote: "常驻保留项目，有录播时以 live + 奶绿循环图标高亮",
+    ruleNote: "常驻保留项目，有录播时使用独立 recurring 冷青石蓝磨砂 + 循环图标",
   },
   {
     rowKey: "game-recurring-default",
     status: "recurring",
     condition: "无可用录播",
-    coverTone: "default",
+    coverTone: "muted",
     coverText: getWorkStatusLabel("recurring", "game"),
     coverIcon: (
       <Repeat
@@ -321,7 +340,7 @@ const GAME_STATUS_MATRIX: readonly StatusMatrixRow<GameWorkStatus>[] = [
         aria-hidden="true"
       />
     ),
-    ruleNote: "无可用录播时回落为 default 磨砂（区别于 in_progress 的 muted）",
+    ruleNote: "无可用录播时降为 muted 弱态，并在左上角叠加暖琥珀暂缺录播",
   },
   {
     rowKey: "game-paused",
@@ -465,7 +484,7 @@ export function WorksShowcase({ density }: WorksShowcaseProps) {
                 封面磨砂徽标基础色调（CoverBadge）
               </h4>
               <span className="text-[11px] font-mono text-ink-muted">
-                live / default / muted / warn / mono · 浅深双衬底对比
+                live / recurring / default / muted / warn / mono · 浅深双衬底对比
               </span>
             </div>
 
