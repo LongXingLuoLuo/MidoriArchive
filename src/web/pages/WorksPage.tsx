@@ -13,6 +13,7 @@ import {
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import {
+  CatalogPageHeader,
   CatalogResetButton,
   CatalogSegmentedGroup,
   CatalogSegmentedItem,
@@ -268,7 +269,11 @@ export function WorksPage() {
 
   return (
     <div className="min-w-0">
-      <h1 className="sr-only">影音库</h1>
+      <CatalogPageHeader
+        eyebrow="Watch Archive"
+        title="影音库"
+        description="番剧、电影、剧集与视频系列的同看追更进度"
+      />
 
       <CatalogToolbar
         ariaLabel="影音筛选"

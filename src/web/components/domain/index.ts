@@ -1,9 +1,11 @@
 export {
+  CatalogPageHeader,
   CatalogToolbar,
   CatalogSegmentedGroup,
   CatalogSegmentedItem,
   CatalogSwitchToggle,
   CatalogResetButton,
+  type CatalogPageHeaderProps,
   type CatalogToolbarProps,
   type CatalogSegmentedGroupProps,
   type CatalogSegmentedItemProps,

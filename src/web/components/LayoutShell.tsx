@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   CalendarDays,
@@ -169,8 +169,22 @@ function LayoutShellInner() {
   const { canEdit, editMode, toggleEditMode } = useAdminEditMode();
   const [loggingOut, setLoggingOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+
+  useEffect(() => {
+    if (isAdminRoute) {
+      setIsScrolled(false);
+      return;
+    }
+    const updateScrolled = () => {
+      setIsScrolled(window.scrollY > 8);
+    };
+    updateScrolled();
+    window.addEventListener("scroll", updateScrolled, { passive: true });
+    return () => window.removeEventListener("scroll", updateScrolled);
+  }, [isAdminRoute]);
 
   const effectiveLogout = adminLogout ?? sessionLogout;
 
@@ -213,7 +227,16 @@ function LayoutShellInner() {
   return (
     <div className="relative isolate min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
       {!isAdminRoute ? <AmbientBackdrop /> : null}
-      <header className="sticky top-0 z-30 h-12 w-full border-b border-line bg-surface transition-colors duration-150">
+      <header
+        className={cn(
+          "sticky top-0 z-30 h-12 w-full border-b transition-[background-color,border-color,backdrop-filter] duration-150",
+          isAdminRoute
+            ? "border-line bg-surface"
+            : isScrolled
+              ? "border-line bg-canvas/85 backdrop-blur-md"
+              : "border-transparent bg-transparent",
+        )}
+      >
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2 h-full w-full px-3 sm:px-5">
           {/* 左槽：前后台统一品牌标识 */}
           <div className="flex items-center justify-start min-w-0">

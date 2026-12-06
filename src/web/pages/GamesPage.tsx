@@ -11,6 +11,7 @@ import {
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import {
+  CatalogPageHeader,
   CatalogResetButton,
   CatalogSwitchToggle,
   CatalogToolbar,
@@ -227,7 +228,11 @@ export function GamesPage() {
 
   return (
     <div className="min-w-0">
-      <h1 className="sr-only">游戏库</h1>
+      <CatalogPageHeader
+        eyebrow="Game Archive"
+        title="游戏库"
+        description="历次直播游玩过的游戏、进度与录播索引"
+      />
 
       <CatalogToolbar
         ariaLabel="游戏筛选"

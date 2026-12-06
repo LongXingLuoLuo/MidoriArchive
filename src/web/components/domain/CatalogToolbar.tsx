@@ -1,7 +1,46 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button, Switch } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
+
+export interface CatalogPageHeaderProps {
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  className?: string;
+}
+
+export function CatalogPageHeader({
+  eyebrow,
+  title,
+  description,
+  className,
+}: CatalogPageHeaderProps) {
+  return (
+    <header
+      className={cn(
+        "max-w-6xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-4 sm:pb-5 text-center min-w-0",
+        className,
+      )}
+    >
+      <div className="max-w-2xl mx-auto space-y-1.5">
+        {eyebrow ? (
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-accent">
+            {eyebrow}
+          </p>
+        ) : null}
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+          {title}
+        </h1>
+        {description ? (
+          <p className="text-xs sm:text-[13px] text-ink-secondary">
+            {description}
+          </p>
+        ) : null}
+      </div>
+    </header>
+  );
+}
 
 export interface CatalogToolbarProps {
   left?: ReactNode;
@@ -16,11 +55,33 @@ export function CatalogToolbar({
   ariaLabel,
   className,
 }: CatalogToolbarProps) {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [isPinned, setIsPinned] = useState(false);
+
+  useEffect(() => {
+    const updatePinned = () => {
+      const el = sectionRef.current;
+      if (!el) return;
+      setIsPinned(el.getBoundingClientRect().top <= 49);
+    };
+    updatePinned();
+    window.addEventListener("scroll", updatePinned, { passive: true });
+    window.addEventListener("resize", updatePinned, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updatePinned);
+      window.removeEventListener("resize", updatePinned);
+    };
+  }, []);
+
   return (
     <section
+      ref={sectionRef}
       aria-label={ariaLabel}
       className={cn(
-        "sticky top-12 z-20 w-full border-b border-line bg-canvas/95 backdrop-blur-md",
+        "sticky top-12 z-20 w-full border-b transition-[background-color,border-color,backdrop-filter] duration-150",
+        isPinned
+          ? "border-line bg-canvas/85 backdrop-blur-md"
+          : "border-line/70 bg-transparent",
         className,
       )}
     >

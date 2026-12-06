@@ -13,6 +13,7 @@ import {
   PublicApiError,
 } from "@/web/api/public";
 import {
+  CatalogPageHeader,
   CatalogResetButton,
   CatalogSegmentedGroup,
   CatalogSegmentedItem,
@@ -535,7 +536,11 @@ export function StreamsPage() {
 
   return (
     <div className="min-w-0">
-      <h1 className="sr-only">直播记录</h1>
+      <CatalogPageHeader
+        eyebrow="Stream Log"
+        title="直播记录"
+        description="按时间轴与开播日历回溯每场直播与课代表目录"
+      />
 
       <CatalogToolbar
         ariaLabel="直播记录筛选"
