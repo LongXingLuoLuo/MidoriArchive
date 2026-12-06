@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Film } from "lucide-react";
+import { ArrowUpDown, Film, Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
 import {
@@ -13,11 +13,11 @@ import {
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import {
+  CatalogFilterToggle,
   CatalogPageHeader,
   CatalogResetButton,
   CatalogSegmentedGroup,
   CatalogSegmentedItem,
-  CatalogSwitchToggle,
   CatalogToolbar,
   WorkCard,
   WorkDetailDialog,
@@ -36,6 +36,7 @@ import {
 } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 import { useProgressiveReveal } from "@/web/hooks/useInViewLoad";
+import { useFilterPreferences } from "@/web/hooks/useFilterPreferences";
 import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
 import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
 import { cn } from "@/web/lib/utils";
@@ -101,11 +102,25 @@ function pickRecentWatchWorks(
 
 export function WorksPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const {
+    hideNoActiveVideo,
+    hideCommentary,
+    setHideNoActiveVideo,
+    setHideCommentary,
+  } = useFilterPreferences();
 
   const category = parseCategory(searchParams.get("category"));
   const status = parseStatus(searchParams.get("status"));
-  const hasActiveVideo = parseHasActiveVideo(searchParams.get("hasActiveVideo"));
-  const showCommentary = searchParams.get("showCommentary") !== "0";
+  const hasActiveVideoParam = searchParams.get("hasActiveVideo");
+  const hasActiveVideo =
+    hasActiveVideoParam === null
+      ? hideNoActiveVideo
+      : parseHasActiveVideo(hasActiveVideoParam);
+  const showCommentaryParam = searchParams.get("showCommentary");
+  const showCommentary =
+    showCommentaryParam === null
+      ? !hideCommentary
+      : showCommentaryParam !== "0";
   const sort: WorkSortOrder = searchParams.get("sort") === "asc" ? "asc" : "desc";
   const qParam = searchParams.get("q") ?? "";
   const activeWorkSlug = searchParams.get("work")?.trim() || null;
@@ -246,8 +261,6 @@ export function WorksPage() {
   const hasFilters =
     category !== "all" ||
     status !== "all" ||
-    hasActiveVideo ||
-    !showCommentary ||
     trimmedQ.length > 0;
   const isDefaultView = !hasFilters && sort === "desc";
 
@@ -263,8 +276,22 @@ export function WorksPage() {
     resetKey: JSON.stringify([category, status, hasActiveVideo, showCommentary, sort, qParam]),
   });
 
+  const handleToggleNoActiveVideo = (excluded: boolean) => {
+    setHideNoActiveVideo(excluded);
+    if (searchParams.has("hasActiveVideo")) {
+      updateParams({ hasActiveVideo: false });
+    }
+  };
+
+  const handleToggleCommentary = (excluded: boolean) => {
+    setHideCommentary(excluded);
+    if (searchParams.has("showCommentary")) {
+      updateParams({ showCommentary: true });
+    }
+  };
+
   const handleClearFilters = () => {
-    updateParams({ category: "all", status: "all", hasActiveVideo: false, showCommentary: true, q: "" });
+    updateParams({ category: "all", status: "all", q: "" });
   };
 
   return (
@@ -327,20 +354,70 @@ export function WorksPage() {
               <span>{sort === "asc" ? "最早开播" : "最新开播"}</span>
             </Button>
 
-            <CatalogSwitchToggle
+            <CatalogFilterToggle
               id="works-has-active-video"
-              checked={hasActiveVideo}
-              onCheckedChange={(checked) =>
-                updateParams({ hasActiveVideo: checked })
+              pressed={hasActiveVideo}
+              onPressedChange={handleToggleNoActiveVideo}
+              strikethroughWhenPressed
+              icon={
+                hasActiveVideo ? (
+                  <VideoOff
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Video
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )
               }
-              label="仅看有可用录播"
+              label="无录播"
+              ariaLabel={
+                hasActiveVideo
+                  ? "已屏蔽无可用录播，点击恢复包含无录播"
+                  : "当前包含无可用录播，点击屏蔽无录播"
+              }
+              title={
+                hasActiveVideo
+                  ? "已屏蔽无可用录播，点击取消屏蔽"
+                  : "当前包含无可用录播，点击屏蔽无录播"
+              }
             />
 
-            <CatalogSwitchToggle
+            <CatalogFilterToggle
               id="works-show-commentary"
-              checked={showCommentary}
-              onCheckedChange={(checked) => updateParams({ showCommentary: checked })}
-              label="显示解说"
+              pressed={!showCommentary}
+              onPressedChange={handleToggleCommentary}
+              strikethroughWhenPressed
+              icon={
+                !showCommentary ? (
+                  <MicOff
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Mic
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )
+              }
+              label="解说"
+              ariaLabel={
+                !showCommentary
+                  ? "已屏蔽解说，点击恢复包含解说"
+                  : "当前包含解说，点击屏蔽解说"
+              }
+              title={
+                !showCommentary
+                  ? "已屏蔽解说作品，点击取消屏蔽"
+                  : "当前包含解说作品，点击屏蔽解说"
+              }
             />
 
             <CatalogResetButton

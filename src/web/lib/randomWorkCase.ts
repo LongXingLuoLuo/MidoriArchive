@@ -25,6 +25,7 @@ export interface CaseSoundEngine {
 export interface FilterCaseCandidatesOptions {
   domain: CaseDomainFilter;
   onlyActiveVideo?: boolean;
+  excludeCommentary?: boolean;
 }
 
 export interface BuildCaseRollPlanOptions {
@@ -63,7 +64,11 @@ export function filterCaseCandidates(
   works: readonly PublicWorkSummaryDto[],
   options: FilterCaseCandidatesOptions,
 ): PublicWorkSummaryDto[] {
-  const { domain, onlyActiveVideo = false } = options;
+  const {
+    domain,
+    onlyActiveVideo = false,
+    excludeCommentary = false,
+  } = options;
 
   return works.filter((work) => {
     if (domain === "watch" && work.category === "game") {
@@ -73,6 +78,9 @@ export function filterCaseCandidates(
       return false;
     }
     if (onlyActiveVideo && work.activeVideoStreamCount <= 0) {
+      return false;
+    }
+    if (excludeCommentary && work.isCommentary) {
       return false;
     }
     return true;

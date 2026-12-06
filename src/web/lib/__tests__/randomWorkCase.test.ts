@@ -11,12 +11,13 @@ function makeWork(
   id: string,
   category: WorkCategory = "anime",
   activeVideoStreamCount = 1,
+  isCommentary = false,
 ): PublicWorkSummaryDto {
   return {
     id,
     slug: `work-${id}`,
     category,
-    isCommentary: false,
+    isCommentary,
     title: `Work ${id}`,
     aliases: [],
     status: "in_progress",
@@ -47,6 +48,7 @@ function createSeededRng(seed: number): () => number {
 describe("filterCaseCandidates", () => {
   const works: PublicWorkSummaryDto[] = [
     makeWork("anime-active", "anime", 2),
+    makeWork("movie-commentary", "movie", 1, true),
     makeWork("movie-inactive", "movie", 0),
     makeWork("series-active", "series", 1),
     makeWork("game-active", "game", 3),
@@ -58,6 +60,7 @@ describe("filterCaseCandidates", () => {
       filterCaseCandidates(works, { domain: "all" }).map((w) => w.id),
     ).toEqual([
       "anime-active",
+      "movie-commentary",
       "movie-inactive",
       "series-active",
       "game-active",
@@ -66,7 +69,12 @@ describe("filterCaseCandidates", () => {
 
     expect(
       filterCaseCandidates(works, { domain: "watch" }).map((w) => w.id),
-    ).toEqual(["anime-active", "movie-inactive", "series-active"]);
+    ).toEqual([
+      "anime-active",
+      "movie-commentary",
+      "movie-inactive",
+      "series-active",
+    ]);
 
     expect(
       filterCaseCandidates(works, { domain: "game" }).map((w) => w.id),
@@ -79,14 +87,19 @@ describe("filterCaseCandidates", () => {
         domain: "all",
         onlyActiveVideo: true,
       }).map((w) => w.id),
-    ).toEqual(["anime-active", "series-active", "game-active"]);
+    ).toEqual([
+      "anime-active",
+      "movie-commentary",
+      "series-active",
+      "game-active",
+    ]);
 
     expect(
       filterCaseCandidates(works, {
         domain: "watch",
         onlyActiveVideo: true,
       }).map((w) => w.id),
-    ).toEqual(["anime-active", "series-active"]);
+    ).toEqual(["anime-active", "movie-commentary", "series-active"]);
 
     expect(
       filterCaseCandidates(works, {
@@ -94,6 +107,29 @@ describe("filterCaseCandidates", () => {
         onlyActiveVideo: true,
       }).map((w) => w.id),
     ).toEqual(["game-active"]);
+  });
+
+  it("启用 excludeCommentary 时过滤掉解说作品", () => {
+    expect(
+      filterCaseCandidates(works, {
+        domain: "all",
+        excludeCommentary: true,
+      }).map((w) => w.id),
+    ).toEqual([
+      "anime-active",
+      "movie-inactive",
+      "series-active",
+      "game-active",
+      "game-inactive",
+    ]);
+
+    expect(
+      filterCaseCandidates(works, {
+        domain: "watch",
+        onlyActiveVideo: true,
+        excludeCommentary: true,
+      }).map((w) => w.id),
+    ).toEqual(["anime-active", "series-active"]);
   });
 });
 

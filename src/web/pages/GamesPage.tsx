@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Gamepad2 } from "lucide-react";
+import { ArrowUpDown, Gamepad2, Video, VideoOff } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { getWorkStatusLabel } from "@/config/site.config";
 import {
@@ -11,9 +11,9 @@ import {
 } from "@/shared/types";
 import { fetchPublicWorks, isAbortError } from "@/web/api/public";
 import {
+  CatalogFilterToggle,
   CatalogPageHeader,
   CatalogResetButton,
-  CatalogSwitchToggle,
   CatalogToolbar,
   WorkCard,
   WorkDetailDialog,
@@ -32,6 +32,7 @@ import {
 } from "@/web/components/ui";
 import { usePublicWorkDetail } from "@/web/hooks/usePublicWorkDetail";
 import { useProgressiveReveal } from "@/web/hooks/useInViewLoad";
+import { useFilterPreferences } from "@/web/hooks/useFilterPreferences";
 import { useAdminEditMode } from "@/web/contexts/AdminHeaderContext";
 import { useFrontendWorkEditors, WorkEditMenu, WorkQuickControls } from "@/web/components/admin/FrontendWorkEditTools";
 import { cn } from "@/web/lib/utils";
@@ -80,9 +81,14 @@ function pickRecentGameWorks(
 
 export function GamesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { hideNoActiveVideo, setHideNoActiveVideo } = useFilterPreferences();
 
   const status = parseStatus(searchParams.get("status"));
-  const hasActiveVideo = parseHasActiveVideo(searchParams.get("hasActiveVideo"));
+  const hasActiveVideoParam = searchParams.get("hasActiveVideo");
+  const hasActiveVideo =
+    hasActiveVideoParam === null
+      ? hideNoActiveVideo
+      : parseHasActiveVideo(hasActiveVideoParam);
   const sort: WorkSortOrder = searchParams.get("sort") === "asc" ? "asc" : "desc";
   const qParam = searchParams.get("q") ?? "";
   const activeWorkSlug = searchParams.get("work")?.trim() || null;
@@ -206,8 +212,7 @@ export function GamesPage() {
   }, [status, hasActiveVideo, sort, qParam, reloadTick, silentReloadTick]);
 
   const trimmedQ = qParam.trim();
-  const hasFilters =
-    status !== "all" || hasActiveVideo || trimmedQ.length > 0;
+  const hasFilters = status !== "all" || trimmedQ.length > 0;
   const isDefaultView = !hasFilters && sort === "desc";
 
   const recentGameWorks = useMemo(
@@ -222,8 +227,15 @@ export function GamesPage() {
     resetKey: JSON.stringify([status, hasActiveVideo, sort, qParam]),
   });
 
+  const handleToggleNoActiveVideo = (excluded: boolean) => {
+    setHideNoActiveVideo(excluded);
+    if (searchParams.has("hasActiveVideo")) {
+      updateParams({ hasActiveVideo: false });
+    }
+  };
+
   const handleClearFilters = () => {
-    updateParams({ status: "all", hasActiveVideo: false, q: "" });
+    updateParams({ status: "all", q: "" });
   };
 
   return (
@@ -274,13 +286,37 @@ export function GamesPage() {
               <span>{sort === "asc" ? "最早开播" : "最新开播"}</span>
             </Button>
 
-            <CatalogSwitchToggle
+            <CatalogFilterToggle
               id="games-has-active-video"
-              checked={hasActiveVideo}
-              onCheckedChange={(checked) =>
-                updateParams({ hasActiveVideo: checked })
+              pressed={hasActiveVideo}
+              onPressedChange={handleToggleNoActiveVideo}
+              strikethroughWhenPressed
+              icon={
+                hasActiveVideo ? (
+                  <VideoOff
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Video
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )
               }
-              label="仅看有可用录播"
+              label="无录播"
+              ariaLabel={
+                hasActiveVideo
+                  ? "已屏蔽无可用录播，点击恢复包含无录播"
+                  : "当前包含无可用录播，点击屏蔽无录播"
+              }
+              title={
+                hasActiveVideo
+                  ? "已屏蔽无可用录播，点击取消屏蔽"
+                  : "当前包含无可用录播，点击屏蔽无录播"
+              }
             />
 
             <CatalogResetButton

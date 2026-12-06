@@ -157,6 +157,60 @@ export function CatalogSegmentedItem({
   );
 }
 
+export interface CatalogFilterToggleProps {
+  id?: string;
+  pressed: boolean;
+  onPressedChange: (pressed: boolean) => void;
+  icon: ReactNode;
+  label: string;
+  /** 为 true 时在 pressed 态给文字加横线删除线（适用于“屏蔽某类内容”语义） */
+  strikethroughWhenPressed?: boolean;
+  ariaLabel?: string;
+  title?: string;
+  className?: string;
+}
+
+export function CatalogFilterToggle({
+  id,
+  pressed,
+  onPressedChange,
+  icon,
+  label,
+  strikethroughWhenPressed = false,
+  ariaLabel,
+  title,
+  className,
+}: CatalogFilterToggleProps) {
+  return (
+    <Button
+      id={id}
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-pressed={pressed}
+      aria-label={ariaLabel}
+      title={title}
+      onClick={() => onPressedChange(!pressed)}
+      className={cn(
+        "h-8 px-2.5 gap-1.5 text-xs font-medium shrink-0",
+        pressed
+          ? "border-accent/45 bg-accent-soft/75 text-accent-soft-text hover:bg-accent-soft hover:border-accent/60 hover:text-accent-soft-text"
+          : "text-ink-secondary hover:text-ink",
+        className,
+      )}
+    >
+      {icon}
+      <span
+        className={cn(
+          pressed && strikethroughWhenPressed && "line-through decoration-[1.5px]",
+        )}
+      >
+        {label}
+      </span>
+    </Button>
+  );
+}
+
 export interface CatalogSwitchToggleProps {
   id: string;
   checked: boolean;

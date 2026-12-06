@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Clock, Loader2, Pencil } from "lucide-react";
+import { CalendarDays, Clock, Loader2, Pencil, Video, VideoOff } from "lucide-react";
 import { useSearchParams } from "react-router";
 import type {
   PublicStreamActivityDayDto,
@@ -13,11 +13,11 @@ import {
   PublicApiError,
 } from "@/web/api/public";
 import {
+  CatalogFilterToggle,
   CatalogPageHeader,
   CatalogResetButton,
   CatalogSegmentedGroup,
   CatalogSegmentedItem,
-  CatalogSwitchToggle,
   CatalogToolbar,
   StateView,
   StreamActivityHeatmap,
@@ -498,6 +498,10 @@ export function StreamsPage() {
   );
   const hasAnyFilter = hasRangeFilter || hasContentFilters;
 
+  const handleToggleNoActiveVideo = (excluded: boolean) => {
+    updateParams({ hasActiveVideo: excluded });
+  };
+
   const handleClearAllFilters = () => {
     updateParams({
       month: null,
@@ -570,13 +574,37 @@ export function StreamsPage() {
         }
         right={
           <>
-            <CatalogSwitchToggle
+            <CatalogFilterToggle
               id="streams-has-active-video"
-              checked={hasActiveVideo}
-              onCheckedChange={(checked) =>
-                updateParams({ hasActiveVideo: checked })
+              pressed={hasActiveVideo}
+              onPressedChange={handleToggleNoActiveVideo}
+              strikethroughWhenPressed
+              icon={
+                hasActiveVideo ? (
+                  <VideoOff
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Video
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )
               }
-              label="仅看有可用录播"
+              label="无录播"
+              ariaLabel={
+                hasActiveVideo
+                  ? "已屏蔽无可用录播，点击恢复包含无录播"
+                  : "当前包含无可用录播，点击屏蔽无录播"
+              }
+              title={
+                hasActiveVideo
+                  ? "已屏蔽无可用录播，点击取消屏蔽"
+                  : "当前包含无可用录播，点击屏蔽无录播"
+              }
             />
 
             {/* 移动端（< lg）复用迷你月历的 Popover 入口 */}

@@ -1607,14 +1607,19 @@ describe("commentary badges and video_series category in UI and lookup helpers",
     expect(dialogMarkup.match(tailwindPaletteRe)).toBeNull();
   });
 
-  it.each([["", true], ["&showCommentary=0", false]] as const)("renders the video series tab and toolbar switch for %s", (query, checked) => {
+  it.each([["", false], ["&showCommentary=0", true]] as const)("renders the video series tab and commentary filter toggle for %s", (query, excluded) => {
     const markup = renderToStaticMarkup(createElement(
       MemoryRouter,
       { initialEntries: [`/watch?category=video_series${query}`] },
       createElement(WorksPage),
     ));
-    expect(markup).toContain("显示解说");
-    expect(markup).toMatch(new RegExp(`<button[^>]*aria-checked="${checked}"[^>]*id="works-show-commentary"`));
+    expect(markup).toMatch(new RegExp(`<button[^>]*id="works-show-commentary"[^>]*aria-pressed="${excluded}"`));
+    if (excluded) {
+      expect(markup).toContain("已屏蔽解说");
+      expect(markup).toContain("line-through");
+    } else {
+      expect(markup).toContain("当前包含解说");
+    }
     expect(markup).toMatch(/<button[^>]*aria-pressed="true"[^>]*>视频系列<\/button>/);
     expect(markup).not.toMatch(/<button[^>]*>解说<\/button>/);
     expect(markup.match(hexColorRe)).toBeNull();
