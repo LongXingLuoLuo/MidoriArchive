@@ -4,8 +4,6 @@ import {
   Bookmark,
   CalendarDays,
   Dices,
-  Film,
-  Gamepad2,
   Pencil,
   Search,
   X,
@@ -816,36 +814,6 @@ export function SearchPage() {
                 </Button>
               </div>
             </div>
-
-            {/* 轻量快捷直达链接 */}
-            <nav
-              aria-label="档案库快捷入口"
-              className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 pt-0.5 text-xs text-ink-secondary"
-            >
-              <Link
-                to="/watch"
-                className="inline-flex items-center gap-1.5 py-1 hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring"
-              >
-                <Film className="size-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
-                <span>影音库</span>
-              </Link>
-              <span aria-hidden="true" className="text-line-strong select-none">·</span>
-              <Link
-                to="/games"
-                className="inline-flex items-center gap-1.5 py-1 hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring"
-              >
-                <Gamepad2 className="size-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
-                <span>游戏库</span>
-              </Link>
-              <span aria-hidden="true" className="text-line-strong select-none">·</span>
-              <Link
-                to="/streams"
-                className="inline-flex items-center gap-1.5 py-1 hover:text-accent transition-colors duration-150 rounded-control ui-focus-ring"
-              >
-                <CalendarDays className="size-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
-                <span>直播记录</span>
-              </Link>
-            </nav>
           </div>
         </section>
       )}
