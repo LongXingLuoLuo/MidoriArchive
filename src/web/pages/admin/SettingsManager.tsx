@@ -11,6 +11,7 @@ import { useSearchParams } from "react-router";
 import {
   ArrowDown,
   ArrowUp,
+  Bot,
   ChevronRight,
   Database,
   ListOrdered,
@@ -70,6 +71,7 @@ import {
   getWorkCategoryLabel,
   isAbortError,
 } from "@/web/pages/admin/adminUtils";
+import { ArchiveSyncSettingsPanel } from "./ArchiveSyncSettingsPanel";
 import { IncompleteVideoScanPanel } from "./IncompleteVideoScanPanel";
 
 interface ClipFormState {
@@ -102,8 +104,8 @@ interface ClipFormErrors {
   newKeyword?: string;
 }
 
-type SettingsSection = "tags" | "clip" | "lookup" | "video-priority";
-type ResetTarget = SettingsSection | null;
+type SettingsSection = "tags" | "clip" | "lookup" | "video-priority" | "automation";
+type ResetTarget = Exclude<SettingsSection, "automation"> | null;
 
 const SETTINGS_SECTIONS: readonly {
   id: SettingsSection;
@@ -114,10 +116,11 @@ const SETTINGS_SECTIONS: readonly {
   { id: "clip", label: "切片过滤规则", icon: SlidersHorizontal },
   { id: "lookup", label: "外部作品库检索", icon: Database },
   { id: "video-priority", label: "录播源与体检", icon: ListOrdered },
+  { id: "automation", label: "自动采集与网关", icon: Bot },
 ];
 
 function parseSettingsSection(raw: string | null): SettingsSection {
-  if (raw === "clip" || raw === "lookup" || raw === "tags" || raw === "video-priority") {
+  if (raw === "clip" || raw === "lookup" || raw === "tags" || raw === "video-priority" || raw === "automation") {
     return raw;
   }
   return "tags";
@@ -437,6 +440,7 @@ export function SettingsManager() {
     clip: clipDirty,
     lookup: false,
     "video-priority": priorityDirty,
+    automation: false,
   };
 
   // ==================== 1. 直播快捷标签 ====================
@@ -2042,6 +2046,17 @@ export function SettingsManager() {
             </section>
             <IncompleteVideoScanPanel />
           </div>
+
+          {activeSection === "automation" ? (
+            <div
+              id="settings-panel-automation"
+              role="tabpanel"
+              aria-labelledby="settings-tab-automation"
+              className="min-w-0"
+            >
+              <ArchiveSyncSettingsPanel />
+            </div>
+          ) : null}
         </div>
       </div>
 

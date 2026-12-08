@@ -29,6 +29,7 @@ const OWNER_ONLY_PREFIXES = [
   "/admin/users",
   "/admin/about-editor",
   "/admin/audit-logs",
+  "/admin/automation",
   "/admin/settings",
 ] as const;
 

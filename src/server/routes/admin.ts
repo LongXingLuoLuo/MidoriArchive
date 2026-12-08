@@ -19,6 +19,14 @@ import { requireOwner } from "../middleware/auth";
 import { recordAdminAudit } from "../services/adminAudit";
 import { adminSuggestionQuerySchema, adminSuggestionReviewSchema } from "../services/suggestionInput";
 import { deleteAdminSuggestion, getAdminSuggestionCounts, listAdminSuggestions, reviewAdminSuggestion, SuggestionError } from "../services/suggestions";
+import {
+  BiliGatewayClient,
+  archiveSyncSettingsPatchSchema,
+  computeArchiveSyncLlmMetrics,
+  resolveEffectiveArchiveSyncSettings,
+  runArchiveSyncOnce,
+  saveArchiveSyncSettings,
+} from "../services/archiveSync";
 import type { AdminAuditTargetType } from "../../shared/types";
 import { aboutPageConfigSchema, getAboutPageConfig, saveAboutPageConfig, resetAboutPageConfig } from "../services/siteSettings";
 import { getVideoSourcePriorityConfig, resetVideoSourcePriorityConfig, saveVideoSourcePriorityConfig, videoSourcePriorityConfigSchema } from "../services/siteSettings";
@@ -95,6 +103,251 @@ async function body<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
 }
 function missing(): never { throw new ApiError(404, "Not Found"); }
 function invalid(message: string): never { throw new ApiError(400, message); }
+const archiveSyncRunSchema = z.object({
+  dryRun: z.boolean().optional(),
+  lookbackDays: z.number().int().min(1).max(90).optional(),
+  clipLookbackDays: z.number().int().min(1).max(30).optional(),
+  skipClips: z.boolean().optional(),
+  skipAvailability: z.boolean().optional(),
+}).strict();
+let manualArchiveSyncInFlight = false;
+
+adminRoutes.get("/archive-sync/status", requireOwner, async c => {
+  const env = getRuntimeEnv(c);
+  const database = db(c);
+  const { runtime } = await resolveEffectiveArchiveSyncSettings(database, env);
+  const scheduler = env.archiveSyncScheduler;
+  if (scheduler) {
+    const status = scheduler.getStatus();
+    return c.json({
+      ok: true,
+      ...status,
+      enabled: runtime.enabled,
+      gatewayConfigured: Boolean(runtime.gatewayUrl && runtime.gatewayToken),
+      llmConfigured: Boolean(runtime.llmBaseUrl && runtime.llmApiKey),
+      inFlight: status.inFlight || manualArchiveSyncInFlight,
+    });
+  }
+  return c.json({
+    ok: true,
+    enabled: runtime.enabled,
+    schedulerRunning: false,
+    inFlight: manualArchiveSyncInFlight,
+    gatewayConfigured: Boolean(runtime.gatewayUrl && runtime.gatewayToken),
+    llmConfigured: Boolean(runtime.llmBaseUrl && runtime.llmApiKey),
+    lastRunAt: null,
+    lastStatus: null,
+  });
+});
+
+adminRoutes.get("/archive-sync/overview", requireOwner, async c => {
+  const env = getRuntimeEnv(c);
+  const database = db(c);
+  const { runtime, view } = await resolveEffectiveArchiveSyncSettings(database, env);
+  const scheduler = env.archiveSyncScheduler;
+  const schedulerStatus = scheduler?.getStatus();
+  const status = {
+    enabled: runtime.enabled,
+    schedulerRunning: schedulerStatus?.schedulerRunning ?? false,
+    inFlight: (schedulerStatus?.inFlight ?? false) || manualArchiveSyncInFlight,
+    gatewayConfigured: Boolean(runtime.gatewayUrl && runtime.gatewayToken),
+    llmConfigured: Boolean(runtime.llmBaseUrl && runtime.llmApiKey),
+    lastRunAt: schedulerStatus?.lastRunAt ?? null,
+    lastStatus: schedulerStatus?.lastStatus ?? null,
+  };
+  const metrics = await computeArchiveSyncLlmMetrics(database, view.pricing);
+  const rows = await database
+    .select()
+    .from(ingestJobs)
+    .orderBy(desc(ingestJobs.updatedAt), desc(ingestJobs.createdAt))
+    .limit(30);
+  return c.json({
+    ok: true,
+    status,
+    settings: view,
+    metrics,
+    recentJobs: rows.map(row => ({
+      id: row.id,
+      jobType: row.jobType,
+      idempotencyKey: row.idempotencyKey,
+      status: row.status as IngestJobStatus,
+      summaryJson: row.summaryJson,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    })),
+  });
+});
+
+adminRoutes.put("/archive-sync/settings", requireOwner, async c => {
+  const patch = await body(c, archiveSyncSettingsPatchSchema);
+  const env = getRuntimeEnv(c);
+  const database = db(c);
+  const { runtime, view } = await saveArchiveSyncSettings(database, patch, env);
+  env.archiveSyncScheduler?.reload(runtime);
+  audit(c, "archive_sync.settings.update", "settings", "archive_sync_config", "更新自动采集配置", {
+    enabled: runtime.enabled,
+    disableClips: runtime.disableClips,
+    intervalMs: runtime.intervalMs,
+    gatewayUrl: runtime.gatewayUrl,
+    gatewayTokenUpdated: Boolean(patch.gatewayToken || patch.clearGatewayToken),
+    llmBaseUrl: runtime.llmBaseUrl,
+    llmModel: runtime.llmModel,
+    llmApiKeyUpdated: Boolean(patch.llmApiKey || patch.clearLlmApiKey),
+  }, database);
+  const metrics = await computeArchiveSyncLlmMetrics(database, view.pricing);
+  return c.json({ ok: true, settings: view, metrics });
+});
+
+adminRoutes.post("/archive-sync/test-gateway", requireOwner, async c => {
+  const env = getRuntimeEnv(c);
+  const database = db(c);
+  const { runtime } = await resolveEffectiveArchiveSyncSettings(database, env);
+  let overrideUrl: string | undefined;
+  let overrideToken: string | undefined;
+  const rawText = await c.req.text();
+  if (rawText.trim()) {
+    try {
+      const parsed = JSON.parse(rawText) as { gatewayUrl?: unknown; gatewayToken?: unknown };
+      if (typeof parsed.gatewayUrl === "string" && parsed.gatewayUrl.trim()) overrideUrl = parsed.gatewayUrl.trim();
+      if (typeof parsed.gatewayToken === "string" && parsed.gatewayToken.trim()) overrideToken = parsed.gatewayToken.trim();
+    } catch {
+      invalid("Invalid JSON body");
+    }
+  }
+  const url = overrideUrl ?? runtime.gatewayUrl;
+  const token = overrideToken ?? runtime.gatewayToken;
+  if (!url || !token) {
+    return c.json({ ok: true, reachable: false, error: "尚未配置国内 B 站网关地址或共享 Token" });
+  }
+  const started = Date.now();
+  try {
+    const client = new BiliGatewayClient({ baseUrl: url, token, timeoutMs: 15_000 });
+    const gatewayStatus = await client.getStatus({ refreshAuth: true });
+    return c.json({ ok: true, reachable: true, latencyMs: Date.now() - started, gatewayStatus });
+  } catch (error) {
+    return c.json({
+      ok: true,
+      reachable: false,
+      latencyMs: Date.now() - started,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+});
+
+adminRoutes.post("/archive-sync/test-llm", requireOwner, async c => {
+  const env = getRuntimeEnv(c);
+  const database = db(c);
+  const { runtime } = await resolveEffectiveArchiveSyncSettings(database, env);
+  let overrideUrl: string | undefined;
+  let overrideKey: string | undefined;
+  let overrideModel: string | undefined;
+  const rawText = await c.req.text();
+  if (rawText.trim()) {
+    try {
+      const parsed = JSON.parse(rawText) as { llmBaseUrl?: unknown; llmApiKey?: unknown; llmModel?: unknown };
+      if (typeof parsed.llmBaseUrl === "string" && parsed.llmBaseUrl.trim()) overrideUrl = parsed.llmBaseUrl.trim().replace(/\/+$/, "");
+      if (typeof parsed.llmApiKey === "string" && parsed.llmApiKey.trim()) overrideKey = parsed.llmApiKey.trim();
+      if (typeof parsed.llmModel === "string" && parsed.llmModel.trim()) overrideModel = parsed.llmModel.trim();
+    } catch {
+      invalid("Invalid JSON body");
+    }
+  }
+  const baseUrl = overrideUrl ?? runtime.llmBaseUrl;
+  const apiKey = overrideKey ?? runtime.llmApiKey;
+  const model = overrideModel ?? runtime.llmModel;
+  if (!baseUrl || !apiKey) {
+    return c.json({ ok: true, reachable: false, error: "尚未配置 LLM Base URL 或 API Key" });
+  }
+  const started = Date.now();
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 16,
+        temperature: 0,
+        messages: [{ role: "user", content: "Reply with OK" }],
+      }),
+      signal: AbortSignal.timeout(Math.min(runtime.llmTimeoutMs, 20_000)),
+    });
+    const latencyMs = Date.now() - started;
+    if (!response.ok) {
+      const errText = (await response.text()).slice(0, 300);
+      return c.json({ ok: true, reachable: false, latencyMs, error: `HTTP ${response.status}: ${errText}` });
+    }
+    const data = (await response.json()) as {
+      model?: string;
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    return c.json({
+      ok: true,
+      reachable: true,
+      latencyMs,
+      model: data.model ?? model,
+      reply: data.choices?.[0]?.message?.content?.trim().slice(0, 80) ?? "",
+      usage: data.usage
+        ? { promptTokens: data.usage.prompt_tokens ?? 0, completionTokens: data.usage.completion_tokens ?? 0 }
+        : null,
+    });
+  } catch (error) {
+    return c.json({
+      ok: true,
+      reachable: false,
+      latencyMs: Date.now() - started,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+});
+
+adminRoutes.post("/archive-sync/run", requireOwner, async c => {
+  let rawBody: unknown = {};
+  const text = await c.req.text();
+  if (text.trim()) {
+    try { rawBody = JSON.parse(text); } catch { invalid("Invalid JSON body"); }
+  }
+  const parsed = archiveSyncRunSchema.safeParse(rawBody);
+  if (!parsed.success) throw new ApiError(400, "Invalid request body", parsed.error.issues);
+  const database = db(c);
+  const env = getRuntimeEnv(c);
+  const { runtime } = await resolveEffectiveArchiveSyncSettings(database, env);
+  const scheduler = env.archiveSyncScheduler;
+  const runOptions = { ...parsed.data, jobType: "manual_sync" };
+  if (scheduler) {
+    const report = await scheduler.runOnce(runOptions, runtime);
+    if (!report) throw new ApiError(409, "Archive sync is already running");
+    audit(c, "archive_sync.run", "settings", report.idempotencyKey, parsed.data.dryRun ? "手动干跑自动采集" : "手动触发自动采集", {
+      status: report.status,
+      dryRun: report.dryRun,
+      streamsPrepared: report.streamsPrepared.length,
+      clipsPrepared: report.clipsPrepared.length,
+    }, database);
+    return c.json({ ok: true, report });
+  }
+  if (manualArchiveSyncInFlight) throw new ApiError(409, "Archive sync is already running");
+  if (!runtime.gatewayUrl || !runtime.gatewayToken) {
+    return c.json({ ok: false, error: "BILI_GATEWAY_URL and BILI_GATEWAY_TOKEN are not configured" }, 503);
+  }
+  manualArchiveSyncInFlight = true;
+  try {
+    const report = await runArchiveSyncOnce({ db: database, config: runtime }, runOptions);
+    audit(c, "archive_sync.run", "settings", report.idempotencyKey, parsed.data.dryRun ? "手动干跑自动采集" : "手动触发自动采集", {
+      status: report.status,
+      dryRun: report.dryRun,
+      streamsPrepared: report.streamsPrepared.length,
+      clipsPrepared: report.clipsPrepared.length,
+    }, database);
+    return c.json({ ok: true, report });
+  } finally {
+    manualArchiveSyncInFlight = false;
+  }
+});
+
 adminRoutes.get("/ingest-jobs", async c => {
   const raw = c.req.query("limit");
   if (raw !== undefined && (!/^[1-9]\d*$/.test(raw) || Number(raw) > 100)) invalid("Invalid limit");

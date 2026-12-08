@@ -36,7 +36,11 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 | `SESSION_SECRET` | **生产必填**：后台会话 Cookie 及一次性登录码 HMAC 签名密钥（建议 `openssl rand -hex 32`） |
 | `ADMIN_OWNER_UIDS` | **生产必填**：主管理员（`owner`）B 站数字 UID 列表，多个以英文逗号分隔 |
 | `ADMIN_FALLBACK_PASSWORD` | 主管理员高强度应急登录口令；留空则禁用应急登录 |
-| `LIVE_INGEST_TOKEN` | **必填**：保护 `/api/ingest/*` 的共享 Bearer Token（对接国内 VPS `bili-live-tracker`） |
+| `LIVE_INGEST_TOKEN` | **必填**：保护 `POST /api/ingest/live-webhook` 的共享 Bearer Token（对接国内 VPS `bili-live-tracker`） |
+| `ENABLE_ARCHIVE_SYNC` | 可选：是否启用进程内每 3 小时自动采集与巡检调度（默认 `false`） |
+| `BILI_GATEWAY_URL` | 可选：国内 `bili-live-tracker` 通用 B 站数据网关基地址（如 `https://bili.example.com`） |
+| `BILI_GATEWAY_TOKEN` | 可选：调用 `BILI_GATEWAY_URL/api/bili/*` 的 Bearer Token |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 可选：OpenAI 兼容 LLM 中转站地址、密钥与模型名（默认 `deepseek-chat`），用于自动场次归纳与切片裁决 |
 | `TMDB_API_TOKEN` | 可选：TMDB API Read Access Token（服务端直连检索影视元数据与横竖双图） |
 | `IGDB_CLIENT_ID` | 可选：IGDB Twitch 应用 Client ID（服务端检索游戏元数据与封面截图） |
 | `IGDB_CLIENT_SECRET` | 可选：IGDB Twitch 应用 Client Secret（与 `IGDB_CLIENT_ID` 成对使用） |
@@ -70,7 +74,8 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 7. **前端组件复用与双主题纪律**：
    - 严格遵循 `spec/design-system.md`：复用 `src/web/components/{ui,domain,admin}/` 标准件与业务组件，遵循 `primitive.css → palettes/*.css → semantic.css → component.css` 三层 Token 与亮/暗双主题，严禁硬编码色值、Emoji 图标或原生 `window.alert|confirm|prompt`。
 8. **跨仓库职责边界**：
-   - 全自动录播/切片抓取、小号扫码、WBI 节流熔断与 LLM 推理统一归 `bili-live-tracker`（国内 VPS）；本仓不演进定时爬虫脚本，也不依赖 Danmakus 实时接口。
+   - `bili-live-tracker`（独立开源项目，国内 VPS）只负责 45s 零 Cookie 直播追踪（推送 `POST /api/ingest/live-webhook`）与领域无关的抗风控 B 站数据网关（`/api/bili/*`，含小号扫码、WBI 签名、串行节流与熔断）。
+   - `MidoriArchive` 拥有全部补档站领域业务（`src/server/services/archiveSync/`），通过网关拉取原始 B 站数据并在本地完成匹配、打分、LLM 推理、海外图库建档与 SQLite 落库；不依赖 Danmakus 实时接口。
 
 ## 5. 代码入口指针（唯一真相）
 

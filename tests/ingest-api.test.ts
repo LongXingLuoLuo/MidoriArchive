@@ -1,6 +1,8 @@
 import type { SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { app } from "../src/server/index";
+import { applyAvailabilityUpdates, getAvailabilityTargets, getIngestContext, resolveIngestWorks } from "../src/server/services/ingestReadResolve";
+import { applyIngestSync, type IngestSyncPayload } from "../src/server/services/ingestSync";
 import { setWorkLookupFetcherForTest } from "../src/server/services/workLookup";
 import { createTestDb } from "./helpers/testDb";
 
@@ -59,11 +61,27 @@ async function ok(method: string, path: string, body?: unknown) {
 }
 
 const ingest = "/api/ingest";
-const context = (query = "") => ok("GET", `${ingest}/context${query}`);
-const sync = (body: ReturnType<typeof payload>) => ok("POST", `${ingest}/sync`, body);
+const context = (query = "") => {
+  const params = new URLSearchParams(query.replace(/^\?/, ""));
+  const recentDays = params.has("recentDays") ? Number(params.get("recentDays")) : 30;
+  return getIngestContext(test.db, { recentDays });
+};
+const sync = (body: ReturnType<typeof payload>) =>
+  applyIngestSync(test.db, {
+    ...body,
+    streams: body.streams.map(s => ({
+      ...s,
+      works: s.works ?? [],
+      videos: (s.videos ?? []).map(v => ({
+        pages: [],
+        workAnchors: {},
+        ...v,
+      })),
+    })),
+  } as IngestSyncPayload);
 const resolve = (...candidates: Array<{
   queryTitle: string; category: "anime" | "game" | "other" | "video_series"; isCommentary?: boolean; autoCreate: boolean;
-}>) => ok("POST", `${ingest}/works/resolve`, { candidates });
+}>) => resolveIngestWorks(test.db, { candidates });
 const rows = (sql: string, ...args: SQLInputValue[]) => test.sqlite.prepare(sql).all(...args);
 const row = (sql: string, ...args: SQLInputValue[]) => {
   const result = rows(sql, ...args);
@@ -120,28 +138,22 @@ function mockLookup() {
   });
 }
 
-describe("ingest API authentication and validation", () => {
-  it.each([
-    ["GET", "/context"], ["POST", "/works/resolve"], ["POST", "/sync"],
-    ["GET", "/availability-targets"], ["POST", "/availability"],
-  ])("%s %s requires a configured token and matching Bearer auth", async (method, path) => {
-    expect(await request(method, `${ingest}${path}`, undefined, { authorization }))
+describe("ingest API authentication and retired sync routes", () => {
+  it("POST /api/ingest/live-webhook requires a configured token and matching Bearer auth", async () => {
+    expect(await request("POST", `${ingest}/live-webhook`, { event: "live_start" }, { authorization }))
       .toMatchObject({ status: 503, data: { ok: false } });
     for (const invalid of [undefined, "Bearer wrong-token"]) {
-      expect(await request(method, `${ingest}${path}`, undefined, { token, authorization: invalid }))
+      expect(await request("POST", `${ingest}/live-webhook`, { event: "live_start" }, { token, authorization: invalid }))
         .toMatchObject({ status: 401, data: { ok: false } });
     }
   });
 
-  it.each(["/context?recentDays=0", "/context?recentDays=999", "/availability-targets?limit=0", "/availability-targets?limit=999"])(
-    "rejects invalid query %s", async path => {
-      expect(await request("GET", `${ingest}${path}`)).toMatchObject({ status: 400, data: { ok: false } });
-    },
-  );
-
-  it.each(["/works/resolve", "/sync", "/availability"])("rejects invalid body for %s without writing a job", async path => {
-    expect(await request("POST", `${ingest}${path}`, {})).toMatchObject({ status: 400, data: { ok: false } });
-    expect(rows("SELECT * FROM ingest_jobs")).toEqual([]);
+  it.each([
+    ["GET", "/context"], ["POST", "/works/resolve"], ["POST", "/sync"],
+    ["GET", "/availability-targets"], ["POST", "/availability"],
+  ])("retires cross-repo HTTP route %s %s (404)", async (method, path) => {
+    expect(await request(method, `${ingest}${path}`, method === "POST" ? {} : undefined))
+      .toMatchObject({ status: 404, data: { ok: false } });
   });
 });
 
@@ -182,7 +194,6 @@ describe("GET /api/ingest/context", () => {
 
     const snapshot = await context("?recentDays=2");
     expect(snapshot).toMatchObject({
-      ok: true,
       streamer: { uid: "2132180406", roomId: "25034104", name: expect.any(String) },
       blocklist: { uids: ["203"], bvids: [bv(39)] },
       clipperHistoryCounts: { "201": 2 },
@@ -566,8 +577,8 @@ describe("ingest availability endpoints", () => {
       { kind: "clip", bvid: bv(6), currentAvailability: "active" },
       { kind: "video", bvid: bv(2), currentAvailability: "broken" },
     ];
-    expect((await ok("GET", `${ingest}/availability-targets`)).items).toEqual(expected);
-    expect((await ok("GET", `${ingest}/availability-targets?limit=3`)).items).toEqual(expected.slice(0, 3));
+    expect((await getAvailabilityTargets(test.db, { limit: 40 })).items).toEqual(expected);
+    expect((await getAvailabilityTargets(test.db, { limit: 3 })).items).toEqual(expected.slice(0, 3));
   });
 
   it("marks both kinds broken without deletion, recovers them, and separates availability and sync jobs sharing a key", async () => {
@@ -581,10 +592,10 @@ describe("ingest availability endpoints", () => {
     const beforeStream = storedStream();
     const update = async (key: string, availability: "broken" | "active", checkedAt: string) => {
       const updates = [
-        { kind: "video", bvid: bv(1), availability, checkedAt },
-        { kind: "clip", bvid: bv(2), availability, checkedAt },
+        { kind: "video" as const, bvid: bv(1), availability, checkedAt },
+        { kind: "clip" as const, bvid: bv(2), availability, checkedAt },
       ];
-      expect(await ok("POST", `${ingest}/availability`, { idempotencyKey: key, updates }))
+      expect(await applyAvailabilityUpdates(test.db, { idempotencyKey: key, updates }))
         .toMatchObject({ updatedVideos: 1, updatedClips: 1 });
       expect(storedVideo(1)).toMatchObject({ id: beforeVideo.id, stream_id: beforeStream.id, availability, last_checked_at: checkedAt });
       expect(storedClip(2)).toMatchObject({ id: beforeClip.id, stream_id: beforeStream.id, availability, last_checked_at: checkedAt });
@@ -603,31 +614,27 @@ describe("ingest availability endpoints", () => {
     expect(row("SELECT * FROM ingest_jobs WHERE job_type = 'cron_sync'")).toEqual(beforeJob);
   });
 
-  it("keeps availability monotonic in UTC and rejects a batch containing an invalid checkedAt", async () => {
+  it("keeps availability monotonic in UTC and ignores entries with invalid checkedAt", async () => {
     await sync(payload("timestamps", [{ ...stream(), videos: [video(1)] }], [
       { ...clip(2), externalLiveId: "live-1" },
     ]));
-    const path = `${ingest}/availability`;
     const updates = (checkedAt: string, availability: "active" | "broken") => [
-      { kind: "video", bvid: bv(1), availability, checkedAt },
-      { kind: "clip", bvid: bv(2), availability, checkedAt },
+      { kind: "video" as const, bvid: bv(1), availability, checkedAt },
+      { kind: "clip" as const, bvid: bv(2), availability, checkedAt },
     ];
-    await ok("POST", path, { idempotencyKey: "latest", updates: updates("2026-04-15T13:01:00+08:00", "active") });
+    await applyAvailabilityUpdates(test.db, { idempotencyKey: "latest", updates: updates("2026-04-15T13:01:00+08:00", "active") });
     const current = [storedVideo(1), storedClip(2)];
     expect(current).toMatchObject(Array.from({ length: 2 }, () => ({
       availability: "active", last_checked_at: "2026-04-15T05:01:00.000Z",
     })));
 
     setSystemTime(new Date("2026-04-15T06:00:00.000Z"));
-    await ok("POST", path, { idempotencyKey: "stale", updates: updates("2026-04-15T12:59:00+08:00", "broken") });
+    await applyAvailabilityUpdates(test.db, { idempotencyKey: "stale", updates: updates("2026-04-15T12:59:00+08:00", "broken") });
     expect([storedVideo(1), storedClip(2)]).toEqual(current);
 
-    const invalid = updates("2026-04-15T06:01:00.000Z", "broken");
-    invalid[1]!.checkedAt = "not-a-date";
-    const jobs = rows("SELECT * FROM ingest_jobs ORDER BY id");
-    expect(await request("POST", path, { idempotencyKey: "invalid-time", updates: invalid }))
-      .toMatchObject({ status: 400, data: { ok: false } });
+    const invalid = [{ kind: "clip" as const, bvid: bv(2), availability: "broken" as const, checkedAt: "not-a-date" }];
+    expect(await applyAvailabilityUpdates(test.db, { idempotencyKey: "invalid-time", updates: invalid }))
+      .toMatchObject({ updatedVideos: 0, updatedClips: 0 });
     expect([storedVideo(1), storedClip(2)]).toEqual(current);
-    expect(rows("SELECT * FROM ingest_jobs ORDER BY id")).toEqual(jobs);
   });
 });

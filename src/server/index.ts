@@ -19,6 +19,7 @@ import { getPublicAbout } from "./services/public";
 import { ingestRoutes } from "./routes/ingest";
 import { suggestionsRoutes } from "./routes/suggestions";
 import { startLivePollScheduler } from "./services/livePollScheduler";
+import { ArchiveSyncScheduler, resolveEffectiveArchiveSyncSettings } from "./services/archiveSync";
 import { pruneImageCache } from "./services/mediaProxy";
 
 export function createServerApp(options?: { db?: DbClient; sqlite?: Database; env?: Partial<AppBindings>; staticDir?: string }) {
@@ -87,7 +88,14 @@ if (import.meta.main) {
   void pruneImageCache(join(dataDir, "image-cache"), imageCacheMaxBytes);
   const { db, sqlite, close } = createSqliteConnection(join(dataDir, "midori.sqlite"));
   runMigrations(db);
-  const serverApp = createServerApp({ db, sqlite, env: process.env as AppBindings, staticDir: join(process.cwd(), "dist", "client") });
+  const { runtime: archiveSyncConfig } = await resolveEffectiveArchiveSyncSettings(db, process.env as AppBindings);
+  const archiveSyncScheduler = new ArchiveSyncScheduler({ db, config: archiveSyncConfig });
+  const serverApp = createServerApp({
+    db,
+    sqlite,
+    env: { ...(process.env as AppBindings), archiveSyncScheduler },
+    staticDir: join(process.cwd(), "dist", "client"),
+  });
   const server = Bun.serve({
     port,
     fetch(request, server) {
@@ -96,14 +104,17 @@ if (import.meta.main) {
   });
   console.log(`MidoriArchive listening on http://localhost:${server.port}`);
   const scheduler = process.env.ENABLE_LIVE_POLL_CRON !== "false" ? startLivePollScheduler(db) : undefined;
+  archiveSyncScheduler.start();
   let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
     scheduler?.stop();
-    server.stop();
-    close();
-    process.exit(0);
+    void archiveSyncScheduler.stop().finally(() => {
+      server.stop();
+      close();
+      process.exit(0);
+    });
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);

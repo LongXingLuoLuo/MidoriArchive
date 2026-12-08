@@ -20,6 +20,7 @@ import type {
   ContributorDto,
   DanmakusLiveDto,
   IncompleteVideoScanResponse,
+  IngestJobStatus,
   StreamDetailDto,
   StreamStatus,
   StreamSummaryDto,
@@ -1403,5 +1404,210 @@ export async function deleteAdminSuggestion(
   return requestJson<{ ok: true; id: string }>(
     `/api/admin/suggestions/${encodeURIComponent(id)}`,
     { method: "DELETE" },
+  );
+}
+
+// ============================================================================
+// Archive Sync Automation (Owner-only)
+// ============================================================================
+
+export interface ArchiveSyncSecretFieldDto {
+  configured: boolean;
+  source: "db" | "env" | "none";
+  masked: string | null;
+}
+
+export interface ArchiveSyncLlmPricingDto {
+  currency: string;
+  inputPricePer1M: number;
+  outputPricePer1M: number;
+}
+
+export interface ArchiveSyncSettingsDto {
+  enabled: boolean;
+  disableClips: boolean;
+  intervalMs: number;
+  archiveLookbackDays: number;
+  clipLookbackDays: number;
+  liveSettleDelayMs: number;
+  availabilityBatchSize: number;
+  gatewayUrl: string;
+  gatewayToken: ArchiveSyncSecretFieldDto;
+  llmBaseUrl: string;
+  llmApiKey: ArchiveSyncSecretFieldDto;
+  llmModel: string;
+  llmTimeoutMs: number;
+  llmMaxTokensPerRun: number;
+  pricing: ArchiveSyncLlmPricingDto;
+  updatedAt: string | null;
+}
+
+export interface ArchiveSyncSettingsPatchInput {
+  enabled?: boolean;
+  disableClips?: boolean;
+  intervalMs?: number;
+  archiveLookbackDays?: number;
+  clipLookbackDays?: number;
+  liveSettleDelayMs?: number;
+  availabilityBatchSize?: number;
+  gatewayUrl?: string;
+  gatewayToken?: string;
+  clearGatewayToken?: boolean;
+  llmBaseUrl?: string;
+  llmApiKey?: string;
+  clearLlmApiKey?: boolean;
+  llmModel?: string;
+  llmTimeoutMs?: number;
+  llmMaxTokensPerRun?: number;
+  llmCurrency?: string;
+  llmInputPricePer1M?: number;
+  llmOutputPricePer1M?: number;
+}
+
+export interface ArchiveSyncRuntimeStatusDto {
+  enabled: boolean;
+  schedulerRunning: boolean;
+  inFlight: boolean;
+  gatewayConfigured: boolean;
+  llmConfigured: boolean;
+  lastRunAt: string | null;
+  lastStatus: Exclude<IngestJobStatus, "running"> | null;
+}
+
+export interface ArchiveSyncLlmUsageBucketDto {
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimatedCost: number;
+}
+
+export interface ArchiveSyncLlmMetricsDto {
+  currency: string;
+  inputPricePer1M: number;
+  outputPricePer1M: number;
+  today: ArchiveSyncLlmUsageBucketDto;
+  last7d: ArchiveSyncLlmUsageBucketDto;
+  last30d: ArchiveSyncLlmUsageBucketDto;
+  total: ArchiveSyncLlmUsageBucketDto;
+}
+
+export interface ArchiveSyncOverviewResponse {
+  ok: true;
+  status: ArchiveSyncRuntimeStatusDto;
+  settings: ArchiveSyncSettingsDto;
+  metrics: ArchiveSyncLlmMetricsDto;
+  recentJobs: IngestJobDto[];
+}
+
+export interface ArchiveSyncGatewayTestResponse {
+  ok: true;
+  reachable: boolean;
+  latencyMs?: number;
+  error?: string;
+  gatewayStatus?: {
+    cookieState: "valid" | "expired" | "none" | "error";
+    globalCircuitOpen: boolean;
+    replyCircuitOpen: boolean;
+    cooldownRemainingSec: number;
+    account?: { mid: number; uname: string };
+  };
+}
+
+export interface ArchiveSyncLlmTestResponse {
+  ok: true;
+  reachable: boolean;
+  latencyMs?: number;
+  model?: string;
+  reply?: string;
+  usage?: { promptTokens: number; completionTokens: number } | null;
+  error?: string;
+}
+
+export interface ArchiveSyncRunInput {
+  dryRun?: boolean;
+  lookbackDays?: number;
+  clipLookbackDays?: number;
+  skipClips?: boolean;
+  skipAvailability?: boolean;
+}
+
+export interface ArchiveSyncRunReportDto {
+  idempotencyKey: string;
+  dryRun: boolean;
+  status: Exclude<IngestJobStatus, "running">;
+  cookieState: "valid" | "expired" | "none" | "error";
+  streamsPrepared: Array<{
+    externalLiveId: string;
+    streamDate: string;
+    title: string;
+    quickTags: string[];
+    works: Array<{ workId: string; episodeEnd?: number | null; progressNote?: string | null }>;
+    videos: Array<{ bvid: string; title: string; uploaderName: string }>;
+    aiDraft?: { summary?: string; autoCreatedWorkIds?: string[]; unresolvedNewWorks?: unknown[] } | null;
+  }>;
+  clipsPrepared: Array<{ bvid: string; title: string; uploaderName: string; workId?: string | null; streamId?: string | null }>;
+  unmatchedArchives: Array<{ bvid: string; title: string; uploaderName: string; reason: string; candidateLiveIds: string[] }>;
+  availability: { totalTargets: number; checked: number; active: number; broken: number; riskControlTriggered: boolean; reported: boolean } | null;
+  llmUsage: { requests: number; promptTokens: number; completionTokens: number };
+  riskControlTriggered: boolean;
+  warnings: string[];
+  errorMessage: string | null;
+}
+
+export async function getArchiveSyncOverview(
+  signal?: AbortSignal,
+): Promise<ArchiveSyncOverviewResponse> {
+  return requestJson<ArchiveSyncOverviewResponse>(
+    "/api/admin/archive-sync/overview",
+    { method: "GET", signal },
+  );
+}
+
+export async function saveArchiveSyncSettings(
+  patch: ArchiveSyncSettingsPatchInput,
+): Promise<{ ok: true; settings: ArchiveSyncSettingsDto; metrics: ArchiveSyncLlmMetricsDto }> {
+  return requestJson<{ ok: true; settings: ArchiveSyncSettingsDto; metrics: ArchiveSyncLlmMetricsDto }>(
+    "/api/admin/archive-sync/settings",
+    {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
+export async function testArchiveSyncGateway(
+  input?: { gatewayUrl?: string; gatewayToken?: string },
+): Promise<ArchiveSyncGatewayTestResponse> {
+  return requestJson<ArchiveSyncGatewayTestResponse>(
+    "/api/admin/archive-sync/test-gateway",
+    {
+      method: "POST",
+      body: JSON.stringify(input ?? {}),
+    },
+  );
+}
+
+export async function testArchiveSyncLlm(
+  input?: { llmBaseUrl?: string; llmApiKey?: string; llmModel?: string },
+): Promise<ArchiveSyncLlmTestResponse> {
+  return requestJson<ArchiveSyncLlmTestResponse>(
+    "/api/admin/archive-sync/test-llm",
+    {
+      method: "POST",
+      body: JSON.stringify(input ?? {}),
+    },
+  );
+}
+
+export async function runArchiveSync(
+  input: ArchiveSyncRunInput,
+): Promise<{ ok: true; report: ArchiveSyncRunReportDto }> {
+  return requestJson<{ ok: true; report: ArchiveSyncRunReportDto }>(
+    "/api/admin/archive-sync/run",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
   );
 }

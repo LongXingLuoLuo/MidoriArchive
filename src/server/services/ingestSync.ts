@@ -212,7 +212,15 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
       const partLabel = video.partLabel?.trim().slice(0, 40) || null;
       const chapterNotes = resolveChapterNotes(video.chapterNotes, blockedUids);
       const coverUrl = normalizeCoverUrl(video.coverUrl);
-      const cleanWorkAnchors = Object.fromEntries(Object.entries(video.workAnchors).filter(([id]) => workById.has(id) && (!linkedWorkIds || linkedWorkIds.has(id))));
+      const normalizeAnchor = (anchor: WorkAnchor): WorkAnchor => ({
+        ...anchor,
+        ...(anchor.startSec !== undefined && Number.isFinite(anchor.startSec) ? { startSec: Math.max(0, Math.round(anchor.startSec)) } : {}),
+      });
+      const cleanWorkAnchors = Object.fromEntries(
+        Object.entries(video.workAnchors)
+          .filter(([id]) => workById.has(id) && (!linkedWorkIds || linkedWorkIds.has(id)))
+          .map(([id, anchor]) => [id, normalizeAnchor(anchor)]),
+      );
       const previous = existingVideosByBvid.get(bvid);
       if (!previous) {
         const id = crypto.randomUUID();
@@ -264,7 +272,11 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
         if (protectedPath) {
           const links = await db.select({ workId: streamWorks.workId }).from(streamWorks).where(eq(streamWorks.streamId, streamId));
           const ids = new Set(links.map(link => link.workId));
-          const protectedAnchors = Object.fromEntries(Object.entries(video.workAnchors).filter(([id]) => ids.has(id) && workById.has(id)));
+          const protectedAnchors = Object.fromEntries(
+            Object.entries(video.workAnchors)
+              .filter(([id]) => ids.has(id) && workById.has(id))
+              .map(([id, anchor]) => [id, normalizeAnchor(anchor)]),
+          );
           if (Object.keys(protectedAnchors).length) {
             const updated = await db.all<{ id: string }>(sql`
               UPDATE stream_videos SET work_anchors_json = ${JSON.stringify(protectedAnchors)}, updated_at = ${now}

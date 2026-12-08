@@ -4,7 +4,7 @@ import type { AdminAuditLogListResponse, AdminAuditTargetType, AdminUser } from 
 import type { DbClient, DbTransaction } from "../db";
 import { adminAuditLogs } from "../db/schema";
 
-const secretKey = /(^|_|-)(code|password|secret|token|cookie|sessdata|csrf|passphrase)($|_|-)|^(code|password|secret|token|cookie|sessdata|csrf)$/i;
+const secretKey = /(^|_|-)(code|password|secret|token|cookie|sessdata|csrf|passphrase|apikey|api_key)($|_|-)|^(code|password|secret|token|cookie|sessdata|csrf|apikey|apiKey|gatewayToken|llmApiKey)$/i;
 function sanitize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitize);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !secretKey.test(key)).map(([key, item]) => [key, sanitize(item)]));

@@ -2,10 +2,12 @@ import type { Database } from "bun:sqlite";
 import type { Context } from "hono";
 import type { AdminUser } from "../shared/types";
 import type { DbClient } from "./db";
+import type { ArchiveSyncScheduler } from "./services/archiveSync";
 
 export interface AppBindings {
   db?: DbClient;
   sqlite?: Database;
+  archiveSyncScheduler?: ArchiveSyncScheduler;
   PORT?: string;
   DATA_DIR?: string;
   NODE_ENV?: string;
@@ -13,6 +15,19 @@ export interface AppBindings {
   ADMIN_OWNER_UIDS?: string;
   ADMIN_FALLBACK_PASSWORD?: string;
   LIVE_INGEST_TOKEN?: string;
+  ENABLE_ARCHIVE_SYNC?: string;
+  BILI_GATEWAY_URL?: string;
+  BILI_GATEWAY_TOKEN?: string;
+  ARCHIVE_SYNC_INTERVAL_MS?: string;
+  ARCHIVE_LOOKBACK_DAYS?: string;
+  CLIP_LOOKBACK_DAYS?: string;
+  LIVE_SETTLE_DELAY_MS?: string;
+  AVAILABILITY_BATCH_SIZE?: string;
+  LLM_BASE_URL?: string;
+  LLM_API_KEY?: string;
+  LLM_MODEL?: string;
+  LLM_TIMEOUT_MS?: string;
+  LLM_MAX_TOKENS_PER_RUN?: string;
   TMDB_API_TOKEN?: string;
   IGDB_CLIENT_ID?: string;
   IGDB_CLIENT_SECRET?: string;

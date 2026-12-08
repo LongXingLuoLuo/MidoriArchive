@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  Bot,
   CalendarDays,
   ChevronDown,
   CircleHelp,
@@ -82,6 +83,7 @@ const ADMIN_MORE_NAV_ITEMS: readonly NavItem[] = [
   { to: "/admin/blocklist", label: "黑名单", icon: ShieldBan, end: false },
   { to: "/admin/about-editor", label: "关于页编辑", icon: FilePenLine, end: false, ownerOnly: true },
   { to: "/admin/audit-logs", label: "日志", icon: ScrollText, end: false, ownerOnly: true },
+  { to: "/admin/automation", label: "自动采集", icon: Bot, end: false, ownerOnly: true },
   { to: "/admin/settings", label: "设置", icon: Settings, end: false, ownerOnly: true },
 ];
 
