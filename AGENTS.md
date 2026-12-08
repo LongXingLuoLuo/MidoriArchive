@@ -37,10 +37,10 @@ bun run db:generate     # 根据 src/server/db/schema.ts 生成 Drizzle SQL 迁�
 | `ADMIN_OWNER_UIDS` | **生产必填**：主管理员（`owner`）B 站数字 UID 列表，多个以英文逗号分隔 |
 | `ADMIN_FALLBACK_PASSWORD` | 主管理员高强度应急登录口令；留空则禁用应急登录 |
 | `LIVE_INGEST_TOKEN` | **必填**：保护 `POST /api/ingest/live-webhook` 的共享 Bearer Token（对接国内 VPS `bili-live-tracker`） |
-| `ENABLE_ARCHIVE_SYNC` | 可选：是否启用进程内每 3 小时自动采集与巡检调度（默认 `false`） |
-| `BILI_GATEWAY_URL` | 可选：国内 `bili-live-tracker` 通用 B 站数据网关基地址（如 `https://bili.example.com`） |
-| `BILI_GATEWAY_TOKEN` | 可选：调用 `BILI_GATEWAY_URL/api/bili/*` 的 Bearer Token |
-| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 可选：OpenAI 兼容 LLM 中转站地址、密钥与模型名（默认 `deepseek-chat`），用于自动场次归纳与切片裁决 |
+| `ENABLE_ARCHIVE_SYNC` | 可选：是否启用进程内每 3 小时自动采集与巡检调度（默认 `false`；**支持在后台管理页热改**，环境变量仅作默认兜底） |
+| `BILI_GATEWAY_URL` | 可选：国内 `bili-live-tracker` 通用 B 站数据网关基地址（如 `https://bili.example.com`；**支持在后台管理页修改**，环境变量仅作默认兜底） |
+| `BILI_GATEWAY_TOKEN` | 可选：调用 `BILI_GATEWAY_URL/api/bili/*` 的 Bearer Token（**支持在后台管理页修改**并基于 `SESSION_SECRET` AES-256-GCM 加密落库，环境变量仅作默认兜底） |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 可选：OpenAI 兼容 LLM 中转站地址、密钥与模型名（默认 `deepseek-chat`），用于自动场次归纳与切片裁决（**均支持在后台管理页修改**，API Key 加密落库，环境变量仅作默认兜底） |
 | `TMDB_API_TOKEN` | 可选：TMDB API Read Access Token（服务端直连检索影视元数据与横竖双图） |
 | `IGDB_CLIENT_ID` | 可选：IGDB Twitch 应用 Client ID（服务端检索游戏元数据与封面截图） |
 | `IGDB_CLIENT_SECRET` | 可选：IGDB Twitch 应用 Client Secret（与 `IGDB_CLIENT_ID` 成对使用） |

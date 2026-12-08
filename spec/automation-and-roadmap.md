@@ -87,14 +87,15 @@
 - **`matcher.ts` & `timeline.ts`**：基于本地 `live_sessions` 表（20 分钟冷静期）进行显式日期/时段/跨午夜/推算开播时间/标题重合度匹配，并轻量预筛简介与热评中的课代表时间轴原文。
 - **`clipScorer.ts`**：硬过滤（黑名单、时长、播放量、排除词、刷 Tag 识别）+ 基于 `clip_filter_config.scoring` 的多因子规则打分 + 延迟晋升与单作品/单场次触顶配额筛选。
 - **`llm.ts`**：直连 OpenAI 兼容中转站，带单轮 Token 预算阀（`LLM_MAX_TOKENS_PER_RUN`）、严格 Zod 校验与枚举护栏（严禁生成废弃状态）。
-- **`runner.ts`**：`runArchiveSyncOnce` 与 `ArchiveSyncScheduler`（由 `ENABLE_ARCHIVE_SYNC` 控制，默认关闭），全流程在进程内直接调用 `getIngestContext`、`resolveIngestWorks`、`applyIngestSync`、`getAvailabilityTargets`、`applyAvailabilityUpdates`，并在 `SIGTERM`/`SIGINT` 时优雅停止。
+- **`settings.ts`**：自动同步运行时配置管理（持久化在 `site_settings` 的 `archive_sync_config` 键中）；`enabled`、`gatewayUrl`、`gatewayToken`、`llmBaseUrl`、`llmApiKey`、`llmModel` 及调度/预算参数均支持在后台可视化修改，密钥字段基于 `SESSION_SECRET` 派生 AES-256-GCM 密钥加密落库，环境变量仅作为后台未配置时的默认兜底。
+- **`runner.ts`**：`runArchiveSyncOnce` 与 `ArchiveSyncScheduler`（优先读取后台配置，未配置时回退至 `ENABLE_ARCHIVE_SYNC`，默认关闭），全流程在进程内直接调用 `getIngestContext`、`resolveIngestWorks`、`applyIngestSync`、`getAvailabilityTargets`、`applyAvailabilityUpdates`，并在 `SIGTERM`/`SIGINT` 时优雅停止。
 
 ### 3.2 后台接口与管理面板
 
 - **`GET /api/admin/ingest-jobs`**：展示最近同步/巡检任务状态、Cookie 健康度、LLM Token 消耗、服务端变更统计、风控告警与未匹配录播认领挂载。
 - **`GET /api/admin/archive-sync/status`**：返回自动同步是否开启、是否正在执行、`gatewayConfigured`、`llmConfigured` 及最近任务摘要。
 - **`POST /api/admin/archive-sync/run`**：支持管理员手动触发一次同步（支持 `dryRun`、`lookbackDays`、`clipLookbackDays`、`skipClips`、`skipAvailability`），带并发互斥保护并记入 `admin_audit_logs`。
-- **`/admin/settings`（`owner` 专属）**：支持热调 `clip_filter_config.scoring` 6 项动态打分参数与 `stream_quick_tags`。
+- **`/admin/settings` 与自动化控制台（`owner` 专属）**：支持可视化修改自动采集开关、B 站网关地址/Token、LLM 接口/密钥/模型及调度预算参数（密钥加密落库），以及热调 `clip_filter_config.scoring` 6 项动态打分参数与 `stream_quick_tags`。
 
 ---
 
@@ -103,5 +104,5 @@
 | 阶段 | 涉及仓库 | 核心目标与验收准入 |
 | --- | --- | --- |
 | **Phase 1：网关底座验收** | `bili-live-tracker` | 剥离旧 `archive-sync` 业务代码，上线 `BILI_GATEWAY_ENABLED` 与 `/api/bili/*` 全部 7 个接口；验证小号扫码、WBI 签名、串行节流、412/-352 熔断返回 `503 RISK_CONTROL_OPEN` 且不影响 45s 直播追踪。 |
-| **Phase 2：干跑与采样调参** | `MidoriArchive` → `bili-live-tracker` | 在 `MidoriArchive` 配置 `BILI_GATEWAY_URL` / `BILI_GATEWAY_TOKEN` 与 LLM 凭据，通过 `POST /api/admin/archive-sync/run`（`dryRun: true`）验证录播匹配、课代表解析、海外检索建档与切片打分分布，在 `/admin/settings` 微调阈值。 |
-| **Phase 3：无人值守联调** | 双仓 | 开启 `ENABLE_ARCHIVE_SYNC=true`（每 3 小时自动调度 + 存量 BV 存活巡检）；验证重跑 2 次 100% 幂等、绝不污染 `published` 场次、连续 3 天无风控、45s 直播心跳零中断。 |
+| **Phase 2：干跑与采样调参** | `MidoriArchive` → `bili-live-tracker` | 在 `MidoriArchive` 后台（或 `.env` 兜底）配置 B 站网关地址/Token 与 LLM 凭据，通过 `POST /api/admin/archive-sync/run`（`dryRun: true`）验证录播匹配、课代表解析、海外检索建档与切片打分分布，在 `/admin/settings` 微调阈值。 |
+| **Phase 3：无人值守联调** | 双仓 | 在后台（或 `ENABLE_ARCHIVE_SYNC=true`）开启每 3 小时自动调度 + 存量 BV 存活巡检；验证重跑 2 次 100% 幂等、绝不污染 `published` 场次、连续 3 天无风控、45s 直播心跳零中断。 |
