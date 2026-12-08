@@ -149,6 +149,8 @@ describe("GET /api/ingest/context", () => {
   it("provides the tracker snapshot, including filtered streams/uploader history and effective settings", async () => {
     seedWork();
     seedWork("game", "game");
+    seedWork("archive", "video_series");
+    test.sqlite.prepare("UPDATE works SET is_commentary = 1 WHERE id IN ('archive', 'game')").run();
     seedStream("valid-draft", today, { status: "published", aiDraftJson: '{"summary":"AI summary"}', startTime: "12:00", durationSec: 3600 });
     seedStream("empty-draft", "2026-04-14", { aiDraftJson: '{"summary":""}' });
     seedStream("null-draft", "2026-04-13");
@@ -192,10 +194,11 @@ describe("GET /api/ingest/context", () => {
       { uid: "201", name: "Active clipper", role: "clipper" },
       { uid: "204", name: "Active archiver", role: "archiver" },
     ]));
-    expect(snapshot.works).toHaveLength(2);
+    expect(snapshot.works).toHaveLength(3);
     expect(snapshot.works).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: "watch", category: "anime", activeVideoStreamCount: 1, currentEpisode: 2, totalEpisodes: 12 }),
-      expect.objectContaining({ id: "game", category: "game", activeVideoStreamCount: 0, currentEpisode: null, totalEpisodes: null }),
+      expect.objectContaining({ id: "watch", category: "anime", isCommentary: false, activeVideoStreamCount: 1, currentEpisode: 2, totalEpisodes: 12 }),
+      expect.objectContaining({ id: "game", category: "game", isCommentary: false, activeVideoStreamCount: 0, currentEpisode: null, totalEpisodes: null }),
+      expect.objectContaining({ id: "archive", category: "video_series", isCommentary: true }),
     ]));
     expect(snapshot.recentStreams).toMatchObject([
       { externalLiveId: "valid-draft", hasAiDraft: true, startTime: "12:00", durationSec: 3600, workIds: ["watch"],
@@ -250,7 +253,7 @@ describe("POST /api/ingest/works/resolve", () => {
   it("creates exact watch/game matches, reuses external refs within a batch and across calls", async () => {
     mockLookup();
     const watch = { queryTitle: "Orbit Saga", category: "anime", autoCreate: true } as const;
-    const game = { queryTitle: "Forest Quest", category: "game", autoCreate: true } as const;
+    const game = { queryTitle: "Forest Quest", category: "game", isCommentary: true, autoCreate: true } as const;
     const duplicate = { ...watch, queryTitle: "Orbit Alt" };
     const result = await resolve(watch, duplicate, game);
     const watchId = result.resolved[0]?.workId;
@@ -258,8 +261,9 @@ describe("POST /api/ingest/works/resolve", () => {
     expect(result).toMatchObject({ unresolved: [], resolved: [
       { queryTitle: watch.queryTitle, workId: expect.any(String), externalRef: "bgm:11", created: true },
       { queryTitle: duplicate.queryTitle, workId: watchId, externalRef: "bgm:11", created: false },
-      { queryTitle: game.queryTitle, workId: expect.any(String), externalRef: "bgm:12", created: true },
+      { queryTitle: game.queryTitle, workId: expect.any(String), externalRef: "bgm:12", category: "game", isCommentary: false, created: true },
     ] });
+    expect(row("SELECT is_commentary FROM works WHERE id = ?", gameId)).toEqual({ is_commentary: 0 });
     const persisted = rows("SELECT id, category, external_ref, current_episode, total_episodes FROM works ORDER BY external_ref");
     expect(persisted).toEqual([
       { id: watchId, category: "anime", external_ref: "bgm:11", current_episode: null, total_episodes: 24 },
@@ -335,9 +339,9 @@ describe("POST /api/ingest/works/resolve", () => {
 
     expect(result.unresolved).toEqual([]);
     expect(result.resolved).toMatchObject([
-      { queryTitle: "Deep Commentary", externalRef: "bgm:101", category: "other", created: true },
-      { queryTitle: "Archive Series", externalRef: "bgm:102", category: "video_series", created: true },
-      { queryTitle: "Normal Anime", externalRef: "bgm:103", category: "anime", created: true },
+      { queryTitle: "Deep Commentary", externalRef: "bgm:101", category: "other", isCommentary: true, created: true },
+      { queryTitle: "Archive Series", externalRef: "bgm:102", category: "video_series", isCommentary: false, created: true },
+      { queryTitle: "Normal Anime", externalRef: "bgm:103", category: "anime", isCommentary: false, created: true },
     ]);
 
     const persisted = rows("SELECT external_ref, category, total_episodes, is_commentary FROM works ORDER BY external_ref");
@@ -348,13 +352,13 @@ describe("POST /api/ingest/works/resolve", () => {
     ]);
 
     expect(await resolve(
-      { queryTitle: "Deep Commentary", category: "other", autoCreate: false },
-      { queryTitle: "Archive Series", category: "video_series", autoCreate: false },
+      { queryTitle: "Deep Commentary", category: "other", isCommentary: false, autoCreate: false },
+      { queryTitle: "Archive Series", category: "video_series", isCommentary: true, autoCreate: false },
     )).toMatchObject({
       unresolved: [],
       resolved: [
-        { externalRef: "bgm:101", category: "other", created: false },
-        { externalRef: "bgm:102", category: "video_series", created: false },
+        { externalRef: "bgm:101", category: "other", isCommentary: true, created: false },
+        { externalRef: "bgm:102", category: "video_series", isCommentary: false, created: false },
       ],
     });
   });

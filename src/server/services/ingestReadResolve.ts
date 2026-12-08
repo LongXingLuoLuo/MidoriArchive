@@ -42,8 +42,8 @@ export async function getIngestContext(db: DbClient, options: { recentDays: numb
   const { uids, bvids, blockedUids } = await getBlocked(db);
   const ups = (await db.select().from(trackedUps)).filter(row => row.isActive === 1 && !blockedUids.has(row.uid) && (row.role === "archiver" || row.role === "clipper"))
     .map(row => ({ uid: row.uid, name: row.name, role: row.role }));
-  const workSummaries = (await attachWorkStats(db, await db.select().from(works))).map(({ id, title, aliases, category, status, currentEpisode, totalEpisodes, externalRef, activeVideoStreamCount }) =>
-    ({ id, title, aliases, category, status, currentEpisode, totalEpisodes, externalRef, activeVideoStreamCount }));
+  const workSummaries = (await attachWorkStats(db, await db.select().from(works))).map(({ id, title, aliases, category, isCommentary, status, currentEpisode, totalEpisodes, externalRef, activeVideoStreamCount }) =>
+    ({ id, title, aliases, category, isCommentary, status, currentEpisode, totalEpisodes, externalRef, activeVideoStreamCount }));
   const recentCondition = and(gte(streams.streamDate, cutoffDate), isNotNull(streams.externalLiveId), or(eq(streams.status, "draft"), eq(streams.status, "published")));
   const recent = await db.select().from(streams).where(recentCondition)
     .orderBy(desc(streams.streamDate), desc(streams.startTime));
@@ -108,7 +108,7 @@ export function selectHighConfidenceWorkCandidate(items: WorkLookupCandidate[], 
 
 export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean; isCommentary?: boolean }>; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null }) {
   const config = (await getWorkLookupConfig(db)).config;
-  const resolved: Array<{ queryTitle: string; workId: string; created: boolean; title: string; category: WorkCategory; externalRef: string }> = [];
+  const resolved: Array<{ queryTitle: string; workId: string; created: boolean; title: string; category: WorkCategory; isCommentary: boolean; externalRef: string }> = [];
   const unresolved: Array<{ queryTitle: string; reason: string; topCandidates: WorkLookupCandidate[] }> = [];
   for (const candidate of input.candidates) {
     const hint = candidate.seasonHint?.trim();
@@ -119,7 +119,11 @@ export async function resolveIngestWorks(db: DbClient, input: { candidates: Arra
     const match = selection.match;
     if (!match) { unresolved.push({ queryTitle: candidate.queryTitle, reason: selection.reason ?? "no_external_match", topCandidates: selection.topCandidates }); continue; }
     const findExisting = async () => (await db.select().from(works).where(inArray(works.externalRef, [match.externalRef, ...(match.alternateRefs ?? [])])))[0];
-    const addExisting = (existing: typeof works.$inferSelect) => resolved.push({ queryTitle: candidate.queryTitle, workId: existing.id, created: false, title: existing.title, category: existing.category as WorkCategory, externalRef: existing.externalRef! });
+    const addExisting = (existing: typeof works.$inferSelect) => resolved.push({
+      queryTitle: candidate.queryTitle, workId: existing.id, created: false, title: existing.title,
+      category: existing.category as WorkCategory, isCommentary: existing.category !== "game" && existing.isCommentary === 1,
+      externalRef: existing.externalRef!,
+    });
     const existing = await findExisting();
     if (existing) { addExisting(existing); continue; }
     if (candidate.autoCreate === false) {
@@ -127,12 +131,13 @@ export async function resolveIngestWorks(db: DbClient, input: { candidates: Arra
       continue;
     }
     const category: WorkCategory = match.category === "other" && candidate.category !== "game" ? candidate.category : match.category;
+    const isCommentary = category !== "game" && candidate.isCommentary === true;
     const aliases = [...new Set([...match.aliases, ...(match.originalTitle ? [match.originalTitle] : [])].filter(alias => alias.trim() && alias !== match.title))];
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     try {
       await db.insert(works).values({ id, slug: await ensureUniqueSlug(db, works, match.title), title: match.title, category, status: "in_progress",
-        isCommentary: Number(category !== "game" && candidate.isCommentary === true),
+        isCommentary: Number(isCommentary),
         currentEpisode: null, totalEpisodes: category === "game" ? null : match.totalEpisodes ?? null, progressSummary: null,
         externalRef: match.externalRef, aliasesJson: JSON.stringify(aliases), coverUrl: normalizeIngestCoverUrl(match.coverUrl),
         posterUrl: normalizeIngestCoverUrl(match.posterUrl), searchText: buildWorkSearchText({ title: match.title, aliases }), createdAt: now, updatedAt: now });
@@ -140,7 +145,7 @@ export async function resolveIngestWorks(db: DbClient, input: { candidates: Arra
       if (isUniqueConstraintError(err)) { const raced = await findExisting(); if (raced) { addExisting(raced); continue; } }
       throw err;
     }
-    resolved.push({ queryTitle: candidate.queryTitle, workId: id, created: true, title: match.title, category, externalRef: match.externalRef });
+    resolved.push({ queryTitle: candidate.queryTitle, workId: id, created: true, title: match.title, category, isCommentary, externalRef: match.externalRef });
   }
   return { resolved, unresolved };
 }
