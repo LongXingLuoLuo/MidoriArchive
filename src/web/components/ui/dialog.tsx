@@ -52,7 +52,11 @@ export function Dialog({ open, ...props }: DialogProps) {
 }
 
 export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogPortal = DialogPrimitive.Portal;
+export function DialogPortal(
+  props: ComponentProps<typeof DialogPrimitive.Portal>,
+) {
+  return <DialogPrimitive.Portal {...props} />;
+}
 export const DialogClose = DialogPrimitive.Close;
 
 export function DialogOverlay({

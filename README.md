@@ -13,7 +13,7 @@
   <p>
     <a href="#快速部署docker"><strong>快速部署</strong></a> ·
     <a href="#功能特性">功能特性</a> ·
-    <a href="#架构概览">架构概览</a> ·
+    <a href="#技术栈">技术栈</a> ·
     <a href="#本地开发">本地开发</a> ·
     <a href="#为其他主播复刻">复刻定制</a> ·
     <a href="#up-主意愿与移除申请">Opt-out</a>
@@ -38,20 +38,11 @@ MidoriArchive 旨在接棒停更的看剧补档整理专栏，以轻量单容器
 | **自动同步生态** | 内置站点管理工作台，可选对接 [bili-live-tracker](https://github.com/LongXingLuoLuo/bili-live-tracker) 同步直播台账与公开元数据（亦可完全独立运行） |
 | **轻量单容器与双主题** | 亮/暗双主题界面，基于 Bun + Hono + SQLite (WAL) 单容器运行，启动自动执行数据库迁移，低内存占用 |
 
-## 架构概览
-
-```mermaid
-flowchart LR
-  User["访客 / 浏览器"] --> Caddy["Caddy 反向代理"]
-  Caddy --> App["MidoriArchive 单容器\n(Bun + Hono + React)"]
-  App --> DB[("SQLite (WAL)\n./data")]
-  Tracker["bili-live-tracker (可选)\n直播台账与公开元数据"] -.-> App
-  User -. "新标签页直跳原稿件" .-> Bili["Bilibili"]
-```
+## 技术栈
 
 - **运行时与后端**：[Bun](https://bun.sh/) · [Hono](https://hono.dev/) · SQLite (`bun:sqlite`, WAL) · [Drizzle ORM](https://orm.drizzle.team/)
 - **前端**：React 19 · React Router 7 · Vite 7 · Tailwind CSS v4 · Radix UI
-- **部署与镜像**：Docker · GHCR 预构建镜像 · Caddy
+- **部署与镜像**：Docker 单容器 · GHCR 预构建镜像 · Caddy 反向代理
 
 ## 快速部署（Docker）
 
