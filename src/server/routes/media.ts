@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { join } from "node:path";
-import { getRuntimeEnv, type AppEnv } from "../env";
+import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
 import { isAllowedMediaRequest, MediaProxyError, resolveMediaImage } from "../services/mediaProxy";
 import { AboutAssetError, readAboutAsset } from "../services/aboutAssets";
+import { getEffectiveImageCacheMaxBytes } from "../services/systemSettings";
 
 export const mediaRoutes = new Hono<AppEnv>();
 const cacheControl = "public, max-age=2592000, immutable";
@@ -27,10 +28,11 @@ mediaRoutes.get("/proxy", async c => {
   if (!isAllowedMediaRequest(c.req.raw, trustProxy)) return c.text("Forbidden", 403);
   try {
     const dataDir = env.DATA_DIR ?? process.env.DATA_DIR;
+    const db = getRequestDb(c);
     const configuredMax = Number(env.IMAGE_CACHE_MAX_MB);
     const image = await resolveMediaImage(url, {
       cacheDir: dataDir ? join(dataDir, "image-cache") : undefined,
-      maxBytes: env.IMAGE_CACHE_MAX_MB === undefined ? undefined :
+      maxBytes: db ? getEffectiveImageCacheMaxBytes(db, env) : env.IMAGE_CACHE_MAX_MB === undefined ? undefined :
         (Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 1024) * 1024 * 1024,
     });
     const etag = `"${image.key}"`;

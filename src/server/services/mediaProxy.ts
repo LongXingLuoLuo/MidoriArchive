@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { MEDIA_PROXY_ALLOWED_HOSTS } from "../../shared/mediaProxy";
+import type { ImageCachePruneResultDto, ImageCacheStatsDto } from "../../shared/types";
 
 const LIMIT = 10 * 1024 * 1024;
 type Metadata = { contentType: string; size: number; lastAccessedMs: number };
@@ -64,26 +65,90 @@ async function atomicWrite(path: string, data: string | Uint8Array): Promise<voi
   finally { await rm(temp, { force: true }).catch(() => {}); }
 }
 
-export async function pruneImageCache(cacheDir: string, maxBytes: number): Promise<void> {
+type CacheFile = { name: string; size: number; accessedAt: number };
+const cacheOperations = new Map<string, Promise<unknown>>();
+
+async function withCacheOperation<T>(dir: string, operation: () => Promise<T>): Promise<T> {
+  const previous = cacheOperations.get(dir);
+  const pending = previous ? previous.catch(() => {}).then(operation) : operation();
+  cacheOperations.set(dir, pending);
+  try { return await pending; }
+  finally { if (cacheOperations.get(dir) === pending) cacheOperations.delete(dir); }
+}
+
+function isMissingFile(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+async function scanCacheFiles(cacheDir: string): Promise<CacheFile[]> {
   let names: string[];
-  try { names = await readdir(cacheDir); } catch { return; }
-  const entries: Array<{ key: string; meta: Metadata }> = [];
+  try { names = await readdir(cacheDir); }
+  catch (error) { if (isMissingFile(error)) return []; throw error; }
+  const files: CacheFile[] = [];
   for (const name of names) {
-    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+    if (!/^[a-f0-9]{64}\.(bin|json)$/.test(name)) continue;
     try {
-      const meta = JSON.parse(await readFile(join(cacheDir, name), "utf8")) as Metadata;
-      if (Number.isFinite(meta.size) && meta.size >= 0 && Number.isFinite(meta.lastAccessedMs))
-        entries.push({ key: name.slice(0, 64), meta });
-    } catch { /* Ignore malformed metadata. */ }
+      const stat = await lstat(join(cacheDir, name));
+      if (stat.isFile()) files.push({ name, size: stat.size, accessedAt: stat.mtimeMs });
+    } catch (error) { if (!isMissingFile(error)) throw error; }
   }
-  let total = entries.reduce((sum, entry) => sum + entry.meta.size, 0);
-  if (total <= maxBytes) return;
-  entries.sort((a, b) => a.meta.lastAccessedMs - b.meta.lastAccessedMs);
-  for (const entry of entries) {
-    if (total <= maxBytes * 0.85) break;
-    await Promise.all(["bin", "json"].map(ext => rm(join(cacheDir, `${entry.key}.${ext}`), { force: true })));
-    total -= entry.meta.size;
+  return files;
+}
+
+function cacheStats(files: CacheFile[], maxBytes: number): ImageCacheStatsDto {
+  return { fileCount: files.length, totalBytes: files.reduce((sum, file) => sum + file.size, 0),
+    maxBytes, maxMb: maxBytes / (1024 * 1024) };
+}
+
+async function clearCacheFiles(dir: string, maxBytes: number, mode: "limit" | "all"): Promise<ImageCachePruneResultDto> {
+  const files = await scanCacheFiles(dir);
+  const initial = cacheStats(files, maxBytes);
+  let removedFiles = 0, freedBytes = 0;
+  if (mode === "all" || initial.totalBytes > maxBytes) {
+    const groups = new Map<string, CacheFile[]>();
+    for (const file of files) {
+      const key = file.name.slice(0, 64);
+      const group = groups.get(key) ?? [];
+      group.push(file);
+      groups.set(key, group);
+    }
+    const oldestFirst = await Promise.all([...groups.values()].map(async files => {
+      let accessedAt = Math.max(...files.map(file => file.accessedAt));
+      const metadata = files.find(file => file.name.endsWith(".json"));
+      if (metadata) {
+        try {
+          const parsed = JSON.parse(await readFile(join(dir, metadata.name), "utf8")) as Metadata;
+          if (Number.isFinite(parsed.lastAccessedMs)) accessedAt = parsed.lastAccessedMs;
+        } catch { /* Use the file timestamp when metadata is unreadable. */ }
+      }
+      return { files, accessedAt };
+    }));
+    oldestFirst.sort((a, b) => a.accessedAt - b.accessedAt);
+    for (const { files } of oldestFirst) {
+      if (mode === "limit" && initial.totalBytes - freedBytes <= maxBytes * 0.85) break;
+      for (const file of files) {
+        try { await unlink(join(dir, file.name)); }
+        catch (error) { if (isMissingFile(error)) continue; throw error; }
+        removedFiles++;
+        freedBytes += file.size;
+      }
+    }
   }
+  return { mode, removedFiles, freedBytes, stats: removedFiles ? cacheStats(await scanCacheFiles(dir), maxBytes) : initial };
+}
+
+export async function getImageCacheStats(cacheDir: string, maxBytes: number): Promise<ImageCacheStatsDto> {
+  const dir = resolve(cacheDir);
+  return withCacheOperation(dir, async () => cacheStats(await scanCacheFiles(dir), maxBytes));
+}
+
+export function clearImageCache(cacheDir: string, maxBytes: number, mode: "limit" | "all"): Promise<ImageCachePruneResultDto> {
+  const dir = resolve(cacheDir);
+  return withCacheOperation(dir, () => clearCacheFiles(dir, maxBytes, mode));
+}
+
+export async function pruneImageCache(cacheDir: string, maxBytes: number): Promise<void> {
+  await clearImageCache(cacheDir, maxBytes, "limit");
 }
 
 async function download(target: URL): Promise<{ bytes: Uint8Array; contentType: string }> {
@@ -138,17 +203,22 @@ export async function resolveMediaImage(raw: string, options: { cacheDir?: strin
   const flight = (async () => {
     await mkdir(cacheDir, { recursive: true });
     const bin = join(cacheDir, `${key}.bin`); const json = join(cacheDir, `${key}.json`);
-    try {
-      const meta = JSON.parse(await readFile(json, "utf8")) as Metadata;
-      const bytes = await readFile(bin);
-      if (!meta.contentType?.startsWith("image/") || bytes.length !== meta.size || bytes.length > LIMIT) throw new Error("Invalid cache");
-      await atomicWrite(json, JSON.stringify({ ...meta, lastAccessedMs: Date.now() })).catch(() => {});
-      return { key, bytes, contentType: meta.contentType, size: bytes.length };
-    } catch { /* Cache miss or incomplete pair. */ }
+    const cached = await withCacheOperation(cacheDir, async () => {
+      try {
+        const meta = JSON.parse(await readFile(json, "utf8")) as Metadata;
+        const bytes = await readFile(bin);
+        if (!meta.contentType?.startsWith("image/") || bytes.length !== meta.size || bytes.length > LIMIT) return null;
+        await atomicWrite(json, JSON.stringify({ ...meta, lastAccessedMs: Date.now() })).catch(() => {});
+        return { key, bytes, contentType: meta.contentType, size: bytes.length };
+      } catch { return null; }
+    });
+    if (cached) return cached;
     const { bytes, contentType } = await download(target);
-    await atomicWrite(bin, bytes);
-    await atomicWrite(json, JSON.stringify({ contentType, size: bytes.length, lastAccessedMs: Date.now() }));
-    await pruneImageCache(cacheDir, maxBytes);
+    await withCacheOperation(cacheDir, async () => {
+      await atomicWrite(bin, bytes);
+      await atomicWrite(json, JSON.stringify({ contentType, size: bytes.length, lastAccessedMs: Date.now() }));
+      await clearCacheFiles(cacheDir, maxBytes, "limit");
+    });
     return { key, bytes, contentType, size: bytes.length };
   })();
   flights.set(flightKey, flight);

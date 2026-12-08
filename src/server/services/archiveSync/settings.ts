@@ -1,4 +1,3 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { parseIngestJobSummary } from "../../../shared/ingest";
@@ -6,16 +5,14 @@ import type { DbClient } from "../../db";
 import { ingestJobs, siteSettings } from "../../db/schema";
 import type { AppBindings } from "../../env";
 import { DEFAULT_LLM_MAX_TOKENS_PER_RUN, loadArchiveSyncConfig, type ArchiveSyncConfig } from "./config";
+import type { SecretFieldView } from "../../../shared/types";
+import { buildSecretView, decryptSecretValue, encryptSecretValue } from "../secretCrypto";
+import { resolveEffectiveWorkLookupSecrets } from "../systemSettings";
+
+export type { SecretFieldView } from "../../../shared/types";
+export { buildSecretView, decryptSecretValue, encryptSecretValue, maskSecretValue } from "../secretCrypto";
 
 export const ARCHIVE_SYNC_SETTINGS_KEY = "archive_sync_config";
-const DEV_FALLBACK_SECRET = "midori-archive-dev-local-encryption-key";
-
-export interface SecretFieldView {
-  configured: boolean;
-  source: "db" | "env" | "none";
-  masked: string | null;
-}
-
 export interface LlmPricingConfig {
   currency: string;
   inputPricePer1M: number;
@@ -103,45 +100,6 @@ export const archiveSyncSettingsPatchSchema = z.object({
 
 export type ArchiveSyncSettingsPatch = z.infer<typeof archiveSyncSettingsPatchSchema>;
 
-function deriveAesKey(env: Partial<AppBindings>): Buffer {
-  const raw = env.SESSION_SECRET?.trim() || process.env.SESSION_SECRET?.trim() || DEV_FALLBACK_SECRET;
-  return createHash("sha256").update(`midori:archive-sync:${raw}`).digest();
-}
-
-export function encryptSecretValue(plaintext: string, env: Partial<AppBindings>): string {
-  const key = deriveAesKey(env);
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `enc:v1:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
-}
-
-export function decryptSecretValue(ciphertext: string | null | undefined, env: Partial<AppBindings>): string | null {
-  if (!ciphertext || !ciphertext.startsWith("enc:v1:")) return null;
-  const parts = ciphertext.split(":");
-  if (parts.length !== 5) return null;
-  try {
-    const key = deriveAesKey(env);
-    const iv = Buffer.from(parts[2]!, "hex");
-    const tag = Buffer.from(parts[3]!, "hex");
-    const data = Buffer.from(parts[4]!, "hex");
-    const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
-
-export function maskSecretValue(plaintext: string | null | undefined): string | null {
-  const value = plaintext?.trim();
-  if (!value) return null;
-  if (value.length <= 6) return "****";
-  if (value.length <= 10) return `${value.slice(0, 2)}****${value.slice(-2)}`;
-  return `${value.slice(0, 3)}****${value.slice(-4)}`;
-}
-
 async function readStoredRow(db: DbClient): Promise<{ stored: StoredArchiveSyncSettings; updatedAt: string | null }> {
   const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, ARCHIVE_SYNC_SETTINGS_KEY));
   if (!row) return { stored: {}, updatedAt: null };
@@ -165,20 +123,13 @@ export async function resolveEffectiveArchiveSyncSettings(
 
   const dbGatewayToken = decryptSecretValue(stored.gatewayTokenEnc, env);
   const gatewayToken = dbGatewayToken || base.gatewayToken;
-  const gatewayTokenState: SecretFieldView = dbGatewayToken
-    ? { configured: true, source: "db", masked: maskSecretValue(dbGatewayToken) }
-    : base.gatewayToken
-      ? { configured: true, source: "env", masked: maskSecretValue(base.gatewayToken) }
-      : { configured: false, source: "none", masked: null };
+  const gatewayTokenState = buildSecretView(dbGatewayToken, base.gatewayToken ?? "");
 
   const dbLlmApiKey = decryptSecretValue(stored.llmApiKeyEnc, env);
   const llmApiKey = dbLlmApiKey || base.llmApiKey;
-  const llmApiKeyState: SecretFieldView = dbLlmApiKey
-    ? { configured: true, source: "db", masked: maskSecretValue(dbLlmApiKey) }
-    : base.llmApiKey
-      ? { configured: true, source: "env", masked: maskSecretValue(base.llmApiKey) }
-      : { configured: false, source: "none", masked: null };
+  const llmApiKeyState = buildSecretView(dbLlmApiKey, base.llmApiKey ?? "");
 
+  const { runtime: credentials } = resolveEffectiveWorkLookupSecrets(db, env);
   const runtime: ArchiveSyncConfig = {
     enabled: stored.enabled ?? base.enabled,
     disableClips: stored.disableClips ?? base.disableClips,
@@ -194,9 +145,10 @@ export async function resolveEffectiveArchiveSyncSettings(
     llmModel: stored.llmModel?.trim() || base.llmModel,
     llmTimeoutMs: stored.llmTimeoutMs ?? base.llmTimeoutMs,
     llmMaxTokensPerRun: stored.llmMaxTokensPerRun ?? base.llmMaxTokensPerRun ?? DEFAULT_LLM_MAX_TOKENS_PER_RUN,
-    tmdbToken: base.tmdbToken,
-    igdbClientId: base.igdbClientId,
-    igdbClientSecret: base.igdbClientSecret,
+    tmdbToken: credentials.tmdbApiToken,
+    igdbClientId: credentials.igdbClientId,
+    igdbClientSecret: credentials.igdbClientSecret,
+    steamGridDbApiKey: credentials.steamGridDbApiKey,
   };
 
   const pricing: LlmPricingConfig = {

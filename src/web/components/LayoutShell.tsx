@@ -52,6 +52,7 @@ import {
   useAdminHeaderUser,
   useAdminSession,
 } from "@/web/contexts/AdminHeaderContext";
+import { useSiteMeta } from "@/web/hooks/useSiteMeta";
 import { useTheme } from "@/web/hooks/useTheme";
 import { cn } from "@/web/lib/utils";
 
@@ -164,6 +165,7 @@ function AdminIdentityCard({ adminUser }: { adminUser: AdminUser }) {
 
 function LayoutShellInner() {
   const { theme, toggleTheme } = useTheme();
+  const siteMeta = useSiteMeta();
   const { pathname } = useLocation();
   const adminUser = useAdminHeaderUser();
   const adminLogout = useAdminHeaderLogout();
@@ -244,7 +246,7 @@ function LayoutShellInner() {
           <div className="flex items-center justify-start min-w-0">
             <Link
               to="/"
-              aria-label={siteConfig.name}
+              aria-label={siteMeta.name}
               className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink rounded-md py-1 ui-press ui-focus-ring"
             >
               <img
@@ -254,7 +256,7 @@ function LayoutShellInner() {
                 className="size-5 shrink-0"
               />
               <span className="hidden sm:inline truncate text-[13px] sm:text-sm font-semibold tracking-tight ui-display-heading">
-                {siteConfig.name}
+                {siteMeta.name}
               </span>
             </Link>
           </div>
@@ -629,7 +631,7 @@ function LayoutShellInner() {
           <footer className="mt-auto border-t border-line bg-surface/60">
             <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-ink-muted">
               <p className="leading-relaxed max-w-3xl">
-                {siteConfig.disclaimer}
+                {siteMeta.disclaimer}
               </p>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
                 <span>北京时间记录</span>

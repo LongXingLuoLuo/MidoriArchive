@@ -166,4 +166,75 @@ export interface AboutPageConfig {
 export interface PublicAboutStatsDto { watchWorkCount: number; gameWorkCount: number; completedWorkCount: number; publishedStreamCount: number; activeVideoCount: number; activeClipCount: number; earliestStreamDate: string | null; latestStreamDate: string | null }
 export interface PublicAboutDto { site: { name: string; subtitle: string; streamerName: string; disclaimer: string; license: string; timezone: string; purpose: string; principles: readonly string[] }; trackedUps: TrackedUpDto[]; contributors: ContributorDto[]; config: AboutPageConfig; stats: PublicAboutStatsDto }
 export interface HealthResponse { ok: boolean; service: string; phase: string; runtime: "bun"; db: "ok" | "error"; latencyMs?: number; error?: string; timestamp: string }
-export interface PublicMetaResponse { name: string; subtitle: string; streamerName: string; timezone: string; phase: string; defaultTheme: ThemeId }
+export interface SecretFieldView {
+  configured: boolean;
+  source: "db" | "env" | "none";
+  masked: string | null;
+}
+export interface WorkLookupSecretsView {
+  tmdbApiToken: SecretFieldView;
+  igdbClientId: SecretFieldView;
+  igdbClientSecret: SecretFieldView;
+  steamGridDbApiKey: SecretFieldView;
+  updatedAt: string | null;
+}
+export interface WorkLookupSecretsPatch {
+  tmdbApiToken?: string;
+  clearTmdbApiToken?: boolean;
+  igdbClientId?: string;
+  clearIgdbClientId?: boolean;
+  igdbClientSecret?: string;
+  clearIgdbClientSecret?: boolean;
+  steamGridDbApiKey?: string;
+  clearSteamGridDbApiKey?: boolean;
+}
+export interface RuntimeOpsConfigView {
+  liveIngestToken: SecretFieldView;
+  livePollEnabled: boolean;
+  livePollEnabledSource: "db" | "env" | "default";
+  livePollIntervalMs: number;
+  livePollIntervalSource: "db" | "default";
+  turnstileSiteKey: string;
+  turnstileSiteKeySource: "db" | "env" | "none";
+  turnstileSecretKey: SecretFieldView;
+  suggestionAllowMathFallback: boolean;
+  suggestionAllowMathFallbackSource: "db" | "env" | "default";
+  imageCacheMaxMb: number;
+  imageCacheMaxMbSource: "db" | "env" | "default";
+  updatedAt: string | null;
+}
+export interface RuntimeOpsConfigPatch {
+  liveIngestToken?: string;
+  clearLiveIngestToken?: boolean;
+  livePollEnabled?: boolean;
+  resetLivePollEnabled?: boolean;
+  livePollIntervalMs?: number;
+  resetLivePollIntervalMs?: boolean;
+  turnstileSiteKey?: string;
+  clearTurnstileSiteKey?: boolean;
+  turnstileSecretKey?: string;
+  clearTurnstileSecretKey?: boolean;
+  suggestionAllowMathFallback?: boolean;
+  resetSuggestionAllowMathFallback?: boolean;
+  imageCacheMaxMb?: number;
+  resetImageCacheMaxMb?: boolean;
+}
+export interface ImageCacheStatsDto { fileCount: number; totalBytes: number; maxBytes: number; maxMb: number }
+export interface ImageCachePruneResultDto {
+  mode: "limit" | "all";
+  removedFiles: number;
+  freedBytes: number;
+  stats: ImageCacheStatsDto;
+}
+export interface SiteProfileConfig {
+  name: string;
+  subtitle: string;
+  streamerName: string;
+  streamerUid: string;
+  streamerRoomId: string;
+  defaultTheme: ThemeId;
+  disclaimer: string;
+  repositoryUrl: string;
+}
+export interface SiteProfileResponse { config: SiteProfileConfig; customized: boolean; updatedAt: string | null }
+export interface PublicMetaResponse extends SiteProfileConfig { timezone: string; phase: string }

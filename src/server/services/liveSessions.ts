@@ -1,4 +1,5 @@
 import { and, desc, eq, gte } from "drizzle-orm";
+import { getSiteProfileConfig } from "./systemSettings";
 import { siteConfig } from "../../config/site.config";
 import type { LiveSessionDto } from "../../shared/types";
 import type { DbClient } from "../db";
@@ -64,8 +65,9 @@ export async function reconcileRoomSnapshot(database: DbClient, snapshot: RoomSn
 }
 export async function pollBilibiliLiveStatus(database: DbClient, options?: { roomId?: string; streamerUid?: string; nowMs?: number }): Promise<{ ok: boolean; liveStatus?: number; action: string; liveId?: string; error?: string }> {
   try {
-    const snapshot = await fetchBilibiliRoomStatus(options?.roomId);
-    if (snapshot.streamerUid !== (options?.streamerUid ?? siteConfig.streamerUid)) throw new Error("Bilibili room UID mismatch");
+    const { config: profile } = getSiteProfileConfig(database);
+    const snapshot = await fetchBilibiliRoomStatus(options?.roomId ?? profile.streamerRoomId);
+    if (snapshot.streamerUid !== (options?.streamerUid ?? profile.streamerUid)) throw new Error("Bilibili room UID mismatch");
     return { ok: true, liveStatus: snapshot.liveStatus, ...await reconcileRoomSnapshot(database, snapshot, options?.nowMs) };
   } catch (error) { return { ok: false, action: "error", error: error instanceof Error ? error.message : String(error) }; }
 }
@@ -78,6 +80,7 @@ export async function upsertLiveSessions(database: DbClient, records: unknown) {
   const list = Array.isArray(records) ? records : input?.items ?? input?.data?.lives ?? input?.lives;
   let imported = 0, updated = 0, skipped = 0;
   if (!Array.isArray(list)) return { imported, updated, skipped };
+  const { config: profile } = getSiteProfileConfig(database);
   for (const value of list) {
     if (!value || typeof value !== "object") { skipped++; continue; }
     const r = value as Record<string, unknown>;
@@ -90,14 +93,14 @@ export async function upsertLiveSessions(database: DbClient, records: unknown) {
     const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : null;
     const title = str(r.title)?.trim() ?? "", area = str(r.area);
     const { versions: _ignored, ...compactRaw } = r;
-    const row = { liveId: r.liveId, source: str(r.source) ?? "danmakus", streamerUid: str(r.streamerUid) ?? siteConfig.streamerUid, roomId: str(r.roomId), title, titleHistoryJson: Array.isArray(r.titleHistory) ? JSON.stringify(r.titleHistory) : old?.titleHistoryJson ?? JSON.stringify(title ? [{ title, area, at: startMs }] : []), parentArea: str(r.parentArea), area, coverUrl: str(r.coverUrl), startMs, stopMs, lastSeenMs: num(r.lastSeenMs), durationSec: isFinish && stopMs !== null ? Math.round((stopMs - startMs) / 1000) : null, ...localParts(startMs), isFinish: Number(isFinish), danmakusCount: num(r.danmakusCount), totalIncome: num(r.totalIncome), watchCount: num(r.watchCount), rawJson: JSON.stringify(compactRaw), createdAt: old?.createdAt ?? now, updatedAt: now };
+    const row = { liveId: r.liveId, source: str(r.source) ?? "danmakus", streamerUid: str(r.streamerUid) ?? profile.streamerUid, roomId: str(r.roomId) ?? profile.streamerRoomId, title, titleHistoryJson: Array.isArray(r.titleHistory) ? JSON.stringify(r.titleHistory) : old?.titleHistoryJson ?? JSON.stringify(title ? [{ title, area, at: startMs }] : []), parentArea: str(r.parentArea), area, coverUrl: str(r.coverUrl), startMs, stopMs, lastSeenMs: num(r.lastSeenMs), durationSec: isFinish && stopMs !== null ? Math.round((stopMs - startMs) / 1000) : null, ...localParts(startMs), isFinish: Number(isFinish), danmakusCount: num(r.danmakusCount), totalIncome: num(r.totalIncome), watchCount: num(r.watchCount), rawJson: JSON.stringify(compactRaw), createdAt: old?.createdAt ?? now, updatedAt: now };
     await database.insert(liveSessions).values(row).onConflictDoUpdate({ target: liveSessions.liveId, set: row });
     if (old) updated++; else imported++;
   }
   return { imported, updated, skipped };
 }
 export async function queryAdminLiveSessions(database: DbClient, params: { date?: string; dateFrom?: string; dateTo?: string; q?: string; limit?: number; streamerUid?: string; includeShort?: boolean } = {}): Promise<LiveSessionDto[]> {
-  const conditions = [eq(liveSessions.isFinish, 1), eq(liveSessions.streamerUid, params.streamerUid ?? siteConfig.streamerUid)];
+  const conditions = [eq(liveSessions.isFinish, 1), eq(liveSessions.streamerUid, params.streamerUid ?? getSiteProfileConfig(database).config.streamerUid)];
   if (!params.includeShort) conditions.push(gte(liveSessions.durationSec, 300));
   const rows = await database.select().from(liveSessions).where(and(...conditions)).orderBy(desc(liveSessions.startMs));
   const existing = new Map((await database.select({ id: streams.id, liveId: streams.externalLiveId }).from(streams)).map(r => [r.liveId, r.id]));

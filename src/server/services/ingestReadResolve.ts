@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
-import { siteConfig } from "../../config/site.config";
+import { getSiteProfileConfig } from "./systemSettings";
 import { normalizeBvid } from "../../shared/bilibili";
 import { stripBilibiliImageParams } from "../../shared/bilibiliImage";
 import { buildWorkSearchText } from "../../shared/searchText";
@@ -37,6 +37,7 @@ async function getBlocked(db: DbClient) {
 }
 
 export async function getIngestContext(db: DbClient, options: { recentDays: number; nowMs?: number }) {
+  const { config: profile } = getSiteProfileConfig(db);
   const cutoffDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" })
     .format(new Date((options.nowMs ?? Date.now()) - options.recentDays * 86_400_000));
   const { uids, bvids, blockedUids } = await getBlocked(db);
@@ -74,7 +75,7 @@ export async function getIngestContext(db: DbClient, options: { recentDays: numb
   for (const row of clipRows) if (row.availability === "active" && row.uploaderUid && !blockedUids.has(row.uploaderUid))
     clipperHistoryCounts[row.uploaderUid] = (clipperHistoryCounts[row.uploaderUid] ?? 0) + 1;
   return {
-    streamer: { uid: siteConfig.streamerUid, roomId: siteConfig.streamerRoomId, name: siteConfig.streamerName },
+    streamer: { uid: profile.streamerUid, roomId: profile.streamerRoomId, name: profile.streamerName },
     trackedUps: ups, blocklist: { uids, bvids }, works: workSummaries, recentStreams,
     existingClipBvids: clipRows.map(row => row.bvid), clipperHistoryCounts,
     settings: { streamQuickTags: (await getStreamQuickTags(db)).config, clipFilterConfig: resolveEffectiveClipFilterConfig((await getClipFilterConfig(db)).config) },
@@ -106,14 +107,14 @@ export function selectHighConfidenceWorkCandidate(items: WorkLookupCandidate[], 
   return { match: winners[0].item, reason: null, topCandidates: domainItems.slice(0, 5) };
 }
 
-export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean; isCommentary?: boolean }>; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null }) {
+export async function resolveIngestWorks(db: DbClient, input: { candidates: Array<CandidateInput & { autoCreate?: boolean; isCommentary?: boolean }>; tmdbToken?: string | null; igdbClientId?: string | null; igdbClientSecret?: string | null; steamGridDbApiKey?: string | null }) {
   const config = (await getWorkLookupConfig(db)).config;
   const resolved: Array<{ queryTitle: string; workId: string; created: boolean; title: string; category: WorkCategory; isCommentary: boolean; externalRef: string }> = [];
   const unresolved: Array<{ queryTitle: string; reason: string; topCandidates: WorkLookupCandidate[] }> = [];
   for (const candidate of input.candidates) {
     const hint = candidate.seasonHint?.trim();
     const trimmedQuery = candidate.queryTitle.trim();
-    const lookup = async (query: string) => selectHighConfidenceWorkCandidate((await lookupExternalWorks({ query, category: candidate.category, tmdbToken: input.tmdbToken, igdbClientId: input.igdbClientId, igdbClientSecret: input.igdbClientSecret, config })).items, { ...candidate, queryTitle: trimmedQuery });
+    const lookup = async (query: string) => selectHighConfidenceWorkCandidate((await lookupExternalWorks({ query, category: candidate.category, tmdbToken: input.tmdbToken, igdbClientId: input.igdbClientId, igdbClientSecret: input.igdbClientSecret, steamGridDbApiKey: input.steamGridDbApiKey, config })).items, { ...candidate, queryTitle: trimmedQuery });
     let selection = await lookup(hint && !trimmedQuery.includes(hint) ? `${trimmedQuery} ${hint}` : trimmedQuery);
     if (!selection.match && hint && !trimmedQuery.includes(hint)) selection = await lookup(trimmedQuery);
     const match = selection.match;

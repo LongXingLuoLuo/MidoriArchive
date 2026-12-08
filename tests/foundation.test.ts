@@ -5,7 +5,7 @@ import { describe, expect, it, mock } from "bun:test";
 import { siteConfig } from "../src/config/site.config";
 import { app, createServerApp } from "../src/server/index";
 import { createTestDb } from "./helpers/testDb";
-import type { ThemeId } from "../src/shared/types";
+import type { PublicMetaResponse, ThemeId } from "../src/shared/types";
 import { getThemeSnapshot, setThemeStore, subscribeTheme, toggleThemeStore } from "../src/web/hooks/useTheme";
 
 describe("foundation", () => {
@@ -51,12 +51,17 @@ describe("foundation", () => {
     const missing = await app.request("/api/health", undefined, {});
     expect(missing.status).toBe(503);
     expect(await missing.json()).toMatchObject({ ok: false, runtime: "bun", db: "error", error: expect.any(String) });
-    const meta = await app.request("/api/public/meta", undefined, {});
-    expect(meta.status).toBe(200);
-    expect(await meta.json()).toEqual({
+    const defaultMeta: PublicMetaResponse = {
       name: siteConfig.name, subtitle: siteConfig.subtitle, streamerName: siteConfig.streamerName,
       timezone: siteConfig.timezone, phase: siteConfig.phase, defaultTheme: siteConfig.defaultTheme,
-    });
+      streamerUid: siteConfig.streamerUid, streamerRoomId: siteConfig.streamerRoomId,
+      disclaimer: siteConfig.disclaimer, repositoryUrl: siteConfig.repositoryUrl,
+    };
+    for (const bindings of [{ db: test.db, sqlite: test.sqlite }, {}]) {
+      const meta = await app.request("/api/public/meta", undefined, bindings);
+      expect(meta.status).toBe(200);
+      expect(await meta.json()).toEqual(defaultMeta);
+    }
     const notFound = await app.request("/api/unknown", undefined, {});
     expect(notFound.status).toBe(404);
     expect(await notFound.json()).toEqual({ ok: false, error: "Not Found" });

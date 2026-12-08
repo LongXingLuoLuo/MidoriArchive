@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { Hono, type Context } from "hono";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
@@ -31,6 +32,12 @@ import type { AdminAuditTargetType } from "../../shared/types";
 import { aboutPageConfigSchema, getAboutPageConfig, saveAboutPageConfig, resetAboutPageConfig } from "../services/siteSettings";
 import { getVideoSourcePriorityConfig, resetVideoSourcePriorityConfig, saveVideoSourcePriorityConfig, videoSourcePriorityConfigSchema } from "../services/siteSettings";
 import { AboutAssetError, parseAboutAssetForm, saveAboutAsset } from "../services/aboutAssets";
+import { clearImageCache, getImageCacheStats } from "../services/mediaProxy";
+import {
+  getEffectiveImageCacheMaxBytes, getSiteProfileConfig, invalidateImageCacheLimit, resetSiteProfileConfig,
+  resolveEffectiveRuntimeOpsConfig, resolveEffectiveWorkLookupSecrets, runtimeOpsConfigPatchSchema,
+  saveRuntimeOpsConfig, saveSiteProfileConfig, saveWorkLookupSecrets, siteProfileConfigSchema, workLookupSecretsPatchSchema,
+} from "../services/systemSettings";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => getRequestDb(c)!;
@@ -454,6 +461,93 @@ adminRoutes.use("*", async (c, next) => { if (!getRequestDb(c)) return c.json({ 
 adminRoutes.use("/settings", requireOwner);
 adminRoutes.use("/settings/*", requireOwner);
 
+adminRoutes.get("/settings/work-lookup/secrets", c => {
+  return c.json({ ok: true, ...resolveEffectiveWorkLookupSecrets(db(c), getRuntimeEnv(c)).view });
+});
+adminRoutes.put("/settings/work-lookup/secrets", async c => {
+  const patch = await body(c, workLookupSecretsPatchSchema);
+  const database = db(c), env = getRuntimeEnv(c);
+  const { runtime, view } = database.transaction(tx => {
+    const result = saveWorkLookupSecrets(tx, env, patch);
+    audit(c, "settings.update", "settings", "work-lookup/secrets", "作品检索凭据", undefined, tx);
+    return result;
+  });
+  const scheduler = env.archiveSyncScheduler;
+  if (scheduler) {
+    const { tmdbApiToken: tmdbToken, ...credentials } = runtime;
+    scheduler.reload({ ...scheduler.getConfig(), ...credentials, tmdbToken });
+  }
+  return c.json({ ok: true, ...view });
+});
+adminRoutes.get("/settings/runtime-ops", c => {
+  return c.json({ ok: true, ...resolveEffectiveRuntimeOpsConfig(db(c), getRuntimeEnv(c)).view });
+});
+adminRoutes.put("/settings/runtime-ops", async c => {
+  const patch = await body(c, runtimeOpsConfigPatchSchema);
+  const database = db(c), env = getRuntimeEnv(c);
+  const { runtime, view } = database.transaction(tx => {
+    let result: ReturnType<typeof saveRuntimeOpsConfig>;
+    try {
+      result = saveRuntimeOpsConfig(tx, env, patch);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw new ApiError(400, error.issues[0]?.message ?? "Invalid request body", error.issues);
+      }
+      throw error;
+    }
+    audit(c, "settings.update", "settings", "runtime-ops", "运行配置", undefined, tx);
+    return result;
+  });
+  invalidateImageCacheLimit(database);
+  env.livePollScheduler?.reload({ enabled: runtime.livePollEnabled, intervalMs: runtime.livePollIntervalMs });
+  return c.json({ ok: true, ...view });
+});
+
+const imageCachePruneSchema = z.object({ mode: z.enum(["limit", "all"]).default("limit") }).strict();
+function imageCacheOptions(c: Context<AppEnv>) {
+  const env = getRuntimeEnv(c);
+  return {
+    dir: join(env.DATA_DIR ?? process.env.DATA_DIR ?? "./data", "image-cache"),
+    maxBytes: getEffectiveImageCacheMaxBytes(db(c), env),
+  };
+}
+adminRoutes.get("/settings/image-cache/stats", async c => {
+  const { dir, maxBytes } = imageCacheOptions(c);
+  return c.json({ ok: true, ...await getImageCacheStats(dir, maxBytes) });
+});
+adminRoutes.post("/settings/image-cache/prune", async c => {
+  const { mode } = await body(c, imageCachePruneSchema);
+  const { dir, maxBytes } = imageCacheOptions(c);
+  let result: Awaited<ReturnType<typeof clearImageCache>> | undefined;
+  try {
+    result = await clearImageCache(dir, maxBytes, mode);
+    return c.json({ ok: true, ...result });
+  } finally {
+    audit(c, "settings.prune", "settings", "image-cache", "海外图片缓存", result
+      ? { mode, status: "success", removedFiles: result.removedFiles, freedBytes: result.freedBytes }
+      : { mode, status: "failed" });
+  }
+});
+
+adminRoutes.get("/settings/site-profile", c => c.json({ ok: true, ...getSiteProfileConfig(db(c)) }));
+adminRoutes.put("/settings/site-profile", async c => {
+  const patch = await body(c, siteProfileConfigSchema);
+  const result = db(c).transaction(tx => {
+    const saved = saveSiteProfileConfig(tx, patch);
+    audit(c, "settings.update", "settings", "site-profile", "站点基础身份", undefined, tx);
+    return saved;
+  });
+  return c.json({ ok: true, ...result });
+});
+adminRoutes.delete("/settings/site-profile", c => {
+  const result = db(c).transaction(tx => {
+    const reset = resetSiteProfileConfig(tx);
+    audit(c, "settings.reset", "settings", "site-profile", "站点基础身份", undefined, tx);
+    return reset;
+  });
+  return c.json({ ok: true, ...result });
+});
+
 adminRoutes.get("/settings/about-page", async c => c.json({ ok: true, ...await getAboutPageConfig(db(c)) }));
 adminRoutes.put("/settings/about-page", async c => {
   const result = await saveAboutPageConfig(db(c), await body(c, aboutPageConfigSchema));
@@ -534,10 +628,10 @@ adminRoutes.get("/works", async c => {
 adminRoutes.get("/works/lookup", async c => {
   const query = c.req.query("q")?.trim(); if (!query) invalid("Query is required");
   const parsed = z.enum([...WORK_CATEGORY_VALUES, "all"]).safeParse(c.req.query("category")?.trim() || "all"); if (!parsed.success) invalid("Invalid work category");
-  const env = getRuntimeEnv(c);
-  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken: env.TMDB_API_TOKEN, igdbClientId: env.IGDB_CLIENT_ID ?? process.env.IGDB_CLIENT_ID, igdbClientSecret: env.IGDB_CLIENT_SECRET ?? process.env.IGDB_CLIENT_SECRET, steamGridDbApiKey: env.STEAMGRIDDB_API_KEY ?? process.env.STEAMGRIDDB_API_KEY, config: (await getWorkLookupConfig(db(c))).config });
+  const { runtime: { tmdbApiToken: tmdbToken, ...credentials } } = resolveEffectiveWorkLookupSecrets(db(c), getRuntimeEnv(c));
+  const result = await lookupExternalWorks({ query, category: parsed.data, tmdbToken, ...credentials, config: (await getWorkLookupConfig(db(c))).config });
   const rows = await db(c).select({ id: works.id, externalRef: works.externalRef }).from(works);
-  return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef && [item.externalRef, ...(item.alternateRefs ?? [])].includes(row.externalRef))?.id ?? null })), tmdbConfigured: !!env.TMDB_API_TOKEN?.trim(), warnings: result.warnings });
+  return c.json({ ok: true, items: result.items.map(item => ({ ...item, existingWorkId: rows.find(row => row.externalRef && [item.externalRef, ...(item.alternateRefs ?? [])].includes(row.externalRef))?.id ?? null })), tmdbConfigured: Boolean(tmdbToken), warnings: result.warnings });
 });
 async function createWork(database: DbClient, data: z.infer<typeof workSchema>) {
   if (!isWorkStatusAllowed(data.category, data.status ?? "in_progress")) invalid("该分类不支持当前状态，请同时调整状态");
@@ -564,11 +658,9 @@ adminRoutes.post("/works/batch", async c => {
 adminRoutes.post("/works", async c => { const item = await createWork(db(c), await body(c, workSchema)); audit(c, "work.create", "work", item.id, item.title, { category: item.category }); return c.json({ ok: true, item }, 201); });
 adminRoutes.get("/works/:id/artwork", async c => {
   const work = await getWorkDto(db(c), c.req.param("id")); if (!work) missing();
-  const env = getRuntimeEnv(c);
+  const { runtime: { tmdbApiToken: tmdbToken, ...credentials } } = resolveEffectiveWorkLookupSecrets(db(c), getRuntimeEnv(c));
   return c.json({ ok: true, item: await lookupWorkArtwork({ title: work.title, aliases: work.aliases, category: work.category, externalRef: work.externalRef,
-    query: c.req.query("q")?.trim() || undefined, tmdbToken: env.TMDB_API_TOKEN,
-    igdbClientId: env.IGDB_CLIENT_ID ?? process.env.IGDB_CLIENT_ID, igdbClientSecret: env.IGDB_CLIENT_SECRET ?? process.env.IGDB_CLIENT_SECRET,
-    steamGridDbApiKey: env.STEAMGRIDDB_API_KEY ?? process.env.STEAMGRIDDB_API_KEY, config: (await getWorkLookupConfig(db(c))).config }) });
+    query: c.req.query("q")?.trim() || undefined, tmdbToken, ...credentials, config: (await getWorkLookupConfig(db(c))).config }) });
 });
 adminRoutes.get("/works/:id", async c => { const item = await getWorkDto(db(c), c.req.param("id")); if (!item) missing(); return c.json({ ok: true, item }); });
 adminRoutes.patch("/works/:id", async c => {

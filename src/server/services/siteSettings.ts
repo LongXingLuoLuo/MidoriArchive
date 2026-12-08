@@ -7,6 +7,7 @@ import { siteSettings } from "../db/schema";
 import { CLIP_SCORING_DEFAULTS } from "../../shared/types";
 import { DEFAULT_ABOUT_PAGE_CONFIG } from "../../config/site.config";
 import type { AboutPageConfig } from "../../shared/types";
+import { getSiteProfileConfig } from "./systemSettings";
 
 export const ABOUT_PAGE_CONFIG_KEY = "about_page_config";
 const aboutText = z.string().trim().max(10000);
@@ -27,8 +28,18 @@ export const aboutPageConfigSchema = z.object({
   optOutTitle: aboutShort, optOutNotice: aboutText, optOutHideTitle: aboutShort, optOutHideDesc: aboutText,
   optOutRemoveTitle: aboutShort, optOutRemoveDesc: aboutText, disclaimer: aboutText, license: aboutShort, repositoryUrl: aboutUrl,
 }).strict();
-export function mergeAboutPageConfig(raw: unknown): AboutPageConfig {
-  const result = structuredClone(DEFAULT_ABOUT_PAGE_CONFIG);
+export function mergeAboutPageConfig(raw: unknown, profile = getSiteProfileConfig().config): AboutPageConfig {
+  const result = {
+    ...structuredClone(DEFAULT_ABOUT_PAGE_CONFIG),
+    pageTitle: profile.name,
+    pageSubtitle: profile.subtitle,
+    streamerName: profile.streamerName,
+    introBody: DEFAULT_ABOUT_PAGE_CONFIG.introBody.replace(siteConfig.streamerName, () => profile.streamerName),
+    streamerUid: profile.streamerUid,
+    streamerRoomId: profile.streamerRoomId,
+    disclaimer: profile.disclaimer,
+    repositoryUrl: profile.repositoryUrl,
+  };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
   for (const key of Object.keys(aboutPageConfigSchema.shape) as Array<keyof AboutPageConfig>) {
     const parsed = aboutPageConfigSchema.shape[key].safeParse((raw as Record<string, unknown>)[key]);
@@ -40,7 +51,7 @@ export async function getAboutPageConfig(db: DbClient) {
   const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, ABOUT_PAGE_CONFIG_KEY));
   let raw: unknown = null;
   if (row) try { raw = JSON.parse(row.valueJson); } catch { /* fallback */ }
-  return { config: mergeAboutPageConfig(raw), customized: !!row, updatedAt: row?.updatedAt ?? null };
+  return { config: mergeAboutPageConfig(raw, getSiteProfileConfig(db).config), customized: !!row, updatedAt: row?.updatedAt ?? null };
 }
 export async function saveAboutPageConfig(db: DbClient, raw: unknown) {
   const config = aboutPageConfigSchema.parse(raw);
@@ -51,7 +62,7 @@ export async function saveAboutPageConfig(db: DbClient, raw: unknown) {
 }
 export async function resetAboutPageConfig(db: DbClient) {
   await db.delete(siteSettings).where(eq(siteSettings.key, ABOUT_PAGE_CONFIG_KEY));
-  return { config: mergeAboutPageConfig(null), customized: false, updatedAt: null };
+  return { config: mergeAboutPageConfig(null, getSiteProfileConfig(db).config), customized: false, updatedAt: null };
 }
 
 export const WORK_LOOKUP_CONFIG_KEY = "work_lookup_config";

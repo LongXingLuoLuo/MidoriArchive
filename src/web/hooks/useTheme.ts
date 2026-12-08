@@ -13,6 +13,16 @@ function normalizeStoredTheme(value: unknown): ThemeId | null {
   return null;
 }
 
+let defaultThemePreference: ThemeId = siteConfig.defaultTheme;
+
+function hasStoredThemePreference(): boolean {
+  try {
+    return normalizeStoredTheme(localStorage.getItem(THEME_STORAGE_KEY)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function readTheme(): ThemeId {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -33,7 +43,7 @@ function readTheme(): ThemeId {
   if (typeof document !== "undefined" && isThemeId(document.documentElement.dataset.theme)) {
     return document.documentElement.dataset.theme;
   }
-  return siteConfig.defaultTheme;
+  return defaultThemePreference;
 }
 
 let currentTheme = readTheme();
@@ -71,6 +81,14 @@ export function setThemeStore(next: ThemeId): void {
   if (changed) listeners.forEach((listener) => listener());
 }
 
+export function syncDefaultTheme(nextDefault: ThemeId): void {
+  if (!isThemeId(nextDefault)) return;
+  defaultThemePreference = nextDefault;
+  if (!hasStoredThemePreference()) {
+    applyTheme(nextDefault);
+  }
+}
+
 export function toggleThemeStore(): void {
   setThemeStore(currentTheme === "dark" ? "light" : "dark");
 }
@@ -79,7 +97,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
     if (event.newValue === null) {
-      applyTheme(siteConfig.defaultTheme);
+      applyTheme(defaultThemePreference);
     } else {
       const normalized = normalizeStoredTheme(event.newValue);
       if (normalized) applyTheme(normalized);

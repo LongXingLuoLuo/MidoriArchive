@@ -14,11 +14,13 @@ import {
   Bot,
   ChevronRight,
   Database,
+  Globe,
   ListOrdered,
   Loader2,
   Plus,
   Radio,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Tag,
   X,
@@ -74,7 +76,10 @@ import {
 } from "@/web/pages/admin/adminUtils";
 import { ArchiveSyncSettingsPanel } from "./ArchiveSyncSettingsPanel";
 import { IncompleteVideoScanPanel } from "./IncompleteVideoScanPanel";
+import { RuntimeOpsSettingsPanel } from "./RuntimeOpsSettingsPanel";
+import { SiteProfileSettingsPanel } from "./SiteProfileSettingsPanel";
 import { TrackerOpsPanel } from "./TrackerOpsPanel";
+import { WorkLookupSecretsCard } from "./WorkLookupSecretsCard";
 
 interface ClipFormState {
   minDurationSec: string;
@@ -106,24 +111,48 @@ interface ClipFormErrors {
   newKeyword?: string;
 }
 
-type SettingsSection = "tags" | "clip" | "lookup" | "video-priority" | "automation" | "tracker";
-type ResetTarget = Exclude<SettingsSection, "automation" | "tracker"> | null;
+type SettingsSection =
+  | "site-profile"
+  | "tags"
+  | "clip"
+  | "lookup"
+  | "video-priority"
+  | "automation"
+  | "runtime-ops"
+  | "tracker";
+type ResetTarget =
+  | Exclude<
+      SettingsSection,
+      "site-profile" | "automation" | "runtime-ops" | "tracker"
+    >
+  | null;
 
 const SETTINGS_SECTIONS: readonly {
   id: SettingsSection;
   label: string;
   icon: LucideIcon;
 }[] = [
+  { id: "site-profile", label: "站点基础", icon: Globe },
   { id: "tags", label: "直播快捷标签", icon: Tag },
   { id: "clip", label: "切片过滤规则", icon: SlidersHorizontal },
   { id: "lookup", label: "外部作品库检索", icon: Database },
   { id: "video-priority", label: "录播源与体检", icon: ListOrdered },
   { id: "automation", label: "自动采集与网关", icon: Bot },
+  { id: "runtime-ops", label: "运行与安全", icon: ShieldCheck },
   { id: "tracker", label: "国内节点运维", icon: Radio },
 ];
 
 function parseSettingsSection(raw: string | null): SettingsSection {
-  if (raw === "clip" || raw === "lookup" || raw === "tags" || raw === "video-priority" || raw === "automation" || raw === "tracker") {
+  if (
+    raw === "site-profile" ||
+    raw === "clip" ||
+    raw === "lookup" ||
+    raw === "tags" ||
+    raw === "video-priority" ||
+    raw === "automation" ||
+    raw === "runtime-ops" ||
+    raw === "tracker"
+  ) {
     return raw;
   }
   return "tags";
@@ -273,6 +302,11 @@ export function SettingsManager() {
   // 恢复默认二次确认 AlertDialog
   const [resetTarget, setResetTarget] = useState<ResetTarget>(null);
   const [resetting, setResetting] = useState(false);
+
+  // 子面板未保存状态汇总
+  const [siteProfileDirty, setSiteProfileDirty] = useState(false);
+  const [runtimeOpsDirty, setRuntimeOpsDirty] = useState(false);
+  const [lookupSecretsDirty, setLookupSecretsDirty] = useState(false);
 
   const loadPriority = useCallback(async (signal?: AbortSignal) => {
     setPriorityLoadError(null);
@@ -439,11 +473,13 @@ export function SettingsManager() {
   );
   const priorityBusy = savingPriority || (resetting && resetTarget === "video-priority");
   const dirtyBySection: Record<SettingsSection, boolean> = {
+    "site-profile": siteProfileDirty,
     tags: tagsDirty,
     clip: clipDirty,
-    lookup: false,
+    lookup: lookupSecretsDirty,
     "video-priority": priorityDirty,
     automation: false,
+    "runtime-ops": runtimeOpsDirty,
     tracker: false,
   };
 
@@ -1029,6 +1065,18 @@ export function SettingsManager() {
 
         {/* 右侧单组设置面板 */}
         <div className="min-w-0">
+          {/* 分组 0：站点基础身份 */}
+          {activeSection === "site-profile" ? (
+            <div
+              id="settings-panel-site-profile"
+              role="tabpanel"
+              aria-labelledby="settings-tab-site-profile"
+              className="min-w-0"
+            >
+              <SiteProfileSettingsPanel onDirtyChange={setSiteProfileDirty} />
+            </div>
+          ) : null}
+
           {/* 分组 1：直播快捷标签 */}
           {activeSection === "tags" ? (
             <section
@@ -1796,12 +1844,15 @@ export function SettingsManager() {
 
           {/* 分组 3：外部作品库检索配置 */}
           {activeSection === "lookup" && lookupMeta ? (
-            <section
+            <div
               id="settings-panel-lookup"
               role="tabpanel"
               aria-labelledby="settings-tab-lookup"
-              className="rounded-card border border-line bg-surface overflow-hidden min-w-0"
+              className="space-y-4 min-w-0"
             >
+              <WorkLookupSecretsCard onDirtyChange={setLookupSecretsDirty} />
+
+              <section className="rounded-card border border-line bg-surface overflow-hidden min-w-0">
               <div className="px-5 py-4 border-b border-line flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1954,6 +2005,7 @@ export function SettingsManager() {
                 <span className="text-xs text-ink-muted">开关切换即时生效</span>
               </div>
             </section>
+            </div>
           ) : null}
           <div
             id="settings-panel-video-priority"
@@ -2059,6 +2111,17 @@ export function SettingsManager() {
               className="min-w-0"
             >
               <ArchiveSyncSettingsPanel />
+            </div>
+          ) : null}
+
+          {activeSection === "runtime-ops" ? (
+            <div
+              id="settings-panel-runtime-ops"
+              role="tabpanel"
+              aria-labelledby="settings-tab-runtime-ops"
+              className="min-w-0"
+            >
+              <RuntimeOpsSettingsPanel onDirtyChange={setRuntimeOpsDirty} />
             </div>
           ) : null}
 

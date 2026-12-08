@@ -3,11 +3,13 @@ import type { Context } from "hono";
 import type { AdminUser } from "../shared/types";
 import type { DbClient } from "./db";
 import type { ArchiveSyncScheduler } from "./services/archiveSync";
+import type { LivePollScheduler } from "./services/livePollScheduler";
 
 export interface AppBindings {
   db?: DbClient;
   sqlite?: Database;
   archiveSyncScheduler?: ArchiveSyncScheduler;
+  livePollScheduler?: LivePollScheduler;
   PORT?: string;
   DATA_DIR?: string;
   NODE_ENV?: string;

@@ -298,6 +298,7 @@ export async function runArchiveSyncOnce(
             tmdbToken: config.tmdbToken,
             igdbClientId: config.igdbClientId,
             igdbClientSecret: config.igdbClientSecret,
+            steamGridDbApiKey: config.steamGridDbApiKey,
           });
           unresolved.push(...resolved.unresolved);
           for (const w of resolved.resolved) {

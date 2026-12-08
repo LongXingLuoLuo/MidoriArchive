@@ -1,15 +1,22 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
-import { siteConfig } from "../../config/site.config";
+import { getSiteProfileConfig, resolveEffectiveRuntimeOpsConfig } from "../services/systemSettings";
 import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
 import { reconcileRoomSnapshot } from "../services/liveSessions";
 
 export const ingestRoutes = new Hono<AppEnv>();
 
 ingestRoutes.use("*", async (c, next) => {
-  const token = getRuntimeEnv(c).LIVE_INGEST_TOKEN;
+  const db = getRequestDb(c);
+  const env = getRuntimeEnv(c);
+  const token = db ? resolveEffectiveRuntimeOpsConfig(db, env).runtime.liveIngestToken : env.LIVE_INGEST_TOKEN;
   if (!token) return c.json({ ok: false, error: "Webhook token is not configured" }, 503);
-  if (c.req.header("Authorization") !== `Bearer ${token}`) return c.json({ ok: false, error: "Unauthorized" }, 401);
-  if (!getRequestDb(c)) return c.json({ ok: false, error: "Database is not configured" }, 503);
+  const presentedToken = c.req.header("Authorization")?.match(/^Bearer (.+)$/)?.[1];
+  if (!presentedToken || !timingSafeEqual(
+    createHash("sha256").update(token).digest(),
+    createHash("sha256").update(presentedToken).digest(),
+  )) return c.json({ ok: false, error: "Unauthorized" }, 401);
+  if (!db) return c.json({ ok: false, error: "Database is not configured" }, 503);
   await next();
 });
 
@@ -31,10 +38,12 @@ ingestRoutes.post("/live-webhook", async c => {
         : Date.now();
   if (!Number.isFinite(timestamp)) return c.json({ ok: false, error: "Invalid timestamp" }, 400);
   const text = (v: unknown) => (typeof v === "string" && v ? v : null);
-  const result = await reconcileRoomSnapshot(getRequestDb(c)!, {
+  const db = getRequestDb(c)!;
+  const { config: profile } = getSiteProfileConfig(db);
+  const result = await reconcileRoomSnapshot(db, {
     liveStatus: event === "live_end" ? 0 : 1,
-    streamerUid: String(d.streamerUid ?? siteConfig.streamerUid),
-    roomId: String(d.RoomId ?? d.roomId ?? siteConfig.streamerRoomId),
+    streamerUid: String(d.streamerUid ?? profile.streamerUid),
+    roomId: String(d.RoomId ?? d.roomId ?? profile.streamerRoomId),
     title: text(d.Title ?? d.title) ?? "",
     area: text(d.AreaNameChild ?? d.area),
     parentArea: text(d.AreaNameParent ?? d.parentArea),

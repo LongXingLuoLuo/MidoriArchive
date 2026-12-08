@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { siteConfig } from "../../config/site.config";
+import { getSiteProfileConfig } from "./systemSettings";
 import type { DbClient } from "../db";
 import { siteSettings } from "../db/schema";
 import type { AppBindings } from "../env";
@@ -440,7 +440,7 @@ export async function syncLivesFromTracker(
   client: TrackerOpsClient,
   input: TrackerSyncLivesInput = {},
 ): Promise<{ uid: string; fetched: number; imported: number; updated: number; skipped: number }> {
-  const uid = input.uid || siteConfig.streamerUid;
+  const uid = input.uid || getSiteProfileConfig(db).config.streamerUid;
   const items = await client.fetchChannelLives(uid, {
     date: input.date,
     q: input.q,

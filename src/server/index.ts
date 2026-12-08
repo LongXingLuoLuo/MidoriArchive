@@ -22,6 +22,7 @@ import { suggestionsRoutes } from "./routes/suggestions";
 import { startLivePollScheduler } from "./services/livePollScheduler";
 import { ArchiveSyncScheduler, resolveEffectiveArchiveSyncSettings } from "./services/archiveSync";
 import { pruneImageCache } from "./services/mediaProxy";
+import { getSiteProfileConfig, resolveEffectiveRuntimeOpsConfig } from "./services/systemSettings";
 
 export function createServerApp(options?: { db?: DbClient; sqlite?: Database; env?: Partial<AppBindings>; staticDir?: string }) {
   const app = new Hono<AppEnv>();
@@ -45,8 +46,8 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
   app.route("/api/suggestions", suggestionsRoutes);
   app.get("/api/public/meta", (c) => {
     const response: PublicMetaResponse = {
-      name: siteConfig.name, subtitle: siteConfig.subtitle, streamerName: siteConfig.streamerName,
-      timezone: siteConfig.timezone, phase: siteConfig.phase, defaultTheme: siteConfig.defaultTheme,
+      ...getSiteProfileConfig(getRequestDb(c)).config,
+      timezone: siteConfig.timezone, phase: siteConfig.phase,
     };
     return c.json(response);
   });
@@ -85,17 +86,17 @@ export const app = createServerApp();
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? "3080");
   const dataDir = process.env.DATA_DIR ?? "./data";
-  const imageCacheMaxMb = Number(process.env.IMAGE_CACHE_MAX_MB);
-  const imageCacheMaxBytes = (Number.isFinite(imageCacheMaxMb) && imageCacheMaxMb > 0 ? imageCacheMaxMb : 1024) * 1024 * 1024;
-  void pruneImageCache(join(dataDir, "image-cache"), imageCacheMaxBytes);
   const { db, sqlite, close } = createSqliteConnection(join(dataDir, "midori.sqlite"));
   runMigrations(db);
+  const { runtime: ops } = resolveEffectiveRuntimeOpsConfig(db, process.env);
+  const livePollScheduler = startLivePollScheduler(db, { enabled: ops.livePollEnabled, intervalMs: ops.livePollIntervalMs });
+  void pruneImageCache(join(dataDir, "image-cache"), ops.imageCacheMaxBytes).catch(error => console.error("[image-cache:prune]", error));
   const { runtime: archiveSyncConfig } = await resolveEffectiveArchiveSyncSettings(db, process.env as AppBindings);
   const archiveSyncScheduler = new ArchiveSyncScheduler({ db, config: archiveSyncConfig });
   const serverApp = createServerApp({
     db,
     sqlite,
-    env: { ...(process.env as AppBindings), archiveSyncScheduler },
+    env: { ...(process.env as AppBindings), archiveSyncScheduler, livePollScheduler },
     staticDir: join(process.cwd(), "dist", "client"),
   });
   const server = Bun.serve({
@@ -105,13 +106,12 @@ if (import.meta.main) {
     },
   });
   console.log(`MidoriArchive listening on http://localhost:${server.port}`);
-  const scheduler = process.env.ENABLE_LIVE_POLL_CRON !== "false" ? startLivePollScheduler(db) : undefined;
   archiveSyncScheduler.start();
   let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    scheduler?.stop();
+    livePollScheduler.stop();
     void archiveSyncScheduler.stop().finally(() => {
       server.stop();
       close();

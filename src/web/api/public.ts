@@ -2,6 +2,7 @@ import { buildBilibiliUrl, formatSeconds, normalizeBvid } from "@/shared/bilibil
 import { DEFAULT_ABOUT_PAGE_CONFIG, getWorkStatusLabel, siteConfig } from "@/config/site.config";
 import type {
   PublicAboutDto,
+  PublicMetaResponse,
   PublicStreamDetailDto,
   PublicStreamListResponse,
   PublicWorkDetailDto,
@@ -155,6 +156,70 @@ export async function fetchPublicStreamDetail(
     signal,
   );
   return payload.item;
+}
+
+export const FALLBACK_PUBLIC_META: PublicMetaResponse = {
+  name: siteConfig.name,
+  subtitle: siteConfig.subtitle,
+  streamerName: siteConfig.streamerName,
+  streamerUid: siteConfig.streamerUid,
+  streamerRoomId: siteConfig.streamerRoomId,
+  defaultTheme: siteConfig.defaultTheme,
+  disclaimer: siteConfig.disclaimer,
+  repositoryUrl: siteConfig.repositoryUrl,
+  timezone: siteConfig.timezone,
+  phase: siteConfig.phase,
+};
+
+export async function fetchPublicMeta(
+  signal?: AbortSignal,
+): Promise<PublicMetaResponse> {
+  const payload = await requestJson<Partial<PublicMetaResponse>>(
+    "/api/public/meta",
+    signal,
+  );
+  return {
+    name:
+      typeof payload.name === "string" && payload.name.trim()
+        ? payload.name
+        : FALLBACK_PUBLIC_META.name,
+    subtitle:
+      typeof payload.subtitle === "string"
+        ? payload.subtitle
+        : FALLBACK_PUBLIC_META.subtitle,
+    streamerName:
+      typeof payload.streamerName === "string" && payload.streamerName.trim()
+        ? payload.streamerName
+        : FALLBACK_PUBLIC_META.streamerName,
+    streamerUid:
+      typeof payload.streamerUid === "string" && payload.streamerUid.trim()
+        ? payload.streamerUid
+        : FALLBACK_PUBLIC_META.streamerUid,
+    streamerRoomId:
+      typeof payload.streamerRoomId === "string" && payload.streamerRoomId.trim()
+        ? payload.streamerRoomId
+        : FALLBACK_PUBLIC_META.streamerRoomId,
+    defaultTheme:
+      payload.defaultTheme === "dark" || payload.defaultTheme === "light"
+        ? payload.defaultTheme
+        : FALLBACK_PUBLIC_META.defaultTheme,
+    disclaimer:
+      typeof payload.disclaimer === "string"
+        ? payload.disclaimer
+        : FALLBACK_PUBLIC_META.disclaimer,
+    repositoryUrl:
+      typeof payload.repositoryUrl === "string"
+        ? payload.repositoryUrl
+        : FALLBACK_PUBLIC_META.repositoryUrl,
+    timezone:
+      typeof payload.timezone === "string" && payload.timezone.trim()
+        ? payload.timezone
+        : FALLBACK_PUBLIC_META.timezone,
+    phase:
+      typeof payload.phase === "string" && payload.phase.trim()
+        ? payload.phase
+        : FALLBACK_PUBLIC_META.phase,
+  };
 }
 
 export const FALLBACK_PUBLIC_ABOUT: PublicAboutDto = {

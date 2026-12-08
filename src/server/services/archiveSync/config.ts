@@ -20,6 +20,7 @@ export interface ArchiveSyncConfig {
   tmdbToken: string | null;
   igdbClientId: string | null;
   igdbClientSecret: string | null;
+  steamGridDbApiKey: string | null;
 }
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -50,5 +51,6 @@ export function loadArchiveSyncConfig(env: Partial<AppBindings> = process.env): 
     tmdbToken: env.TMDB_API_TOKEN?.trim() || null,
     igdbClientId: env.IGDB_CLIENT_ID?.trim() || null,
     igdbClientSecret: env.IGDB_CLIENT_SECRET?.trim() || null,
+    steamGridDbApiKey: env.STEAMGRIDDB_API_KEY?.trim() || null,
   };
 }

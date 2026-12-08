@@ -19,8 +19,14 @@ import type {
   ClipFilterConfig,
   ContributorDto,
   DanmakusLiveDto,
+  ImageCachePruneResultDto,
+  ImageCacheStatsDto,
   IncompleteVideoScanResponse,
   IngestJobStatus,
+  RuntimeOpsConfigPatch,
+  RuntimeOpsConfigView,
+  SiteProfileConfig,
+  SiteProfileResponse,
   StreamDetailDto,
   StreamStatus,
   StreamSummaryDto,
@@ -39,6 +45,8 @@ import type {
   WorkDto,
   WorkLookupCandidate,
   WorkLookupConfig,
+  WorkLookupSecretsPatch,
+  WorkLookupSecretsView,
   WorkStatus,
 } from "../../shared/types";
 
@@ -1853,4 +1861,99 @@ export async function testTrackerAlertChannel(
     `/api/admin/tracker/alerts/channels/${encodeURIComponent(id)}/test`,
     { method: "POST", body: JSON.stringify(payload ?? {}) },
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  系统配置外放：作品库凭据 / 运行与安全 / 图片缓存 / 站点基础身份                */
+/* -------------------------------------------------------------------------- */
+
+export async function getWorkLookupSecrets(
+  signal?: AbortSignal,
+): Promise<WorkLookupSecretsView> {
+  const { ok: _ok, ...view } = await requestJson<
+    { ok: true } & WorkLookupSecretsView
+  >("/api/admin/settings/work-lookup/secrets", { method: "GET", signal });
+  return view;
+}
+
+export async function updateWorkLookupSecrets(
+  patch: WorkLookupSecretsPatch,
+): Promise<WorkLookupSecretsView> {
+  const { ok: _ok, ...view } = await requestJson<
+    { ok: true } & WorkLookupSecretsView
+  >("/api/admin/settings/work-lookup/secrets", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+  return view;
+}
+
+export async function getRuntimeOpsConfig(
+  signal?: AbortSignal,
+): Promise<RuntimeOpsConfigView> {
+  const { ok: _ok, ...view } = await requestJson<
+    { ok: true } & RuntimeOpsConfigView
+  >("/api/admin/settings/runtime-ops", { method: "GET", signal });
+  return view;
+}
+
+export async function updateRuntimeOpsConfig(
+  patch: RuntimeOpsConfigPatch,
+): Promise<RuntimeOpsConfigView> {
+  const { ok: _ok, ...view } = await requestJson<
+    { ok: true } & RuntimeOpsConfigView
+  >("/api/admin/settings/runtime-ops", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+  return view;
+}
+
+export async function getImageCacheStats(
+  signal?: AbortSignal,
+): Promise<ImageCacheStatsDto> {
+  const { ok: _ok, ...stats } = await requestJson<
+    { ok: true } & ImageCacheStatsDto
+  >("/api/admin/settings/image-cache/stats", { method: "GET", signal });
+  return stats;
+}
+
+export async function pruneImageCache(
+  mode: "limit" | "all",
+): Promise<ImageCachePruneResultDto> {
+  const { ok: _ok, ...result } = await requestJson<
+    { ok: true } & ImageCachePruneResultDto
+  >("/api/admin/settings/image-cache/prune", {
+    method: "POST",
+    body: JSON.stringify({ mode }),
+  });
+  return result;
+}
+
+export async function getSiteProfileConfig(
+  signal?: AbortSignal,
+): Promise<SiteProfileResponse> {
+  const { ok: _ok, ...data } = await requestJson<
+    { ok: true } & SiteProfileResponse
+  >("/api/admin/settings/site-profile", { method: "GET", signal });
+  return data;
+}
+
+export async function updateSiteProfileConfig(
+  config: SiteProfileConfig,
+): Promise<SiteProfileResponse> {
+  const { ok: _ok, ...data } = await requestJson<
+    { ok: true } & SiteProfileResponse
+  >("/api/admin/settings/site-profile", {
+    method: "PUT",
+    body: JSON.stringify(config),
+  });
+  return data;
+}
+
+export async function resetSiteProfileConfig(): Promise<SiteProfileResponse> {
+  const { ok: _ok, ...data } = await requestJson<
+    { ok: true } & SiteProfileResponse
+  >("/api/admin/settings/site-profile", { method: "DELETE" });
+  return data;
 }
