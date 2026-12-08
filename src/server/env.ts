@@ -18,6 +18,9 @@ export interface AppBindings {
   ENABLE_ARCHIVE_SYNC?: string;
   BILI_GATEWAY_URL?: string;
   BILI_GATEWAY_TOKEN?: string;
+  TRACKER_BASE_URL?: string;
+  TRACKER_ADMIN_TOKEN?: string;
+  TRACKER_PUBLIC_API_KEY?: string;
   ARCHIVE_SYNC_INTERVAL_MS?: string;
   ARCHIVE_LOOKBACK_DAYS?: string;
   CLIP_LOOKBACK_DAYS?: string;

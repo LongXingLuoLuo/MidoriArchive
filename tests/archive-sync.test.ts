@@ -373,4 +373,54 @@ describe("admin archive-sync routes", () => {
     expect(ov.metrics.last30d).toMatchObject({ requests: 6, estimatedCost: 2.7 });
     expect(ov.metrics.total).toMatchObject({ requests: 6, estimatedCost: 2.7 });
   });
+
+  it("fetches, deduplicates, and sorts available LLM models from /models endpoint", async () => {
+    const test = createTestDb();
+    const env = {
+      db: test.db,
+      sqlite: test.sqlite,
+      DEV_BYPASS_ACCESS: "true",
+      SESSION_SECRET: "unit-test-secret-key-for-models",
+      LLM_BASE_URL: "https://llm.example.com/v1",
+      LLM_API_KEY: "sk-saved-key",
+    };
+
+    const originalFetch = globalThis.fetch;
+    let capturedUrl = "";
+    let capturedAuth = "";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedAuth = new Headers(init?.headers).get("Authorization") ?? "";
+      return new Response(
+        JSON.stringify({
+          object: "list",
+          data: [
+            { id: "gpt-4o-mini" },
+            { id: "deepseek-chat" },
+            { id: "deepseek-chat" },
+            { id: "claude-3-5-sonnet" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const res = await app.request(
+        "/api/admin/archive-sync/llm-models",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+        env,
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { ok: boolean; reachable: boolean; models: string[] };
+      expect(body.ok).toBe(true);
+      expect(body.reachable).toBe(true);
+      expect(body.models).toEqual(["claude-3-5-sonnet", "deepseek-chat", "gpt-4o-mini"]);
+      expect(capturedUrl).toBe("https://llm.example.com/v1/models");
+      expect(capturedAuth).toBe("Bearer sk-saved-key");
+    } finally {
+      globalThis.fetch = originalFetch;
+      test.close();
+    }
+  });
 });

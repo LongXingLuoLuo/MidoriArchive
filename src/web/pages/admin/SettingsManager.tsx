@@ -17,6 +17,7 @@ import {
   ListOrdered,
   Loader2,
   Plus,
+  Radio,
   RotateCcw,
   SlidersHorizontal,
   Tag,
@@ -73,6 +74,7 @@ import {
 } from "@/web/pages/admin/adminUtils";
 import { ArchiveSyncSettingsPanel } from "./ArchiveSyncSettingsPanel";
 import { IncompleteVideoScanPanel } from "./IncompleteVideoScanPanel";
+import { TrackerOpsPanel } from "./TrackerOpsPanel";
 
 interface ClipFormState {
   minDurationSec: string;
@@ -104,8 +106,8 @@ interface ClipFormErrors {
   newKeyword?: string;
 }
 
-type SettingsSection = "tags" | "clip" | "lookup" | "video-priority" | "automation";
-type ResetTarget = Exclude<SettingsSection, "automation"> | null;
+type SettingsSection = "tags" | "clip" | "lookup" | "video-priority" | "automation" | "tracker";
+type ResetTarget = Exclude<SettingsSection, "automation" | "tracker"> | null;
 
 const SETTINGS_SECTIONS: readonly {
   id: SettingsSection;
@@ -117,10 +119,11 @@ const SETTINGS_SECTIONS: readonly {
   { id: "lookup", label: "外部作品库检索", icon: Database },
   { id: "video-priority", label: "录播源与体检", icon: ListOrdered },
   { id: "automation", label: "自动采集与网关", icon: Bot },
+  { id: "tracker", label: "国内节点运维", icon: Radio },
 ];
 
 function parseSettingsSection(raw: string | null): SettingsSection {
-  if (raw === "clip" || raw === "lookup" || raw === "tags" || raw === "video-priority" || raw === "automation") {
+  if (raw === "clip" || raw === "lookup" || raw === "tags" || raw === "video-priority" || raw === "automation" || raw === "tracker") {
     return raw;
   }
   return "tags";
@@ -441,6 +444,7 @@ export function SettingsManager() {
     lookup: false,
     "video-priority": priorityDirty,
     automation: false,
+    tracker: false,
   };
 
   // ==================== 1. 直播快捷标签 ====================
@@ -2055,6 +2059,17 @@ export function SettingsManager() {
               className="min-w-0"
             >
               <ArchiveSyncSettingsPanel />
+            </div>
+          ) : null}
+
+          {activeSection === "tracker" ? (
+            <div
+              id="settings-panel-tracker"
+              role="tabpanel"
+              aria-labelledby="settings-tab-tracker"
+              className="min-w-0"
+            >
+              <TrackerOpsPanel />
             </div>
           ) : null}
         </div>

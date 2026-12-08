@@ -90,6 +90,9 @@ export class BiliGatewayClient {
         typeof json.error === "string" ? json.error : undefined,
       );
     }
+    if (response.status === 404) {
+      throw new Error(`Bili gateway ${path} HTTP 404: 网关未启用（请确认 bili-live-tracker 已开启 BILI_GATEWAY_ENABLED）或网关地址配置有误`);
+    }
     if (!response.ok || json.ok === false) {
       throw new Error(`Bili gateway ${path} HTTP ${response.status}: ${typeof json.error === "string" ? json.error : text.slice(0, 300)}`);
     }

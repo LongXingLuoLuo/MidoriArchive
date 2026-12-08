@@ -12,6 +12,7 @@ import { authRoutes } from "./routes/auth";
 import { adminRoutes } from "./routes/admin";
 import { adminUsersRoutes } from "./routes/adminUsers";
 import { adminAuditLogsRoutes } from "./routes/adminAuditLogs";
+import { adminTrackerRoutes } from "./routes/adminTracker";
 import { mediaRoutes } from "./routes/media";
 import { publicRoutes } from "./routes/public";
 import { createSqliteConnection, runMigrations, type DbClient } from "./db";
@@ -37,6 +38,7 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
   app.get("/api/admin/me", (c) => c.json({ ok: true, user: c.get("adminUser") }));
   app.route("/api/admin/users", adminUsersRoutes);
   app.route("/api/admin/audit-logs", adminAuditLogsRoutes);
+  app.route("/api/admin/tracker", adminTrackerRoutes);
   app.route("/api/admin", adminRoutes);
   app.route("/api/health", healthRoutes);
   app.route("/api/ingest", ingestRoutes);

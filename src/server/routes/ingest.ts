@@ -22,7 +22,13 @@ ingestRoutes.post("/live-webhook", async c => {
   if (!["live_start", "live_update", "live_end"].includes(event)) return c.json({ ok: false, error: "Invalid event" }, 400);
   const d = recorder ? p.EventData : p;
   if (!d || typeof d !== "object") return c.json({ ok: false, error: "Invalid event data" }, 400);
-  const timestamp = recorder && p.EventTimestamp ? Date.parse(p.EventTimestamp) : event === "live_end" && typeof d.stopMs === "number" ? d.stopMs : Date.now();
+  const timestamp = recorder && p.EventTimestamp
+    ? Date.parse(p.EventTimestamp)
+    : event === "live_end" && typeof d.stopMs === "number"
+      ? d.stopMs
+      : typeof d.eventMs === "number"
+        ? d.eventMs
+        : Date.now();
   if (!Number.isFinite(timestamp)) return c.json({ ok: false, error: "Invalid timestamp" }, 400);
   const text = (v: unknown) => (typeof v === "string" && v ? v : null);
   const result = await reconcileRoomSnapshot(getRequestDb(c)!, {

@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
   Activity,
   AlertTriangle,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Cpu,
   KeyRound,
   Loader2,
+  RefreshCw,
   Save,
   Server,
   Sparkles,
@@ -14,6 +17,7 @@ import {
 } from "lucide-react";
 import { getCookieStateMeta } from "@/shared/ingest";
 import {
+  fetchArchiveSyncLlmModels,
   getArchiveSyncOverview,
   saveArchiveSyncSettings,
   testArchiveSyncGateway,
@@ -24,7 +28,17 @@ import {
   type ArchiveSyncSettingsDto,
 } from "@/web/api/admin";
 import { AdminStateView } from "@/web/components/admin";
-import { Button, Input, Skeleton, Switch, toast } from "@/web/components/ui";
+import {
+  Button,
+  Input,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  Skeleton,
+  Switch,
+  toast,
+} from "@/web/components/ui";
+import { cn } from "@/web/lib/utils";
 import { extractErrorMessage, formatBeijingDateTime, isAbortError } from "@/web/pages/admin/adminUtils";
 
 interface FormState {
@@ -121,6 +135,10 @@ export function ArchiveSyncSettingsPanel() {
   const [gatewayProbe, setGatewayProbe] = useState<ArchiveSyncGatewayTestResponse | null>(null);
   const [testingLlm, setTestingLlm] = useState(false);
   const [llmProbe, setLlmProbe] = useState<ArchiveSyncLlmTestResponse | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -272,6 +290,39 @@ export function ArchiveSyncSettingsPanel() {
       setTestingLlm(false);
     }
   };
+
+  const handleLoadModels = async (openAfter = true) => {
+    if (!form) return;
+    setLoadingModels(true);
+    try {
+      const result = await fetchArchiveSyncLlmModels({
+        ...(form.llmBaseUrl.trim() ? { llmBaseUrl: form.llmBaseUrl.trim() } : {}),
+        ...(form.llmApiKey.trim() ? { llmApiKey: form.llmApiKey.trim() } : {}),
+      });
+      if (result.reachable) {
+        setAvailableModels(result.models);
+        setModelQuery("");
+        if (openAfter) setModelPickerOpen(true);
+        if (result.models.length > 0) {
+          toast.success(`已读取 ${result.models.length} 个可用模型（${result.latencyMs ?? 0}ms）`);
+        } else {
+          toast.info("接口连通但未返回模型列表，可直接手动输入模型名");
+        }
+      } else {
+        toast.error(result.error || "读取模型列表失败");
+      }
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  const filteredModels = useMemo(() => {
+    const q = modelQuery.trim().toLowerCase();
+    if (!q) return availableModels;
+    return availableModels.filter((id) => id.toLowerCase().includes(q));
+  }, [availableModels, modelQuery]);
 
   if (loading && !settings) {
     return <Skeleton className="h-96 w-full rounded-card" />;
@@ -429,10 +480,22 @@ export function ArchiveSyncSettingsPanel() {
         <div className="space-y-3 border-t border-line pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-ink">LLM 推理服务与花费计价</h3>
-            <Button type="button" size="sm" variant="outline" disabled={testingLlm} onClick={() => void handleTestLlm()}>
-              {testingLlm ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-              测试 LLM 连通
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={loadingModels}
+                onClick={() => void handleLoadModels(true)}
+              >
+                {loadingModels ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                读取模型
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={testingLlm} onClick={() => void handleTestLlm()}>
+                {testingLlm ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                测试 LLM 连通
+              </Button>
+            </div>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <label className="space-y-1 text-xs">
@@ -444,15 +507,106 @@ export function ArchiveSyncSettingsPanel() {
                 onChange={e => setForm(prev => prev ? { ...prev, llmBaseUrl: e.target.value } : prev)}
               />
             </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-ink-secondary">模型名（Model）</span>
-              <Input
-                type="text"
-                placeholder="deepseek-chat"
-                value={form.llmModel}
-                onChange={e => setForm(prev => prev ? { ...prev, llmModel: e.target.value } : prev)}
-              />
-            </label>
+            <div className="space-y-1 text-xs">
+              <label htmlFor="archive-sync-llm-model" className="block text-ink-secondary">
+                模型名（支持读取选择或直接输入）
+              </label>
+              <Popover open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
+                <PopoverAnchor asChild>
+                  <div className="relative flex items-center">
+                    <Input
+                      id="archive-sync-llm-model"
+                      type="text"
+                      placeholder="deepseek-chat"
+                      className="pr-9"
+                      value={form.llmModel}
+                      onChange={e => setForm(prev => prev ? { ...prev, llmModel: e.target.value } : prev)}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="absolute right-1 size-7 text-ink-secondary hover:text-ink"
+                      aria-label="展开模型选择列表"
+                      title="展开或读取模型列表"
+                      disabled={loadingModels}
+                      onClick={() => {
+                        if (modelPickerOpen) {
+                          setModelPickerOpen(false);
+                        } else if (availableModels.length > 0) {
+                          setModelPickerOpen(true);
+                        } else {
+                          void handleLoadModels(true);
+                        }
+                      }}
+                    >
+                      {loadingModels ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="size-3.5" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                </PopoverAnchor>
+                <PopoverContent align="start" className="w-80 p-2">
+                  <div className="flex items-center gap-1.5 pb-2">
+                    <Input
+                      type="text"
+                      value={modelQuery}
+                      placeholder="筛选已读取的模型..."
+                      className="h-8 text-xs"
+                      onChange={e => setModelQuery(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="size-8 shrink-0"
+                      aria-label="重新读取模型列表"
+                      title="重新读取"
+                      disabled={loadingModels}
+                      onClick={() => void handleLoadModels(true)}
+                    >
+                      {loadingModels ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto divide-y divide-line/50">
+                    {filteredModels.length > 0 ? (
+                      filteredModels.map((modelId) => {
+                        const selected = form.llmModel.trim() === modelId;
+                        return (
+                          <button
+                            key={modelId}
+                            type="button"
+                            className={cn(
+                              "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-xs transition-colors hover:bg-surface-hover",
+                              selected ? "bg-accent/10 text-accent font-medium" : "text-ink",
+                            )}
+                            onClick={() => {
+                              setForm(prev => prev ? { ...prev, llmModel: modelId } : prev);
+                              setModelPickerOpen(false);
+                            }}
+                          >
+                            <span className="truncate">{modelId}</span>
+                            {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <p className="px-2 py-4 text-center text-xs text-ink-muted">
+                        {availableModels.length === 0
+                          ? "尚未读取到模型，点击右上角刷新或直接手动输入。"
+                          : "无匹配模型，可直接关闭并在输入框手动填写。"}
+                      </p>
+                    )}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
             <label className="space-y-1 text-xs">
               <span className="text-ink-secondary">API Key（留空保持不变）</span>
               <Input

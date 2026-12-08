@@ -10,7 +10,8 @@
 
 - **`bili-live-tracker`（独立开源、领域无关）**：完全不感知 `MidoriArchive` 的作品、场次、切片、打分或 LLM 概念。只负责两件通用基础能力：
   1. **多主播直播追踪与 Webhook**（核心，零 Cookie）：45s 轮询直播间状态、断流重连合并、历史场次查询 API 与标准 Webhook 分发。
-  2. **抗风控 B 站数据网关 `/api/bili/*`**（可选模块，`BILI_GATEWAY_ENABLED=true` 开启）：小号 CLI 扫码托管、Cookie 健康检查与邮件告警、WBI 签名、全局串行节流（3–5s）与 `412 / 429 / -352` 自动熔断，对外提供领域无关的 B 站只读数据接口。
+  2. **抗风控 B 站数据网关 `/api/bili/*`**（可选模块，`BILI_GATEWAY_ENABLED=true` 开启，支持运行时 API 热开关）：小号 CLI 扫码托管、Cookie 健康检查与多渠道远程报警（OneBot/NapCat、SMTP、Webhook）、WBI 签名、全局串行节流（3–5s）与 `412 / 429 / -352` 自动熔断，对外提供领域无关的 B 站只读数据接口。
+  3. **远程运行时配置与公共查询 API（`v0.2.0`）**：支持 `GET/PATCH/DELETE /api/v1/admin/settings` 热更新轮询/网关/Webhook/告警参数，以及 `GET /api/v1/channels/:uid/lives` 历史场次查询与 `/api/v1/admin/alerts/channels` 远程报警渠道管理。
 - **`MidoriArchive`（单一业务事实源）**：拥有全部补档站领域逻辑，通过国内网关拉取原始 B 站数据，在本地进程内直接完成录播匹配、课代表目录解析、规则打分、LLM 推理、海外图库检索建档与 SQLite 落库。
 
 ```text
@@ -95,7 +96,9 @@
 - **`GET /api/admin/ingest-jobs`**：展示最近同步/巡检任务状态、Cookie 健康度、LLM Token 消耗、服务端变更统计、风控告警与未匹配录播认领挂载。
 - **`GET /api/admin/archive-sync/status`**：返回自动同步是否开启、是否正在执行、`gatewayConfigured`、`llmConfigured` 及最近任务摘要。
 - **`POST /api/admin/archive-sync/run`**：支持管理员手动触发一次同步（支持 `dryRun`、`lookbackDays`、`clipLookbackDays`、`skipClips`、`skipAvailability`），带并发互斥保护并记入 `admin_audit_logs`。
-- **`/admin/settings` 与自动化控制台（`owner` 专属）**：支持可视化修改自动采集开关、B 站网关地址/Token、LLM 接口/密钥/模型及调度预算参数（密钥加密落库），以及热调 `clip_filter_config.scoring` 6 项动态打分参数与 `stream_quick_tags`。
+- **`/admin/settings` 与自动化控制台（`owner` 专属）**：
+  - **自动采集与网关**：支持可视化修改自动采集开关、B 站网关地址/Token、LLM 接口/密钥/模型及调度预算参数（密钥加密落库），以及热调 `clip_filter_config.scoring` 6 项动态打分参数与 `stream_quick_tags`。
+  - **国内节点运维（`/api/admin/tracker/*`）**：支持配置并加密落库 `ADMIN_API_TOKEN` / `PUBLIC_API_KEY`（默认复用 `gatewayUrl`），提供节点健康探测（`/health`）、历史直播场次一键补拉（拉取 `/api/v1/channels/:uid/lives` 幂等写入 `live_sessions`）、远端运行时配置热更新与重置（`/api/v1/admin/settings`）、以及 OneBot/NapCat、SMTP、Webhook 远程报警渠道的增删改查与一键试发。
 
 ---
 
@@ -103,6 +106,6 @@
 
 | 阶段 | 涉及仓库 | 核心目标与验收准入 |
 | --- | --- | --- |
-| **Phase 1：网关底座验收** | `bili-live-tracker` | 剥离旧 `archive-sync` 业务代码，上线 `BILI_GATEWAY_ENABLED` 与 `/api/bili/*` 全部 7 个接口；验证小号扫码、WBI 签名、串行节流、412/-352 熔断返回 `503 RISK_CONTROL_OPEN` 且不影响 45s 直播追踪。 |
+| **Phase 1：网关底座验收（已完成 `v0.2.0`）** | `bili-live-tracker` | 已上线独立开源版 `v0.2.0`：包含 `BILI_GATEWAY_ENABLED` 热开关、`/api/bili/*` 全部 7 个接口、多渠道报警（OneBot/NapCat、SMTP、Webhook）与运行时配置管理 API。 |
 | **Phase 2：干跑与采样调参** | `MidoriArchive` → `bili-live-tracker` | 在 `MidoriArchive` 后台（或 `.env` 兜底）配置 B 站网关地址/Token 与 LLM 凭据，通过 `POST /api/admin/archive-sync/run`（`dryRun: true`）验证录播匹配、课代表解析、海外检索建档与切片打分分布，在 `/admin/settings` 微调阈值。 |
 | **Phase 3：无人值守联调** | 双仓 | 在后台（或 `ENABLE_ARCHIVE_SYNC=true`）开启每 3 小时自动调度 + 存量 BV 存活巡检；验证重跑 2 次 100% 幂等、绝不污染 `published` 场次、连续 3 天无风控、45s 直播心跳零中断。 |

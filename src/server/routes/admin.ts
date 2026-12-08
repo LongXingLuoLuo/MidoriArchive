@@ -305,6 +305,72 @@ adminRoutes.post("/archive-sync/test-llm", requireOwner, async c => {
   }
 });
 
+adminRoutes.post("/archive-sync/llm-models", requireOwner, async c => {
+  const env = getRuntimeEnv(c);
+  const database = db(c);
+  const { runtime } = await resolveEffectiveArchiveSyncSettings(database, env);
+  let overrideUrl: string | undefined;
+  let overrideKey: string | undefined;
+  const rawText = await c.req.text();
+  if (rawText.trim()) {
+    try {
+      const parsed = JSON.parse(rawText) as { llmBaseUrl?: unknown; llmApiKey?: unknown };
+      if (typeof parsed.llmBaseUrl === "string" && parsed.llmBaseUrl.trim()) overrideUrl = parsed.llmBaseUrl.trim().replace(/\/+$/, "");
+      if (typeof parsed.llmApiKey === "string" && parsed.llmApiKey.trim()) overrideKey = parsed.llmApiKey.trim();
+    } catch {
+      invalid("Invalid JSON body");
+    }
+  }
+  const baseUrl = overrideUrl ?? runtime.llmBaseUrl;
+  const apiKey = overrideKey ?? runtime.llmApiKey;
+  if (!baseUrl || !apiKey) {
+    return c.json({ ok: true, reachable: false, models: [] as string[], error: "尚未配置 LLM Base URL 或 API Key" });
+  }
+  const started = Date.now();
+  try {
+    const response = await fetch(`${baseUrl}/models`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(Math.min(runtime.llmTimeoutMs, 15_000)),
+    });
+    const latencyMs = Date.now() - started;
+    if (!response.ok) {
+      const errText = (await response.text()).slice(0, 300);
+      return c.json({ ok: true, reachable: false, latencyMs, models: [] as string[], error: `HTTP ${response.status}: ${errText}` });
+    }
+    const payload = (await response.json()) as { data?: unknown; models?: unknown };
+    const rawList = Array.isArray(payload.data)
+      ? payload.data
+      : Array.isArray(payload.models)
+        ? payload.models
+        : [];
+    const seen = new Set<string>();
+    for (const item of rawList) {
+      let id = "";
+      if (typeof item === "string") id = item.trim();
+      else if (item && typeof item === "object") {
+        const rec = item as { id?: unknown; name?: unknown };
+        if (typeof rec.id === "string") id = rec.id.trim();
+        else if (typeof rec.name === "string") id = rec.name.trim();
+      }
+      if (id) seen.add(id);
+    }
+    const models = [...seen].sort((a, b) => a.localeCompare(b));
+    return c.json({ ok: true, reachable: true, latencyMs, models });
+  } catch (error) {
+    return c.json({
+      ok: true,
+      reachable: false,
+      latencyMs: Date.now() - started,
+      models: [] as string[],
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+});
+
 adminRoutes.post("/archive-sync/run", requireOwner, async c => {
   let rawBody: unknown = {};
   const text = await c.req.text();

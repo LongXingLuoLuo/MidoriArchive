@@ -1588,11 +1588,31 @@ export async function testArchiveSyncGateway(
   );
 }
 
+export interface ArchiveSyncLlmModelsResponse {
+  ok: true;
+  reachable: boolean;
+  latencyMs?: number;
+  models: string[];
+  error?: string;
+}
+
 export async function testArchiveSyncLlm(
   input?: { llmBaseUrl?: string; llmApiKey?: string; llmModel?: string },
 ): Promise<ArchiveSyncLlmTestResponse> {
   return requestJson<ArchiveSyncLlmTestResponse>(
     "/api/admin/archive-sync/test-llm",
+    {
+      method: "POST",
+      body: JSON.stringify(input ?? {}),
+    },
+  );
+}
+
+export async function fetchArchiveSyncLlmModels(
+  input?: { llmBaseUrl?: string; llmApiKey?: string },
+): Promise<ArchiveSyncLlmModelsResponse> {
+  return requestJson<ArchiveSyncLlmModelsResponse>(
+    "/api/admin/archive-sync/llm-models",
     {
       method: "POST",
       body: JSON.stringify(input ?? {}),
@@ -1609,5 +1629,228 @@ export async function runArchiveSync(
       method: "POST",
       body: JSON.stringify(input),
     },
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  国内节点运维（bili-live-tracker）                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface TrackerOpsConfigDto {
+  trackerUrl: string;
+  effectiveBaseUrl: string;
+  baseUrlSource: "custom" | "env" | "gateway" | "none";
+  adminApiToken: ArchiveSyncSecretFieldDto;
+  publicApiKey: ArchiveSyncSecretFieldDto;
+  updatedAt: string | null;
+}
+
+export interface TrackerOpsConfigPatchInput {
+  trackerUrl?: string;
+  adminApiToken?: string;
+  clearAdminApiToken?: boolean;
+  publicApiKey?: string;
+  clearPublicApiKey?: boolean;
+}
+
+export interface TrackerHealthDto {
+  ok: boolean;
+  service?: string;
+  timestamp?: string;
+  sqlite?: { connected: boolean; error?: string };
+  poller?: {
+    lastPollAt: string | null;
+    lastSuccessAt: string | null;
+    consecutiveFailures: number;
+    currentIntervalMs: number;
+    enabledChannels: number;
+    activeStreams: number;
+  };
+  webhooks?: {
+    pendingDeliveries: number;
+    deadLetterDeliveries: number;
+  };
+  biliGateway?: {
+    enabled: boolean;
+    cookieState: string;
+    globalCircuitOpen: boolean;
+    replyCircuitOpen: boolean;
+    cooldownRemainingSec: number;
+  };
+}
+
+export interface TrackerHealthProbeResponse {
+  ok: true;
+  reachable: boolean;
+  latencyMs?: number;
+  health?: TrackerHealthDto;
+  error?: string;
+}
+
+export interface TrackerRuntimeSettingsSnapshotDto {
+  values: Record<string, unknown>;
+  defaults: Record<string, unknown>;
+  overrides: Record<string, unknown>;
+  sources: Record<string, "db" | "env">;
+  secretStatus?: {
+    hasPublicApiKey: boolean;
+    hasBiliGatewayToken: boolean;
+  };
+}
+
+export type TrackerAlertCategory = "cookie_expired" | "risk_control";
+export type TrackerAlertChannelType = "onebot" | "smtp" | "webhook";
+
+export interface TrackerAlertChannelDto {
+  id: string;
+  name: string;
+  type: TrackerAlertChannelType;
+  config: Record<string, unknown> | null;
+  categories: TrackerAlertCategory[];
+  enabled: boolean;
+  invalid?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface TrackerAlertChannelsResponse {
+  ok: true;
+  items: TrackerAlertChannelDto[];
+  envSmtpFallback?: {
+    configured: boolean;
+    active: boolean;
+    host?: string | null;
+    to?: string | null;
+  };
+}
+
+export interface TrackerSyncLivesInput {
+  uid?: string;
+  date?: string;
+  q?: string;
+  limit?: number;
+  includeShort?: boolean;
+  includeActive?: boolean;
+}
+
+export interface TrackerSyncLivesResponse {
+  ok: true;
+  uid: string;
+  fetched: number;
+  imported: number;
+  updated: number;
+  skipped: number;
+}
+
+export async function getTrackerOpsConfig(
+  signal?: AbortSignal,
+): Promise<{ ok: true; config: TrackerOpsConfigDto }> {
+  return requestJson<{ ok: true; config: TrackerOpsConfigDto }>(
+    "/api/admin/tracker/config",
+    { method: "GET", signal },
+  );
+}
+
+export async function saveTrackerOpsConfig(
+  patch: TrackerOpsConfigPatchInput,
+): Promise<{ ok: true; config: TrackerOpsConfigDto }> {
+  return requestJson<{ ok: true; config: TrackerOpsConfigDto }>(
+    "/api/admin/tracker/config",
+    { method: "PATCH", body: JSON.stringify(patch) },
+  );
+}
+
+export async function probeTrackerHealth(
+  signal?: AbortSignal,
+): Promise<TrackerHealthProbeResponse> {
+  return requestJson<TrackerHealthProbeResponse>(
+    "/api/admin/tracker/health",
+    { method: "GET", signal },
+  );
+}
+
+export async function syncLivesFromTrackerApi(
+  input: TrackerSyncLivesInput,
+): Promise<TrackerSyncLivesResponse> {
+  return requestJson<TrackerSyncLivesResponse>(
+    "/api/admin/tracker/sync-lives",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export async function getTrackerRuntimeSettings(
+  signal?: AbortSignal,
+): Promise<{ ok: true; snapshot: TrackerRuntimeSettingsSnapshotDto }> {
+  return requestJson<{ ok: true; snapshot: TrackerRuntimeSettingsSnapshotDto }>(
+    "/api/admin/tracker/settings",
+    { method: "GET", signal },
+  );
+}
+
+export async function patchTrackerRuntimeSettings(
+  patch: Record<string, unknown>,
+): Promise<{ ok: true; snapshot: TrackerRuntimeSettingsSnapshotDto }> {
+  return requestJson<{ ok: true; snapshot: TrackerRuntimeSettingsSnapshotDto }>(
+    "/api/admin/tracker/settings",
+    { method: "PATCH", body: JSON.stringify(patch) },
+  );
+}
+
+export async function resetTrackerRuntimeSettings(
+  key?: string,
+): Promise<{ ok: true; snapshot: TrackerRuntimeSettingsSnapshotDto }> {
+  const path = key
+    ? `/api/admin/tracker/settings/${encodeURIComponent(key)}`
+    : "/api/admin/tracker/settings";
+  return requestJson<{ ok: true; snapshot: TrackerRuntimeSettingsSnapshotDto }>(
+    path,
+    { method: "DELETE" },
+  );
+}
+
+export async function listTrackerAlertChannels(
+  signal?: AbortSignal,
+): Promise<TrackerAlertChannelsResponse> {
+  return requestJson<TrackerAlertChannelsResponse>(
+    "/api/admin/tracker/alerts/channels",
+    { method: "GET", signal },
+  );
+}
+
+export async function saveTrackerAlertChannel(
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; item: TrackerAlertChannelDto }> {
+  return requestJson<{ ok: true; item: TrackerAlertChannelDto }>(
+    "/api/admin/tracker/alerts/channels",
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+export async function patchTrackerAlertChannel(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; item: TrackerAlertChannelDto }> {
+  return requestJson<{ ok: true; item: TrackerAlertChannelDto }>(
+    `/api/admin/tracker/alerts/channels/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export async function deleteTrackerAlertChannel(
+  id: string,
+): Promise<{ ok: true; deleted: boolean }> {
+  return requestJson<{ ok: true; deleted: boolean }>(
+    `/api/admin/tracker/alerts/channels/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function testTrackerAlertChannel(
+  id: string,
+  payload?: { subject?: string; text?: string },
+): Promise<{ ok: true; sent: boolean }> {
+  return requestJson<{ ok: true; sent: boolean }>(
+    `/api/admin/tracker/alerts/channels/${encodeURIComponent(id)}/test`,
+    { method: "POST", body: JSON.stringify(payload ?? {}) },
   );
 }
