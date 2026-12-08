@@ -8,5 +8,8 @@ tests
 spec
 *.log
 .codegraph
+.playwright-cli
 .vscode
 .DS_Store
+backups
+*.local

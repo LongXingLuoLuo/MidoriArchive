@@ -1,9 +1,8 @@
-# Cloudflare DNS 必须使用灰云（DNS Only）；默认只添加 A 记录，
+# Cloudflare DNS 建议按实际部署情况配置；若仅使用 IPv4，默认只添加 A 记录，
 # 仅在 IPv6 连通性已验证时添加 AAAA 记录。
-# 将以下配置追加到现有 Caddyfile，切勿修改既有 piik-piik-1 配置块。
-# 替换域名后，先验证再无停机重载：
-# docker exec piik-caddy-1 caddy validate --config /etc/caddy/Caddyfile
-# docker exec piik-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+# 将以下配置追加到现有 Caddyfile，替换域名后先验证再无停机重载：
+# docker exec <你的-caddy-容器名> caddy validate --config /etc/caddy/Caddyfile
+# docker exec <你的-caddy-容器名> caddy reload --config /etc/caddy/Caddyfile
 
 www.<你的域名> {
     redir https://<你的域名>{uri} 308

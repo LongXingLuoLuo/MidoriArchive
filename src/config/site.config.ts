@@ -11,7 +11,7 @@ export const siteConfig = {
   timezone: "Asia/Shanghai",
   license: "MIT",
   phase: "S2 · 档案与工作台",
-  repositoryUrl: "",
+  repositoryUrl: "https://github.com/LongXingLuoLuo/MidoriArchive",
   disclaimer: "本站为粉丝维护的非官方开源直播档案索引站，绝不存储或分发任何音视频内容；点击视频或落点链接将直接跳转 B 站原稿件观看。",
   aboutPurpose: "接棒停更的看剧补档整理专栏，为同好保留明前奶绿的直播与作品追更记录。",
   aboutPrinciples: ["绝不存储或分发音视频", "所有视频直跳 B 站原稿件", "版权缺源时保留作品与场次档案", "尊重录播员、切片员与贡献者意愿"] as const,

@@ -1,8 +1,11 @@
 services:
   midori-archive:
     container_name: midori-archive
-    restart: unless-stopped
+    # 默认拉取 GHCR 预构建镜像（docker compose pull && docker compose up -d）；
+    # 如需在本地源码构建，可执行 docker compose up -d --build。
+    image: ${MIDORI_IMAGE:-ghcr.io/longxingluoluo/midoriarchive:latest}
     build: .
+    restart: unless-stopped
     env_file: .env
     # 容器必须使用挂载路径及 Caddy/健康检查约定的端口。
     environment:
@@ -26,5 +29,5 @@ networks:
   caddy_net:
     external: true
     # 用以下命令确认 Caddy 所在网络，再按需设置 CADDY_DOCKER_NETWORK：
-    # docker inspect piik-caddy-1 --format '{{json .NetworkSettings.Networks}}'
-    name: ${CADDY_DOCKER_NETWORK:-piik_default}
+    # docker inspect <你的-caddy-容器名> --format '{{json .NetworkSettings.Networks}}'
+    name: ${CADDY_DOCKER_NETWORK:-caddy_default}

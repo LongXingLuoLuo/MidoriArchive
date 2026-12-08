@@ -1,7 +1,14 @@
 {
   "name": "midori-archive",
+  "description": "明前奶绿非官方开源直播档案与影音追更 / 游戏索引站（纯 B 站外链，零音视频托管）",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LongXingLuoLuo/MidoriArchive.git"
+  },
+  "homepage": "https://github.com/LongXingLuoLuo/MidoriArchive#readme",
   "type": "module",
   "scripts": {
     "dev": "bun run scripts/dev.ts",

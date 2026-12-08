@@ -1,0 +1,31 @@
+name: UP 主隐藏 / 移除申请（Opt-out）
+description: 录播员或切片 UP 主申请隐藏关于页致谢，或彻底移除链接并加入过滤名单
+title: "[Opt-out] "
+labels: ["opt-out"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本站尊重各位录播员、切片员与贡献者的意愿。请填写以下信息，站长确认后将尽快处理。
+  - type: dropdown
+    id: action
+    attributes:
+      label: 希望的处理方式
+      options:
+        - 仅隐藏关于页致谢展示（允许保留稿件外链）
+        - 彻底移除全部关联链接并加入过滤名单（不再收录）
+        - 仅移除指定 BV 号稿件链接并加入过滤名单
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: B 站 UID 或指定 BV 号
+      placeholder: 例如：UID 12345678 或 BV1xxxxxxxxx
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: 补充说明（可选）
+      description: 如有其他需要说明的事项可填写在此。

@@ -18,3 +18,5 @@ coverage/
 Thumbs.db
 desktop.ini
 backups/
+.codegraph/
+.playwright-cli/

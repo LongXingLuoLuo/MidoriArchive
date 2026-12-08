@@ -1,0 +1,33 @@
+name: Bug 反馈
+description: 报告站点页面异常、接口报错或自托管部署问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述你遇到了什么问题，以及预期行为是什么。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开页面 / 执行命令...
+        2. 点击或操作...
+        3. 看到报错或异常现象...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 浏览器版本，或自托管时的 Bun / Docker / 操作系统版本。
+      placeholder: 例如：Chrome 131 / Docker (oven/bun:1-alpine)
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错日志或截图（可选）
+      description: 如有控制台报错、服务端日志或截图请粘贴在此（注意脱敏 Token 与密钥）。
