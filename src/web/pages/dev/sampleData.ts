@@ -286,6 +286,9 @@ function createWatchlistVideo(
     coverUrl?: string | null;
     partIndex?: number | null;
     partLabel?: string | null;
+    sortOrder?: number | null;
+    isIncomplete?: boolean;
+    incompleteNote?: string | null;
     pages?: StreamVideoDto["pages"];
     workAnchors?: StreamVideoDto["workAnchors"];
   },
@@ -295,6 +298,9 @@ function createWatchlistVideo(
     streamId: "dev-stream-1",
     partIndex: options?.partIndex ?? null,
     partLabel: options?.partLabel ?? null,
+    sortOrder: options?.sortOrder ?? null,
+    isIncomplete: options?.isIncomplete ?? false,
+    incompleteNote: options?.incompleteNote ?? null,
     bvid: options?.bvid ?? "BV1xx411c7mD",
     title,
     uploaderName,
@@ -344,6 +350,8 @@ const watchlistBackup = createWatchlistVideo(
     bvid: "BV1yy411c7mE",
     coverUrl: LANDSCAPE_COVER_SECONDARY,
     uploaderUid: "208259",
+    isIncomplete: true,
+    incompleteNote: "录播 68分 / 直播 248分",
     pages: [
       { page: 1, part: "P1 开场杂谈", durationSec: 1800 },
       { page: 2, part: "P2 一起看甄嬛传", durationSec: 5400 },

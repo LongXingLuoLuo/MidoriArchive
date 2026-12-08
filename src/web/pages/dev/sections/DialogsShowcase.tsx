@@ -129,6 +129,7 @@ const SAMPLE_STREAM_DETAIL: PublicStreamDetailDto = {
     {
       id: "dev-dialog-vid-1",
       partIndex: null, partLabel: null,
+      sortOrder: null, isIncomplete: false, incompleteNote: null,
       streamId: "dev-stream-detail-1",
       bvid: "BV1xx411c7mD",
       title: "【明前奶绿高码录播】2026-04-12 一起看甄嬛传 + 深夜杂谈全程 3P",
@@ -164,6 +165,7 @@ const SAMPLE_STREAM_DETAIL: PublicStreamDetailDto = {
     {
       id: "dev-dialog-vid-2",
       partIndex: null, partLabel: null,
+      sortOrder: null, isIncomplete: true, incompleteNote: "录播 68分 / 直播 248分",
       streamId: "dev-stream-detail-1",
       bvid: "BV1yy411c7mE",
       title: "【明前奶绿补档备源】2026-04-12 晚间场双 P 弹幕精校版",
@@ -186,6 +188,7 @@ const SAMPLE_STREAM_DETAIL: PublicStreamDetailDto = {
     {
       id: "dev-dialog-vid-3",
       partIndex: null, partLabel: null,
+      sortOrder: null, isIncomplete: false, incompleteNote: null,
       streamId: "dev-stream-detail-1",
       bvid: "BV1zz411c7mF",
       title: "【已失效原稿】2026-04-12 首版直录（因版权片段下架）",
@@ -203,6 +206,7 @@ const SAMPLE_STREAM_DETAIL: PublicStreamDetailDto = {
     {
       id: "dev-dialog-vid-4",
       partIndex: null, partLabel: null,
+      sortOrder: null, isIncomplete: false, incompleteNote: null,
       streamId: "dev-stream-detail-1",
       bvid: "BV1aa411c7mA",
       title: "【已失效备档】2026-04-12 副机位音频回溯（稿件已自删）",

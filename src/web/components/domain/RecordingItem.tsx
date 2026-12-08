@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -109,7 +110,7 @@ export function RecordingJumpButton({
 }
 
 export interface RecordingMissingNoticeProps {
-  reason: "broken" | "missing";
+  reason: "broken" | "missing" | "incomplete";
   variant?: "pill" | "banner";
   label?: string;
   className?: string;
@@ -121,25 +122,33 @@ export function RecordingMissingNotice({
   label,
   className,
 }: RecordingMissingNoticeProps) {
+  const isIncomplete = reason === "incomplete";
   const resolvedLabel =
     label ??
-    (variant === "banner"
-      ? reason === "broken"
-        ? "本场录播均已失效。"
-        : "本场暂无可用 B 站录播。"
-      : reason === "broken"
-        ? "本场录播已失效"
-        : "本场暂缺 B 站录播");
+    (isIncomplete
+      ? "录播不全"
+      : variant === "banner"
+        ? reason === "broken"
+          ? "本场录播均已失效。"
+          : "本场暂无可用 B 站录播。"
+        : reason === "broken"
+          ? "本场录播已失效"
+          : "本场暂缺 B 站录播");
+
+  const NoticeIcon = isIncomplete ? AlertTriangle : VideoOff;
 
   if (variant === "banner") {
     return (
       <div
         className={cn(
-          "py-4 px-3 rounded-control border border-line bg-surface-muted flex items-center gap-2 text-xs text-ink-secondary",
+          "py-4 px-3 rounded-control border flex items-center gap-2 text-xs",
+          isIncomplete
+            ? "border-status-warn-border bg-status-warn-soft text-status-warn font-medium"
+            : "border-line bg-surface-muted text-ink-secondary",
           className,
         )}
       >
-        <VideoOff
+        <NoticeIcon
           className="size-4 shrink-0 text-status-warn"
           strokeWidth={1.75}
           aria-hidden="true"
@@ -156,7 +165,7 @@ export function RecordingMissingNotice({
         className,
       )}
     >
-      <VideoOff
+      <NoticeIcon
         className="size-3.5 shrink-0"
         strokeWidth={1.75}
         aria-hidden="true"

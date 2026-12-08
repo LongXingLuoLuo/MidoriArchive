@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { ClipFilterConfig, WorkLookupConfig } from "../../shared/types";
+import type { ClipFilterConfig, VideoSourcePriorityConfig, WorkLookupConfig } from "../../shared/types";
 import { siteConfig } from "../../config/site.config";
 import type { DbClient } from "../db";
 import { siteSettings } from "../db/schema";
@@ -208,3 +208,26 @@ export const resetStreamQuickTags = (db: DbClient) => resetSetting(db, STREAM_QU
 export const getClipFilterConfig = (db: DbClient) => getSetting(db, CLIP_FILTER_CONFIG_SETTING_KEY, clipFilterConfigSchema, DEFAULT_CLIP_FILTER_CONFIG);
 export const saveClipFilterConfig = (db: DbClient, value: unknown) => saveSetting(db, CLIP_FILTER_CONFIG_SETTING_KEY, clipFilterConfigSchema, value);
 export const resetClipFilterConfig = (db: DbClient) => resetSetting(db, CLIP_FILTER_CONFIG_SETTING_KEY, DEFAULT_CLIP_FILTER_CONFIG);
+
+export const VIDEO_SOURCE_PRIORITY_SETTING_KEY = "video_source_priority";
+export const DEFAULT_VIDEO_SOURCE_PRIORITY_CONFIG: VideoSourcePriorityConfig = {
+  uploaderOrder: [
+    { uid: "2132180406", name: "明前奶绿" },
+    { uid: "94009831", name: "虚拟JK" },
+  ],
+};
+export const videoSourcePriorityConfigSchema = z.object({
+  uploaderOrder: z.array(z.object({
+    uid: z.string().trim().regex(/^\d*$/).nullable().transform(value => value || null),
+    name: z.string().trim().min(1).max(100),
+  }).strict()).max(50).refine(items => {
+    const keys = items.map(item => item.uid ? `uid:${item.uid}` : `name:${item.name.toLowerCase()}`);
+    return new Set(keys).size === keys.length;
+  }, "UP 主优先级不能重复"),
+}).strict();
+export const getVideoSourcePriorityConfig = (db: DbClient) =>
+  getSetting(db, VIDEO_SOURCE_PRIORITY_SETTING_KEY, videoSourcePriorityConfigSchema, DEFAULT_VIDEO_SOURCE_PRIORITY_CONFIG);
+export const saveVideoSourcePriorityConfig = (db: DbClient, value: unknown) =>
+  saveSetting(db, VIDEO_SOURCE_PRIORITY_SETTING_KEY, videoSourcePriorityConfigSchema, value);
+export const resetVideoSourcePriorityConfig = (db: DbClient) =>
+  resetSetting(db, VIDEO_SOURCE_PRIORITY_SETTING_KEY, DEFAULT_VIDEO_SOURCE_PRIORITY_CONFIG);

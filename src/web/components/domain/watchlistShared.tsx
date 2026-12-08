@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, Check, ExternalLink, Layers } from "lucide-react";
-import type { PublicWorkStreamEntryDto, StreamVideoDto } from "@/shared/types";
+import type {
+  PublicWorkStreamEntryDto,
+  StreamVideoDto,
+  VideoSourcePriorityItem,
+} from "@/shared/types";
 import { buildWorkVideoSourceGroups, formatMissingPartsSummary, formatVideoPartLabel, type VideoSourceSlot, type WorkVideoSourceGroup } from "@/shared/videoSources";
 import { formatStreamDuration, resolveWorkAnchorAction, safeBuildBilibiliVideoUrl, type AnchorActionMeta } from "@/web/api/public";
 import { cn } from "@/web/lib/utils";
@@ -144,10 +148,15 @@ export function buildMultipartGroupSubline(group: WorkVideoSourceGroup): string 
   return parts.join(" · ");
 }
 
-export function useWatchlistEntry(entry: PublicWorkStreamEntryDto, workId: string, isGame = false) {
+export function useWatchlistEntry(
+  entry: PublicWorkStreamEntryDto,
+  workId: string,
+  isGame = false,
+  priorityOrder?: readonly VideoSourcePriorityItem[],
+) {
   const sourceGroups = useMemo(
-    () => buildWorkVideoSourceGroups(entry.videos, workId),
-    [entry.videos, workId],
+    () => buildWorkVideoSourceGroups(entry.videos, workId, { priorityOrder }),
+    [entry.videos, workId, priorityOrder],
   );
   const activeGroups = useMemo(() => {
     const active = sourceGroups.filter((g) => g.hasActive);
@@ -184,13 +193,12 @@ export function useWatchlistEntry(entry: PublicWorkStreamEntryDto, workId: strin
   const [selection, setSelection] = useState<{
     streamId: string;
     groupId: string | null;
-  }>(() => ({
-    streamId: entry.streamId,
-    groupId: defaultGroupId,
-  }));
+  } | null>(null);
 
   const effectiveSelectedGroupId =
-    selection.streamId === entry.streamId ? selection.groupId : defaultGroupId;
+    selection && selection.streamId === entry.streamId
+      ? selection.groupId
+      : defaultGroupId;
 
   const selectedGroup = useMemo(() => {
     if (effectiveSelectedGroupId) {
@@ -254,7 +262,10 @@ export function useWatchlistEntry(entry: PublicWorkStreamEntryDto, workId: strin
 
   const selectGroup = (groupId: string) => setSelection({ streamId: entry.streamId, groupId });
   const coverUrl = selectedVideo?.coverUrl?.trim() || entry.videos.find((v) => v.coverUrl?.trim())?.coverUrl?.trim() || null;
-  return { sourceGroups, activeGroups, brokenOnlyGroups, brokenOnlyVideos, selectedGroup, selectedVideo, selectGroup, resolveAnchorForVideo, selectedAction, primaryButtonAction, isMultipartSelected, showMultipartStrip, selectedMissingSummary, singleMultipartNote, hasPlayableVideo, hasMultipleActiveSources, hasExpandablePanel, durationLabel, rangeLabel, coverUrl };
+  const isSelectedIncomplete = Boolean(selectedGroup?.isIncomplete);
+  const selectedIncompleteNote = selectedGroup?.incompleteNotes.join("；") || null;
+  const hasExplicitIncomplete = Boolean(selectedGroup?.activeVideos.some((v) => v.isIncomplete));
+  return { sourceGroups, activeGroups, brokenOnlyGroups, brokenOnlyVideos, selectedGroup, selectedVideo, selectGroup, resolveAnchorForVideo, selectedAction, primaryButtonAction, isMultipartSelected, showMultipartStrip, selectedMissingSummary, singleMultipartNote, hasPlayableVideo, hasMultipleActiveSources, hasExpandablePanel, durationLabel, rangeLabel, coverUrl, isSelectedIncomplete, selectedIncompleteNote, hasExplicitIncomplete };
 }
 
 export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedGroup, onSelectGroup, resolveAnchorForVideo, hasMultipleActiveSources, className, onAfterSelect }: {
@@ -289,6 +300,14 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                         group.missingPartIndexes,
                       );
                       const subline = buildMultipartGroupSubline(group);
+                      const incompleteNote = group.incompleteNotes.join("；") || null;
+                      const showIncompleteTag =
+                        group.isIncomplete &&
+                        (!group.hasGaps ||
+                          group.activeVideos.some((v) => v.isIncomplete));
+                      const sublineWithNote = [subline, incompleteNote]
+                        .filter(Boolean)
+                        .join(" · ");
 
                       return (
                         <li
@@ -344,6 +363,19 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                                       {group.declaredPartCount} 段）
                                     </span>
                                   </span>
+                                  {showIncompleteTag && (
+                                    <span
+                                      title={incompleteNote ?? "录播不全"}
+                                      className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control border border-status-warn-border bg-status-warn-soft text-[11px] leading-none font-medium text-status-warn"
+                                    >
+                                      <AlertTriangle
+                                        className="size-3 shrink-0"
+                                        strokeWidth={1.75}
+                                        aria-hidden="true"
+                                      />
+                                      <span>录播不全</span>
+                                    </span>
+                                  )}
                                   {isSelected && (
                                     <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-control border border-line-accent bg-surface text-[11px] leading-none font-medium text-status-ok">
                                       当前
@@ -351,14 +383,15 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                                   )}
                                 </span>
                                 <span
+                                  title={sublineWithNote || primaryVideo.title}
                                   className={cn(
                                     "block truncate text-xs tabular-nums",
-                                    group.hasGaps
+                                    group.hasGaps || group.isIncomplete
                                       ? "text-status-warn"
                                       : "text-ink-muted",
                                   )}
                                 >
-                                  {subline || primaryVideo.title}
+                                  {sublineWithNote || primaryVideo.title}
                                 </span>
                               </span>
 
@@ -396,6 +429,13 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                         </li>
                       );
                     }
+
+                    const singleIncomplete =
+                      group.isIncomplete || primaryVideo.isIncomplete;
+                    const singleIncompleteNote =
+                      primaryVideo.incompleteNote?.trim() ||
+                      group.incompleteNotes.join("；") ||
+                      null;
 
                     return (
                       <li
@@ -440,17 +480,43 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                                 >
                                   {primaryVideo.title}
                                 </span>
+                                {singleIncomplete && (
+                                  <span
+                                    title={singleIncompleteNote ?? "录播不全"}
+                                    className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control border border-status-warn-border bg-status-warn-soft text-[11px] leading-none font-medium text-status-warn"
+                                  >
+                                    <AlertTriangle
+                                      className="size-3 shrink-0"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                    <span>录播不全</span>
+                                  </span>
+                                )}
                                 {isSelected && (
                                   <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-control border border-line-accent bg-surface text-[11px] leading-none font-medium text-status-ok">
                                     当前
                                   </span>
                                 )}
                               </span>
-                              <span className="block truncate text-xs text-ink-muted tabular-nums">
+                              <span
+                                title={
+                                  singleIncompleteNote
+                                    ? `UP 主：${primaryVideo.uploaderName} · ${singleIncompleteNote}`
+                                    : undefined
+                                }
+                                className="block truncate text-xs text-ink-muted tabular-nums"
+                              >
                                 UP 主：{primaryVideo.uploaderName}
                                 {primaryVideo.pages.length > 1
                                   ? ` · 共 ${primaryVideo.pages.length}P`
                                   : ""}
+                                {singleIncomplete && singleIncompleteNote ? (
+                                  <span className="text-status-warn">
+                                    {" · "}
+                                    {singleIncompleteNote}
+                                  </span>
+                                ) : null}
                               </span>
                             </span>
 

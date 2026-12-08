@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Gamepad2, Radio, Tv, VideoOff } from "lucide-react";
+import { AlertTriangle, Gamepad2, Radio, Tv, VideoOff } from "lucide-react";
 import { Link } from "react-router";
 import {
   isGameCategory,
@@ -122,6 +122,8 @@ export function StreamTimelineCard({
   const hasAnyArtwork = Boolean(coverUrl || posterUrl);
 
   const isMissingRecording = stream.activeVideoCount === 0;
+  const isIncompleteRecording =
+    stream.activeVideoCount > 0 && stream.allActiveVideosIncomplete;
   const topLeftBadge = isMissingRecording ? (
     <CoverBadge
       tone="warn"
@@ -134,6 +136,19 @@ export function StreamTimelineCard({
       }
     >
       暂缺录播
+    </CoverBadge>
+  ) : isIncompleteRecording ? (
+    <CoverBadge
+      tone="warn"
+      icon={
+        <AlertTriangle
+          className="size-3 shrink-0"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+      }
+    >
+      录播不全
     </CoverBadge>
   ) : null;
 

@@ -6,7 +6,7 @@ import type { ClipDto, PublicCalendarDayDto, PublicStreamActivityDayDto, PublicS
 import type { DbClient } from "../db";
 import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
 import { toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
-import { getStreamQuickTags } from "./siteSettings";
+import { getStreamQuickTags, getVideoSourcePriorityConfig } from "./siteSettings";
 import { getAboutPageConfig, mergeAboutPageConfig } from "./siteSettings";
 import { siteConfig } from "../../config/site.config";
 import type { PublicAboutDto } from "../../shared/types";
@@ -46,9 +46,10 @@ export async function getPublicAbout(db?: DbClient): Promise<PublicAboutDto> {
 
 // Build every public projection from the same published-only, blocklist-filtered snapshot.
 async function snapshot(db: DbClient) {
-  const [workRows, streamRows, links, videoRows, clipRows, blockedRows] = await Promise.all([
+  const [workRows, streamRows, links, videoRows, clipRows, blockedRows, { config: { uploaderOrder: priorityOrder } }] = await Promise.all([
     db.select().from(works), db.select().from(streams).where(eq(streams.status, "published")),
     db.select().from(streamWorks), db.select().from(streamVideos), db.select().from(clips), db.select().from(blocklist),
+    getVideoSourcePriorityConfig(db),
   ]);
   const ids = new Set(streamRows.map(x => x.id));
   const uids = new Set(blockedRows.filter(x => x.targetType === "uid").map(x => x.targetValue));
@@ -73,14 +74,16 @@ async function snapshot(db: DbClient) {
   };
   const summary = (row: typeof streams.$inferSelect): PublicStreamSummaryDto => {
     const vs = videos.filter(x => x.streamId === row.id);
+    const activeGroups = groupStreamVideos(vs, { priorityOrder }).filter(group => group.hasActive);
     return { ...toStreamSummaryDto(row), works: publicLinks.filter(x => x.streamId === row.id)
       .sort ( (a,b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt))
       .flatMap(link => { const w = workRows.find(x => x.id === link.workId); return w ? [{ id: w.id, slug: w.slug, title: w.title, category: w.category as WorkCategory, isCommentary: w.category !== "game" && w.isCommentary === 1, coverUrl: w.coverUrl, posterUrl: w.posterUrl, episodeEnd: link.episodeEnd, progressNote: link.progressNote }] : []; }),
       activeVideoCount: vs.filter(x => x.availability === "active").length, totalVideoCount: vs.length,
       clipCount: publicClips.filter(x => x.streamId === row.id && x.availability === "active").length,
-      firstVideoCoverUrl: vs[0]?.coverUrl ?? null };
+      firstVideoCoverUrl: activeGroups.flatMap(group => group.activeVideos).find(video => video.coverUrl)?.coverUrl ?? vs[0]?.coverUrl ?? null,
+      allActiveVideosIncomplete: activeGroups.length > 0 && activeGroups.every(group => group.isIncomplete) };
   };
-  return { workRows, streamRows, publicLinks, videos, publicClips, workSummary, summary };
+  return { workRows, streamRows, publicLinks, videos, publicClips, workSummary, summary, priorityOrder };
 }
 
 export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
@@ -117,15 +120,16 @@ export async function listPublicWorks(db: DbClient, params: URLSearchParams) {
 export async function getPublicWork(db: DbClient, slug: string): Promise<PublicWorkDetailDto | null> {
   const data = await snapshot(db); const work = data.workRows.find(x => x.slug === slug);
   if (!work) return null;
+  const { priorityOrder } = data;
   const entries = data.publicLinks.filter(x => x.workId === work.id).map(link => {
     const row = data.streamRows.find(x => x.id === link.streamId)!;
-    const videos = groupStreamVideos(data.videos.filter(x => x.streamId === row.id)).flatMap(group => group.videos);
-    const { primaryVideo, primaryAnchor } = selectPrimaryWorkVideo(videos, work.id);
+    const videos = groupStreamVideos(data.videos.filter(x => x.streamId === row.id), { priorityOrder }).flatMap(group => group.videos);
+    const { primaryVideo, primaryAnchor } = selectPrimaryWorkVideo(videos, work.id, { priorityOrder });
     return { row, entry: { streamId: row.id, streamDate: row.streamDate, startTime: row.startTime, durationSec: row.durationSec,
       title: row.title, quickTags: toStreamSummaryDto(row).quickTags, episodeEnd: link.episodeEnd, progressNote: link.progressNote,
       videos, primaryVideo, primaryAnchor, hasActiveVideo: !!primaryVideo } };
   }).sort((a,b) => a.row.streamDate.localeCompare(b.row.streamDate) || (a.row.startTime ?? "").localeCompare(b.row.startTime ?? "") || a.row.createdAt.localeCompare(b.row.createdAt));
-  return { work: data.workSummary(work), streams: entries.map(x => x.entry), clips: data.publicClips.filter(x => x.workId === work.id && x.availability === "active") };
+  return { work: data.workSummary(work), streams: entries.map(x => x.entry), clips: data.publicClips.filter(x => x.workId === work.id && x.availability === "active"), videoSourcePriority: priorityOrder };
 }
 
 export async function listPublicStreams(db: DbClient, params: URLSearchParams) {
@@ -163,5 +167,6 @@ export async function getPublicStream(db: DbClient, id: string): Promise<PublicS
   const data = await snapshot(db); const row = data.streamRows.find(x => x.id === id); if (!row) return null;
   const linked = data.publicLinks.filter(x => x.streamId === id).sort((a,b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
   return { ...toStreamSummaryDto(row), works: linked.flatMap(link => { const work = data.workRows.find(x => x.id === link.workId); return work ? [{ ...link, work: data.workSummary(work) }] : []; }),
-    videos: data.videos.filter(x => x.streamId === id), clips: data.publicClips.filter(x => x.streamId === id) };
+    videos: groupStreamVideos(data.videos.filter(x => x.streamId === id), { priorityOrder: data.priorityOrder }).flatMap(group => group.videos),
+    clips: data.publicClips.filter(x => x.streamId === id), videoSourcePriority: data.priorityOrder };
 }

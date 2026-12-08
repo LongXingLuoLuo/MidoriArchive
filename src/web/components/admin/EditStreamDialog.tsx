@@ -24,13 +24,15 @@ addStreamVideo,
 createAdminClip,
 getStream,
 removeStreamWork,
+reorderStreamVideos,
 saveStreamQuickTags,
 syncStreamVideo,
 updateAdminClip,
 updateStream,
 updateStreamStatus,
 updateStreamVideo,
-upsertStreamWork
+upsertStreamWork,
+type ReorderStreamVideosInput,
 } from "@/web/api/admin";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import { DurationFields } from "./DurationFields";
@@ -40,6 +42,7 @@ import { InboxVideoRow } from "./InboxVideoRow";
 import {
 Badge,
 Button,
+Checkbox,
 DatePicker,
 Dialog,
 DialogContent,
@@ -78,8 +81,11 @@ splitDurationSec
 } from "@/web/pages/admin/adminUtils";
 import {
 AlertTriangle,
+ArrowDown,
 ArrowRight,
+ArrowUp,
 ArrowUpRight,
+ArrowUpToLine,
 Check,
 ChevronDown,
 ChevronLeft,
@@ -99,10 +105,12 @@ X
 import {
 useCallback,
 useEffect,
+useId,
 useMemo,
 useRef,
 useState,
 type FormEvent,
+type ReactNode,
 } from "react";
 
 const STATUS_TABS: readonly { value: StreamStatus; label: string }[] = [
@@ -183,6 +191,77 @@ export interface EditStreamDialogProps {
   ) => void;
 }
 
+function VideoCompletenessEditor({
+  video,
+  disabled,
+  saving,
+  onSave,
+}: {
+  video: StreamVideoDto;
+  disabled: boolean;
+  saving: boolean;
+  onSave: (isIncomplete: boolean, note: string | null) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [isIncomplete, setIsIncomplete] = useState(false);
+  const [note, setNote] = useState("");
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (disabled || saving) return;
+    if (await onSave(isIncomplete, isIncomplete ? note.trim() || null : null)) {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={(nextOpen) => {
+      if (saving) return;
+      if (nextOpen) {
+        setIsIncomplete(video.isIncomplete);
+        setNote(video.incompleteNote ?? "");
+      }
+      setOpen(nextOpen);
+    }}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled}
+          aria-label={`编辑 ${video.bvid} 的录播完整性`}
+          className="shrink-0 px-1.5"
+        >
+          {video.isIncomplete ? (
+            <Badge variant="warn"><AlertTriangle aria-hidden="true" />录播不全</Badge>
+          ) : "标记录播不全"}
+        </Button>
+      </PopoverTrigger>
+      {video.isIncomplete && video.incompleteNote && (
+        <p className="min-w-0 flex-1 break-words text-xs text-status-warn">{video.incompleteNote}</p>
+      )}
+      <PopoverContent align="start" aria-label="编辑录播完整性">
+        <form className="space-y-3" onSubmit={(event) => void handleSubmit(event)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) event.stopPropagation();
+          }}>
+          <div className="flex items-center gap-2">
+            <Checkbox id={`${id}-incomplete`} checked={isIncomplete} disabled={saving}
+              onCheckedChange={(checked) => setIsIncomplete(checked === true)} />
+            <label htmlFor={`${id}-incomplete`} className="text-sm text-ink">录播不全</label>
+          </div>
+          <label className="block space-y-1 text-xs text-ink-secondary">
+            <span className="block">不全说明（可选）</span>
+            <Input value={note} onChange={(event) => setNote(event.target.value)} disabled={!isIncomplete || saving} />
+          </label>
+          <Button type="submit" size="sm" disabled={saving || disabled}>
+            {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
+            保存标记
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function EditStreamDialog({
   stream,
   initialFocus = null,
@@ -243,6 +322,7 @@ export function EditStreamDialog({
   const [partBarExpanded, setPartBarExpanded] = useState(false);
   const [bvidError, setBvidError] = useState<string | null>(null);
   const [addingVideo, setAddingVideo] = useState(false);
+  const [videoSourceMutation, setVideoSourceMutation] = useState<string | null>(null);
   const [syncingVideoIds, setSyncingVideoIds] = useState<
     Record<string, boolean>
   >({});
@@ -270,6 +350,10 @@ export function EditStreamDialog({
   const [statusBusy, setStatusBusy] = useState<StreamStatus | null>(null);
 
   const prevStreamIdRef = useRef<string | null>(null);
+  const currentStreamRef = useRef(stream);
+  useEffect(() => {
+    currentStreamRef.current = stream;
+  }, [stream]);
   const prevWorkCountRef = useRef<number>(0);
   const savingWorkIdsRef = useRef<Set<string>>(new Set());
   const publishActionRef = useRef<() => void>(() => {});
@@ -1015,9 +1099,88 @@ export function EditStreamDialog({
   );
 
   const videoGroups = useMemo(
-    () => groupStreamVideos(stream?.videos ?? []),
-    [stream?.videos],
+    () => groupStreamVideos(stream?.videos ?? [], {
+      priorityOrder: stream?.videoSourcePriority,
+    }),
+    [stream?.videos, stream?.videoSourcePriority],
   );
+  const hasManualVideoOrder = videoGroups.some((group) => group.manualSortOrder !== null);
+
+  const handleReorderVideos = async (input: ReorderStreamVideosInput, actionId: string) => {
+    if (!stream || videoSourceMutation) return;
+    const streamId = stream.id;
+    setVideoSourceMutation(actionId);
+    try {
+      await reorderStreamVideos(streamId, input);
+      const refreshed = await getStream(streamId).catch(() => null);
+      const current = currentStreamRef.current;
+      if (current?.id === streamId) {
+        const sortOrders = new Map<string, number | null>();
+        if (refreshed) {
+          for (const video of refreshed.videos) sortOrders.set(video.id, video.sortOrder);
+        } else if ("reset" in input) {
+          for (const video of current.videos) sortOrders.set(video.id, null);
+        } else {
+          for (const group of input.groupOrders) {
+            for (const id of group.videoIds) sortOrders.set(id, group.sortOrder);
+          }
+        }
+        onStreamReplaced({
+          ...current,
+          videoSourcePriority: refreshed?.videoSourcePriority ?? current.videoSourcePriority,
+          videos: current.videos.map((video) => sortOrders.has(video.id)
+            ? { ...video, sortOrder: sortOrders.get(video.id) ?? null }
+            : video),
+        });
+      }
+      toast.success("reset" in input ? "已恢复默认录播排序" : "已保存本场录播顺序");
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    } finally {
+      setVideoSourceMutation(null);
+    }
+  };
+
+  const handleMoveVideoGroup = (index: number, target: number) => {
+    const groups = [...videoGroups];
+    const [group] = groups.splice(index, 1);
+    groups.splice(target, 0, group);
+    void handleReorderVideos({
+      groupOrders: groups.map(({ videos }, sortOrder) => ({
+        videoIds: videos.map((video) => video.id),
+        sortOrder,
+      })),
+    }, group.id);
+  };
+
+  const handleSaveCompleteness = async (
+    video: StreamVideoDto,
+    isIncomplete: boolean,
+    incompleteNote: string | null,
+  ) => {
+    if (!stream || videoSourceMutation) return false;
+    const streamId = stream.id;
+    setVideoSourceMutation(video.id);
+    try {
+      const updated = await updateStreamVideo(streamId, video.id, { isIncomplete, incompleteNote });
+      const current = currentStreamRef.current;
+      if (current?.id === streamId) {
+        onStreamReplaced({
+          ...current,
+          videos: current.videos.map((item) => item.id === updated.id
+            ? { ...item, isIncomplete: updated.isIncomplete, incompleteNote: updated.incompleteNote }
+            : item),
+        });
+      }
+      toast.success(isIncomplete ? "已保存录播不全标记" : "已取消录播不全标记");
+      return true;
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+      return false;
+    } finally {
+      setVideoSourceMutation(null);
+    }
+  };
 
   const missingGroups = useMemo(
     () => videoGroups.filter((group) => group.missingPartIndexes.length > 0),
@@ -1268,6 +1431,7 @@ export function EditStreamDialog({
     savingTitle ||
       savingTime ||
       addingVideo ||
+      videoSourceMutation ||
       autoAssigningUploaderKey ||
       addingClip ||
       addingTag ||
@@ -1359,6 +1523,34 @@ export function EditStreamDialog({
     partBarExpanded || parsedBvids.length >= 2 || Boolean(partIndexInput);
   const isMultilineClipInput =
     clipBvidInput.includes("\n") || parsedClipBvids.length >= 2;
+
+  const renderVideoRow = (current: StreamDetailDto, video: StreamVideoDto, groupControls?: ReactNode) => (
+    <div key={video.id}>
+      <InboxVideoRow
+        video={video}
+        linkedWorks={current.works}
+        className="px-5 sm:px-6 py-2.5 first:pt-2.5 last:pb-2.5 transition-colors duration-150 hover:bg-surface-elevated/65"
+        syncing={Boolean(syncingVideoIds[video.id])}
+        togglingAvailability={Boolean(togglingVideoIds[video.id])}
+        savingPart={Boolean(savingPartVideoIds[video.id])}
+        savingAnchorWorkId={savingAnchorByVideo[video.id] ?? null}
+        onSync={(target) => void handleSyncVideo(target)}
+        onToggleAvailability={(target, availability) => void handleToggleVideoAvailability(target, availability)}
+        onSavePart={handleSaveVideoPart}
+        onSaveAnchor={(target, workId, workTitle, anchor) => void handleSaveVideoAnchor(target, workId, workTitle, anchor)}
+        onRequestDelete={(target) => onRequestDeleteVideo(current.id, target)}
+      />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-5 pb-2 sm:px-6">
+        <VideoCompletenessEditor
+          video={video}
+          saving={videoSourceMutation === video.id}
+          disabled={Boolean(videoSourceMutation)}
+          onSave={(isIncomplete, note) => handleSaveCompleteness(video, isIncomplete, note)}
+        />
+        {groupControls}
+      </div>
+    </div>
+  );
 
   return (
     <Dialog
@@ -2643,6 +2835,20 @@ export function EditStreamDialog({
                         </p>
                       ) : (
                         <div>
+                          {hasManualVideoOrder && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-2 sm:px-6">
+                              <p className="text-xs text-ink-secondary">
+                                已启用单场手动排序，可用源仍排在前面。
+                              </p>
+                              <Button type="button" variant="outline" size="sm" disabled={Boolean(videoSourceMutation)}
+                                onClick={() => void handleReorderVideos({ reset: true }, "reset")}>
+                                {videoSourceMutation === "reset"
+                                  ? <Loader2 className="animate-spin" aria-hidden="true" />
+                                  : <RotateCcw aria-hidden="true" />}
+                                恢复默认规则
+                              </Button>
+                            </div>
+                          )}
                           {/* 缺段即时提醒横幅 */}
                           {missingGroups.length > 0 ? (
                             <div
@@ -2727,58 +2933,30 @@ export function EditStreamDialog({
 
                           {/* 按源组分段预览 */}
                           <div className="divide-y divide-line">
-                            {videoGroups.map((group) => {
+                            {videoGroups.map((group, index) => {
+                              const firstInTier = videoGroups.findIndex((entry) => entry.hasActive === group.hasActive);
+                              const canMoveDown = videoGroups[index + 1]?.hasActive === group.hasActive;
+                              const controls = videoGroups.length >= 2 && (
+                                <div role="group" aria-label={`调整 ${group.uploaderName} 录播源顺序`} className="ml-auto flex shrink-0 items-center">
+                                  {videoSourceMutation === group.id && <Loader2 className="mr-1 size-4 animate-spin text-ink-muted" role="status" aria-label="正在保存顺序" />}
+                                  {[
+                                    { label: "置顶", icon: ArrowUpToLine, target: firstInTier, available: index > firstInTier },
+                                    { label: "上移", icon: ArrowUp, target: index - 1, available: index > firstInTier },
+                                    { label: "下移", icon: ArrowDown, target: index + 1, available: canMoveDown },
+                                  ].map(({ label, icon: Icon, target, available }) => (
+                                    <Button key={label} type="button" variant="ghost" size="icon"
+                                      className="size-7"
+                                      disabled={!available || Boolean(videoSourceMutation)}
+                                      aria-label={label} title={label}
+                                      onClick={() => handleMoveVideoGroup(index, target)}
+                                    >
+                                      <Icon aria-hidden="true" />
+                                    </Button>
+                                  ))}
+                                </div>
+                              );
                               if (group.kind === "single") {
-                                const video = group.videos[0];
-                                return (
-                                  <InboxVideoRow
-                                    key={video.id}
-                                    video={video}
-                                    linkedWorks={stream.works}
-                                    className="px-5 sm:px-6 py-2.5 first:pt-2.5 last:pb-2.5 transition-colors duration-150 hover:bg-surface-elevated/65"
-                                    syncing={Boolean(syncingVideoIds[video.id])}
-                                    togglingAvailability={Boolean(
-                                      togglingVideoIds[video.id],
-                                    )}
-                                    savingPart={Boolean(
-                                      savingPartVideoIds[video.id],
-                                    )}
-                                    savingAnchorWorkId={
-                                      savingAnchorByVideo[video.id] ?? null
-                                    }
-                                    onSync={(target) =>
-                                      void handleSyncVideo(target)
-                                    }
-                                    onToggleAvailability={(
-                                      target,
-                                      nextAvailability,
-                                    ) =>
-                                      void handleToggleVideoAvailability(
-                                        target,
-                                        nextAvailability,
-                                      )
-                                    }
-                                    onSavePart={(target, input) =>
-                                      handleSaveVideoPart(target, input)
-                                    }
-                                    onSaveAnchor={(
-                                      target,
-                                      workId,
-                                      workTitle,
-                                      nextAnchor,
-                                    ) =>
-                                      void handleSaveVideoAnchor(
-                                        target,
-                                        workId,
-                                        workTitle,
-                                        nextAnchor,
-                                      )
-                                    }
-                                    onRequestDelete={(target) =>
-                                      onRequestDeleteVideo(stream.id, target)
-                                    }
-                                  />
-                                );
+                                return renderVideoRow(stream, group.videos[0], controls);
                               }
 
                               const groupMissingText =
@@ -2806,75 +2984,16 @@ export function EditStreamDialog({
                                         {group.declaredPartCount} 段
                                       </span>
                                     </div>
-                                    {groupMissingText ? (
-                                      <Badge
-                                        variant="warn"
-                                        className="shrink-0"
-                                      >
-                                        {groupMissingText}
-                                      </Badge>
-                                    ) : null}
+                                    <div className="flex shrink-0 items-center gap-1">
+                                      {groupMissingText && <Badge variant="warn">{groupMissingText}</Badge>}
+                                      {controls}
+                                    </div>
                                   </div>
 
                                   <div className="divide-y divide-line/70">
                                     {group.slots.map((slot) => {
                                       if (slot.kind === "video") {
-                                        const video = slot.video;
-                                        return (
-                                          <InboxVideoRow
-                                            key={video.id}
-                                            video={video}
-                                            linkedWorks={stream.works}
-                                            className="px-5 sm:px-6 py-2.5 first:pt-2.5 last:pb-2.5 transition-colors duration-150 hover:bg-surface-elevated/65"
-                                            syncing={Boolean(
-                                              syncingVideoIds[video.id],
-                                            )}
-                                            togglingAvailability={Boolean(
-                                              togglingVideoIds[video.id],
-                                            )}
-                                            savingPart={Boolean(
-                                              savingPartVideoIds[video.id],
-                                            )}
-                                            savingAnchorWorkId={
-                                              savingAnchorByVideo[video.id] ??
-                                              null
-                                            }
-                                            onSync={(target) =>
-                                              void handleSyncVideo(target)
-                                            }
-                                            onToggleAvailability={(
-                                              target,
-                                              nextAvailability,
-                                            ) =>
-                                              void handleToggleVideoAvailability(
-                                                target,
-                                                nextAvailability,
-                                              )
-                                            }
-                                            onSavePart={(target, input) =>
-                                              handleSaveVideoPart(target, input)
-                                            }
-                                            onSaveAnchor={(
-                                              target,
-                                              workId,
-                                              workTitle,
-                                              nextAnchor,
-                                            ) =>
-                                              void handleSaveVideoAnchor(
-                                                target,
-                                                workId,
-                                                workTitle,
-                                                nextAnchor,
-                                              )
-                                            }
-                                            onRequestDelete={(target) =>
-                                              onRequestDeleteVideo(
-                                                stream.id,
-                                                target,
-                                              )
-                                            }
-                                          />
-                                        );
+                                        return renderVideoRow(stream, slot.video);
                                       }
 
                                       const targetPart =

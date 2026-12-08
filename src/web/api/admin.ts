@@ -9,6 +9,8 @@ import type {
   AdminSuggestionStatusCounts,
   AdminUser,
   AdminUserRecordDto,
+  BatchMarkIncompleteInput,
+  BatchMarkIncompleteResponse,
   BilibiliVideoLookupResult,
   BlocklistEntryDto,
   BlocklistTargetType,
@@ -17,6 +19,7 @@ import type {
   ClipFilterConfig,
   ContributorDto,
   DanmakusLiveDto,
+  IncompleteVideoScanResponse,
   StreamDetailDto,
   StreamStatus,
   StreamSummaryDto,
@@ -27,6 +30,7 @@ import type {
   TrackedUpDto,
   TrackedUpRole,
   VideoAvailability,
+  VideoSourcePriorityConfig,
   WorkAnchor,
   WorkArtworkLookupResult,
   WorkCategory,
@@ -148,6 +152,9 @@ export interface CreateStreamVideoInput {
   bvid: string;
   partIndex?: number | null;
   partLabel?: string | null;
+  sortOrder?: number | null;
+  isIncomplete?: boolean;
+  incompleteNote?: string | null;
   workAnchors?: Record<string, WorkAnchor>;
   chapterNotes?: ChapterNotes | null;
 }
@@ -155,9 +162,23 @@ export interface CreateStreamVideoInput {
 export interface UpdateStreamVideoInput {
   partIndex?: number | null;
   partLabel?: string | null;
+  sortOrder?: number | null;
+  isIncomplete?: boolean;
+  incompleteNote?: string | null;
   availability?: VideoAvailability;
   workAnchors?: Record<string, WorkAnchor>;
   chapterNotes?: ChapterNotes | null;
+}
+
+export type ReorderStreamVideosInput =
+  | { reset: true }
+  | { groupOrders: Array<{ videoIds: string[]; sortOrder: number | null }> };
+
+export interface ScanIncompleteVideosParams {
+  minRatio?: number;
+  minGapSec?: number;
+  maxStreamDurationSec?: number;
+  includeAlreadyMarked?: boolean;
 }
 
 export interface ListAdminClipsParams { workId?: string; streamId?: string }
@@ -590,6 +611,20 @@ export async function getClipFilterSettings(
   };
 }
 
+const videoSourcePrioritySettingsPath = "/api/admin/settings/video-source-priority";
+
+export function getVideoSourcePrioritySettings(signal?: AbortSignal): Promise<SettingResponse<VideoSourcePriorityConfig>> {
+  return requestJson(videoSourcePrioritySettingsPath, { method: "GET", signal });
+}
+
+export function saveVideoSourcePrioritySettings(config: VideoSourcePriorityConfig): Promise<SettingResponse<VideoSourcePriorityConfig>> {
+  return requestJson(videoSourcePrioritySettingsPath, { method: "PUT", body: JSON.stringify(config) });
+}
+
+export function resetVideoSourcePrioritySettings(): Promise<SettingResponse<VideoSourcePriorityConfig>> {
+  return requestJson(videoSourcePrioritySettingsPath, { method: "DELETE" });
+}
+
 export async function saveClipFilterSettings(
   config: ClipFilterConfig,
 ): Promise<SettingResponse<ClipFilterConfig>> {
@@ -940,6 +975,24 @@ export async function updateStreamVideo(
     },
   );
   return data.item;
+}
+
+export function reorderStreamVideos(streamId: string, input: ReorderStreamVideosInput) {
+  return requestJson<{ ok: true; updatedCount: number }>(`/api/admin/streams/${encodeURIComponent(streamId)}/videos/order`, {
+    method: "PUT", body: JSON.stringify(input),
+  });
+}
+
+export function scanIncompleteVideos(params: ScanIncompleteVideosParams = {}, signal?: AbortSignal) {
+  const query = buildQuery(Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, String(value)])));
+  return requestJson<IncompleteVideoScanResponse>(`/api/admin/videos/incomplete-scan${query}`, { method: "GET", signal });
+}
+
+export function batchMarkIncompleteVideos(input: BatchMarkIncompleteInput) {
+  return requestJson<BatchMarkIncompleteResponse>("/api/admin/videos/batch-incomplete", {
+    method: "POST", body: JSON.stringify(input),
+  });
 }
 
 export async function syncStreamVideo(

@@ -202,6 +202,7 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
   if (video.pages.length > 1) {
     metaItems.push(`共 ${video.pages.length}P`);
   }
+  const incompleteNote = video.incompleteNote?.trim() || null;
 
   return (
     <li>
@@ -219,10 +220,28 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
           <p className="text-sm font-medium text-ink line-clamp-2 leading-snug group-hover:text-accent transition-colors duration-150">
             {video.title}
           </p>
-          {metaItems.length > 0 && (
-            <p className="text-xs text-ink-muted truncate tabular-nums">
-              {metaItems.join(" · ")}
-            </p>
+          {(metaItems.length > 0 || video.isIncomplete) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted tabular-nums">
+              {metaItems.length > 0 && (
+                <span className="truncate">{metaItems.join(" · ")}</span>
+              )}
+              {video.isIncomplete && (
+                <Badge
+                  variant="warn"
+                  title={incompleteNote ?? "录播不全"}
+                  className="max-w-full"
+                >
+                  <AlertTriangle
+                    className="size-3 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {incompleteNote ? `录播不全 · ${incompleteNote}` : "录播不全"}
+                  </span>
+                </Badge>
+              )}
+            </div>
           )}
         </div>
 
@@ -241,6 +260,10 @@ function MultipartSourceGroupCard({ group }: { group: VideoSourceGroup }) {
   const summaryLabel = group.hasGaps
     ? `分段录播 · ${group.activeVideos.length}/${group.declaredPartCount} 段可用`
     : `分段录播 · 共 ${group.declaredPartCount} 段`;
+  const hasExplicitIncomplete = group.activeVideos.some((v) => v.isIncomplete);
+  const showIncompleteBadge =
+    group.isIncomplete && (!group.hasGaps || hasExplicitIncomplete);
+  const incompleteNoteText = group.incompleteNotes.join("；");
 
   return (
     <div className="rounded-card border border-line bg-surface overflow-hidden">
@@ -266,6 +289,24 @@ function MultipartSourceGroupCard({ group }: { group: VideoSourceGroup }) {
           {missingSummary && <Badge variant="warn">{missingSummary}</Badge>}
           {group.brokenVideos.length > 0 && (
             <Badge variant="warn">{group.brokenVideos.length} 段已失效</Badge>
+          )}
+          {showIncompleteBadge && (
+            <Badge
+              variant="warn"
+              title={incompleteNoteText || "录播不全"}
+              className="max-w-full"
+            >
+              <AlertTriangle
+                className="size-3 shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {incompleteNoteText
+                  ? `录播不全 · ${incompleteNoteText}`
+                  : "录播不全"}
+              </span>
+            </Badge>
           )}
         </div>
       </div>
@@ -347,21 +388,41 @@ export function StreamDetailDialog({
     tabState.streamId === activeStreamId ? tabState.tab : defaultTab;
 
   const videoGroups = useMemo(
-    () => (activeDetail ? groupStreamVideos(activeDetail.videos) : []),
+    () =>
+      activeDetail
+        ? groupStreamVideos(activeDetail.videos, {
+            priorityOrder: activeDetail.videoSourcePriority,
+          })
+        : [],
     [activeDetail],
   );
   const activeGroups = useMemo(
     () => videoGroups.filter((g) => g.hasActive),
     [videoGroups],
   );
-  const singleActiveGroups = useMemo(
-    () => activeGroups.filter((g) => g.kind === "single"),
-    [activeGroups],
-  );
-  const multipartActiveGroups = useMemo(
-    () => activeGroups.filter((g) => g.kind === "multipart"),
-    [activeGroups],
-  );
+  const orderedActiveBlocks = useMemo(() => {
+    const blocks: Array<
+      | { kind: "single-list"; key: string; groups: VideoSourceGroup[] }
+      | { kind: "multipart"; key: string; group: VideoSourceGroup }
+    > = [];
+    for (const group of activeGroups) {
+      if (group.kind === "single") {
+        const last = blocks[blocks.length - 1];
+        if (last && last.kind === "single-list") {
+          last.groups.push(group);
+        } else {
+          blocks.push({
+            kind: "single-list",
+            key: `single-list:${group.id}`,
+            groups: [group],
+          });
+        }
+      } else {
+        blocks.push({ kind: "multipart", key: group.id, group });
+      }
+    }
+    return blocks;
+  }, [activeGroups]);
   const brokenOnlyGroups = useMemo(
     () => videoGroups.filter((g) => !g.hasActive),
     [videoGroups],
@@ -407,79 +468,109 @@ export function StreamDetailDialog({
           />
         ) : (
           <div className="space-y-3">
-            {singleActiveGroups.length > 0 && (
-              <ul className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
-                {singleActiveGroups.map((group) => {
-                  const video = group.activeVideos[0] ?? group.videos[0];
-                  return (
-                    <li key={group.id}>
-                      <a
-                        href={safeBuildBilibiliVideoUrl(video.bvid)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group flex items-center gap-3 sm:gap-3.5 p-2.5 sm:p-3 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
-                      >
-                        <div className="w-28 sm:w-32 shrink-0">
-                          <CoverMedia
-                            sizePreset="thumb"
-                            sizes="(min-width: 640px) 128px, 112px"
-                            framed
-                            coverUrl={
-                              video.coverUrl?.trim() || fallbackWorkCoverUrl
-                            }
-                            posterUrl={fallbackWorkPosterUrl}
-                            title={video.title}
-                            fallbackLabel="录播"
-                            className="transition-[border-color] duration-150 group-hover:border-line-strong"
-                          />
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <p className="text-sm font-medium text-ink leading-snug line-clamp-2 group-hover:text-accent transition-colors duration-150">
-                            {video.title}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted tabular-nums">
-                            <span className="inline-flex items-center gap-1 min-w-0">
-                              <User
-                                className="size-3 shrink-0"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">
-                                {video.uploaderName}
-                              </span>
-                            </span>
-                            {video.pages.length > 1 && (
-                              <>
-                                <span
-                                  aria-hidden="true"
-                                  className="text-line-strong select-none"
-                                >
-                                  ·
-                                </span>
-                                <span className="shrink-0">
-                                  共 {video.pages.length}P
-                                </span>
-                              </>
-                            )}
+            {orderedActiveBlocks.map((block) =>
+              block.kind === "multipart" ? (
+                <MultipartSourceGroupCard
+                  key={block.key}
+                  group={block.group}
+                />
+              ) : (
+                <ul
+                  key={block.key}
+                  className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line"
+                >
+                  {block.groups.map((group) => {
+                    const video = group.activeVideos[0] ?? group.videos[0];
+                    const isIncomplete =
+                      group.isIncomplete || video.isIncomplete;
+                    const incompleteNote =
+                      video.incompleteNote?.trim() ||
+                      group.incompleteNotes.join("；") ||
+                      null;
+                    return (
+                      <li key={group.id}>
+                        <a
+                          href={safeBuildBilibiliVideoUrl(video.bvid)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-center gap-3 sm:gap-3.5 p-2.5 sm:p-3 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
+                        >
+                          <div className="w-28 sm:w-32 shrink-0">
+                            <CoverMedia
+                              sizePreset="thumb"
+                              sizes="(min-width: 640px) 128px, 112px"
+                              framed
+                              coverUrl={
+                                video.coverUrl?.trim() || fallbackWorkCoverUrl
+                              }
+                              posterUrl={fallbackWorkPosterUrl}
+                              title={video.title}
+                              fallbackLabel="录播"
+                              className="transition-[border-color] duration-150 group-hover:border-line-strong"
+                            />
                           </div>
-                        </div>
 
-                        <ExternalLink
-                          className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors duration-150"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="text-sm font-medium text-ink leading-snug line-clamp-2 group-hover:text-accent transition-colors duration-150">
+                              {video.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted tabular-nums">
+                              <span className="inline-flex items-center gap-1 min-w-0">
+                                <User
+                                  className="size-3 shrink-0"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate">
+                                  {video.uploaderName}
+                                </span>
+                              </span>
+                              {video.pages.length > 1 && (
+                                <>
+                                  <span
+                                    aria-hidden="true"
+                                    className="text-line-strong select-none"
+                                  >
+                                    ·
+                                  </span>
+                                  <span className="shrink-0">
+                                    共 {video.pages.length}P
+                                  </span>
+                                </>
+                              )}
+                              {isIncomplete && (
+                                <Badge
+                                  variant="warn"
+                                  title={incompleteNote ?? "录播不全"}
+                                  className="max-w-full"
+                                >
+                                  <AlertTriangle
+                                    className="size-3 shrink-0"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">
+                                    {incompleteNote
+                                      ? `录播不全 · ${incompleteNote}`
+                                      : "录播不全"}
+                                  </span>
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          <ExternalLink
+                            className="size-4 shrink-0 text-ink-muted group-hover:text-accent transition-colors duration-150"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ),
             )}
-
-            {multipartActiveGroups.map((group) => (
-              <MultipartSourceGroupCard key={group.id} group={group} />
-            ))}
           </div>
         )}
 

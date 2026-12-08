@@ -238,7 +238,7 @@ export function WorkDetailStreamsAndClips({
   className,
   onEditStream,
 }: WorkDetailStreamsAndClipsProps) {
-  const { work, streams, clips } = detail;
+  const { work, streams, clips, videoSourcePriority } = detail;
   const isGame = isGameCategory(work.category);
   const streamsLabel = isGame ? "游玩记录" : "录播清单";
   const streamBatchSize = variant === "dialog" ? 16 : 32;
@@ -336,6 +336,7 @@ export function WorkDetailStreamsAndClips({
               workId={work.id}
               orderNumber={orderNumber}
               isGame={isGame}
+              videoSourcePriority={videoSourcePriority}
               fallbackCoverUrl={work.coverUrl}
               fallbackPosterUrl={work.posterUrl}
               onEditStream={onEditStream}
@@ -352,6 +353,7 @@ export function WorkDetailStreamsAndClips({
               workId={work.id}
               orderNumber={orderNumber}
               isGame={isGame}
+              videoSourcePriority={videoSourcePriority}
               fallbackCoverUrl={work.coverUrl}
               fallbackPosterUrl={work.posterUrl}
               onEditStream={onEditStream}

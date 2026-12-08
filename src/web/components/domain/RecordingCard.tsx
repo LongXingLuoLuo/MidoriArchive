@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { ChevronDown, Pencil, User, VideoOff } from "lucide-react";
-import type { PublicWorkStreamEntryDto, StreamVideoDto } from "@/shared/types";
+import { AlertTriangle, ChevronDown, Pencil, User, VideoOff } from "lucide-react";
+import type {
+  PublicWorkStreamEntryDto,
+  StreamVideoDto,
+  VideoSourcePriorityItem,
+} from "@/shared/types";
 import type { VideoSourceSlot } from "@/shared/videoSources";
 import {
   safeBuildBilibiliVideoUrl,
@@ -31,6 +35,7 @@ export interface RecordingCardProps {
   layout?: RecordingCardLayout;
   orderNumber?: number;
   isGame?: boolean;
+  videoSourcePriority?: readonly VideoSourcePriorityItem[];
   fallbackCoverUrl?: string | null;
   fallbackPosterUrl?: string | null;
   className?: string;
@@ -147,6 +152,7 @@ export function RecordingCard({
   workId,
   layout = "vertical",
   isGame = false,
+  videoSourcePriority,
   fallbackCoverUrl,
   fallbackPosterUrl,
   className,
@@ -170,7 +176,9 @@ export function RecordingCard({
     durationLabel,
     rangeLabel,
     coverUrl,
-  } = useWatchlistEntry(entry, workId, isGame);
+    isSelectedIncomplete,
+    selectedIncompleteNote,
+  } = useWatchlistEntry(entry, workId, isGame, videoSourcePriority);
 
   const resolvedCoverUrl = coverUrl ?? fallbackCoverUrl ?? null;
   const resolvedPosterUrl = fallbackPosterUrl ?? null;
@@ -213,6 +221,38 @@ export function RecordingCard({
           : "暂缺"}
     </CoverBadge>
   ) : null;
+
+  const verticalStatusCoverBadge =
+    missingCoverBadge ??
+    (hasPlayableVideo && isSelectedIncomplete ? (
+      <CoverBadge
+        tone="warn"
+        icon={
+          <AlertTriangle
+            className="size-3 shrink-0"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        }
+      >
+        录播不全
+      </CoverBadge>
+    ) : null);
+
+  const horizontalIncompleteBadge =
+    layout === "horizontal" && hasPlayableVideo && isSelectedIncomplete ? (
+      <span
+        title={selectedIncompleteNote ?? "录播不全"}
+        className="relative z-10 inline-flex items-center gap-1 h-6 max-w-full px-1.5 rounded-control border border-status-warn-border bg-status-warn-soft text-[11px] leading-none font-medium text-status-warn shrink-0"
+      >
+        <AlertTriangle
+          className="size-3 shrink-0"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+        <span className="truncate">录播不全</span>
+      </span>
+    ) : null;
 
   const sourcePopoverContent = (
     <PopoverContent
@@ -355,6 +395,19 @@ export function RecordingCard({
           <span className="shrink-0">{singlePartNumberNote}</span>
         </>
       )}
+      {hasPlayableVideo && isSelectedIncomplete && selectedIncompleteNote && (
+        <>
+          <span aria-hidden="true" className="text-line-strong select-none">
+            ·
+          </span>
+          <span
+            title={selectedIncompleteNote}
+            className="truncate text-status-warn"
+          >
+            {selectedIncompleteNote}
+          </span>
+        </>
+      )}
     </div>
   );
 
@@ -440,6 +493,7 @@ export function RecordingCard({
 
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 {uploaderOrSourceControl}
+                {horizontalIncompleteBadge}
                 {partPillsNode}
                 {editButton}
               </div>
@@ -487,7 +541,7 @@ export function RecordingCard({
           title={entry.title}
           topLeftBadge={topLeftCoverBadge}
           badge={durationCoverBadge}
-          topRightBadge={missingCoverBadge}
+          topRightBadge={verticalStatusCoverBadge}
           className="border-b border-line pointer-events-none"
         />
 

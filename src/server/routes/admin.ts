@@ -5,11 +5,11 @@ import { normalizeBvid } from "../../shared/bilibili";
 import { parseIngestJobSummary } from "../../shared/ingest";
 import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, type WorkCategory } from "../../shared/types";
-import type { DbClient } from "../db";
+import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus } from "../../shared/types";
 import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
-import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
+import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, scanIncompleteVideos, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
 import { getWorkLookupConfig, saveWorkLookupConfig, resetWorkLookupConfig, workLookupConfigPatchSchema, getStreamQuickTags, saveStreamQuickTags, resetStreamQuickTags, streamQuickTagsSchema, getClipFilterConfig, saveClipFilterConfig, resetClipFilterConfig, clipFilterConfigSchema } from "../services/siteSettings";
@@ -21,13 +21,14 @@ import { adminSuggestionQuerySchema, adminSuggestionReviewSchema } from "../serv
 import { deleteAdminSuggestion, getAdminSuggestionCounts, listAdminSuggestions, reviewAdminSuggestion, SuggestionError } from "../services/suggestions";
 import type { AdminAuditTargetType } from "../../shared/types";
 import { aboutPageConfigSchema, getAboutPageConfig, saveAboutPageConfig, resetAboutPageConfig } from "../services/siteSettings";
+import { getVideoSourcePriorityConfig, resetVideoSourcePriorityConfig, saveVideoSourcePriorityConfig, videoSourcePriorityConfigSchema } from "../services/siteSettings";
 import { AboutAssetError, parseAboutAssetForm, saveAboutAsset } from "../services/aboutAssets";
 
 export const adminRoutes = new Hono<AppEnv>();
 const db = (c: Context<AppEnv>) => getRequestDb(c)!;
-function audit(c: Context<AppEnv>, action: string, targetType: AdminAuditTargetType, targetId: string | null | undefined, targetLabel: string, detail?: Record<string, unknown>) {
+function audit(c: Context<AppEnv>, action: string, targetType: AdminAuditTargetType, targetId: string | null | undefined, targetLabel: string, detail?: Record<string, unknown>, database: DbClient | DbTransaction = db(c)) {
   const actor = c.get("adminUser");
-  if (actor) recordAdminAudit(db(c), { actor, action, targetType, targetId: targetId ?? null, targetLabel, detail });
+  if (actor) recordAdminAudit(database, { actor, action, targetType, targetId: targetId ?? null, targetLabel, detail });
 }
 const statusAction = (status?: string) => status === "published" ? "stream.publish" : status === "archived" ? "stream.archive" : "stream.update";
 const now = () => new Date().toISOString();
@@ -53,8 +54,34 @@ const notes = z.object({ authorName: nonempty, authorUid: uid.nullable().optiona
   items: z.array(z.object({ page: z.number().int().positive(), startSec: z.number().int().nonnegative(), title: nonempty }).strict()) }).strict();
 const partIndexSchema = z.number().int().min(1).max(99).nullable().optional();
 const partLabelSchema = z.string().trim().max(40).nullable().optional();
-const videoSchema = z.object({ bvid: nonempty, partIndex: partIndexSchema, partLabel: partLabelSchema, workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
-const videoPatch = z.object({ availability: z.enum(["active", "broken"]).optional(), partIndex: partIndexSchema, partLabel: partLabelSchema, workAnchors: z.record(z.string(), anchor).optional(), chapterNotes: notes.nullable().optional() }).strict();
+const videoSortOrder = z.number().int().nullable();
+const incompleteNote = z.string().trim().nullable().optional();
+const videoFields = {
+  partIndex: partIndexSchema, partLabel: partLabelSchema, workAnchors: z.record(z.string(), anchor).optional(),
+  chapterNotes: notes.nullable().optional(), sortOrder: videoSortOrder.optional(), isIncomplete: z.boolean().optional(), incompleteNote,
+};
+const videoSchema = z.object({ bvid: nonempty, ...videoFields }).strict();
+const videoPatch = z.object({ availability: z.enum(["active", "broken"]).optional(), ...videoFields }).strict();
+const videoIds = z.array(nonempty).min(1);
+const distinctVideoIds = (items: { videoIds: string[] }[]) => {
+  const ids = items.flatMap(item => item.videoIds);
+  return new Set(ids).size === ids.length;
+};
+const videoOrderSchema = z.union([
+  z.object({ reset: z.literal(true) }).strict(),
+  z.object({ groupOrders: z.array(z.object({ videoIds, sortOrder: videoSortOrder }).strict()).min(1)
+    .refine(distinctVideoIds, "录播 ID 不能重复") }).strict(),
+]);
+const batchIncompleteSchema = z.object({
+  items: z.array(z.object({ videoIds, isIncomplete: z.boolean(), incompleteNote }).strict()).min(1)
+    .refine(distinctVideoIds, "录播 ID 不能重复"),
+}).strict();
+const incompleteScanQuery = z.object({
+  minRatio: nonempty.pipe(z.coerce.number<string>().min(0.1).max(0.99)).default(0.85),
+  minGapSec: nonempty.pipe(z.coerce.number<string>().int().min(60).max(7200)).default(900),
+  maxStreamDurationSec: nonempty.pipe(z.coerce.number<string>().int().nonnegative()).default(43200),
+  includeAlreadyMarked: z.enum(["true", "false", "1", "0"]).optional().transform(value => value === "true" || value === "1"),
+});
 const clipLinks = { workId: nonempty.nullable().optional(), streamId: nonempty.nullable().optional() };
 const clipSchema = z.object({ bvid: nonempty, ...clipLinks, title: nonempty.optional(), uploaderName: nonempty.optional(),
   uploaderUid: uid.nullable().optional(), coverUrl: nullable, durationSec: z.number().int().nonnegative().nullable().optional(), pubDate: nullable }).strict();
@@ -162,6 +189,17 @@ adminRoutes.delete("/settings/stream-quick-tags", async c => { const result = aw
 adminRoutes.get("/settings/clip-filter", async c => c.json({ ok: true, ...await getClipFilterConfig(db(c)) }));
 adminRoutes.put("/settings/clip-filter", async c => { const result = await saveClipFilterConfig(db(c), await body(c, clipFilterConfigSchema)); audit(c, "settings.update", "settings", "clip-filter", "切片过滤配置"); return c.json({ ok: true, ...result }); });
 adminRoutes.delete("/settings/clip-filter", async c => { const result = await resetClipFilterConfig(db(c)); audit(c, "settings.reset", "settings", "clip-filter", "切片过滤配置"); return c.json({ ok: true, ...result }); });
+adminRoutes.get("/settings/video-source-priority", async c => c.json({ ok: true, ...await getVideoSourcePriorityConfig(db(c)) }));
+adminRoutes.put("/settings/video-source-priority", async c => {
+  const result = await saveVideoSourcePriorityConfig(db(c), await body(c, videoSourcePriorityConfigSchema));
+  audit(c, "settings.update", "settings", "video-source-priority", "录播源优先级", { uploaderOrder: result.config.uploaderOrder });
+  return c.json({ ok: true, ...result });
+});
+adminRoutes.delete("/settings/video-source-priority", async c => {
+  const result = await resetVideoSourcePriorityConfig(db(c));
+  audit(c, "settings.reset", "settings", "video-source-priority", "录播源优先级");
+  return c.json({ ok: true, ...result });
+});
 adminRoutes.get("/bilibili/video", async c => {
   const bvid = normalizeBvid(c.req.query("bvid") ?? ""); if (!bvid) invalid("Invalid Bilibili BV ID");
   const item = await fetchBilibiliVideoMetadata(bvid);
@@ -303,6 +341,7 @@ async function insertVideo(database: DbClient, streamId: string, data: z.infer<t
   const id = crypto.randomUUID(), timestamp = now();
   await database.insert(streamVideos).values({ id, streamId, bvid: metadata.bvid, title: metadata.title, uploaderName: metadata.uploaderName,
     uploaderUid: metadata.uploaderUid || null, coverUrl: metadata.coverUrl, partIndex: data.partIndex ?? null, partLabel: data.partLabel || null, pagesJson: JSON.stringify(metadata.pages),
+    sortOrder: data.sortOrder ?? null, isIncomplete: Number(data.isIncomplete ?? false), incompleteNote: data.incompleteNote || null,
     workAnchorsJson: JSON.stringify(data.workAnchors ?? {}), chapterNotesJson: data.chapterNotes ? JSON.stringify(data.chapterNotes) : null,
     lastCheckedAt: timestamp, createdAt: timestamp, updatedAt: timestamp });
   const [row] = await database.select().from(streamVideos).where(eq(streamVideos.id, id)); return toStreamVideoDto(row);
@@ -452,7 +491,59 @@ adminRoutes.delete("/streams/:streamId/works/:workId", async c => {
 });
 adminRoutes.post("/streams/:streamId/videos", async c => {
   const data = await body(c, videoSchema); const database = db(c), id = c.req.param("streamId"); if (!await getStreamDetail(database, id)) missing();
-  const item = await insertVideo(database, id, data, await videoMetadata(database, data.bvid)); audit(c, "video.upsert", "video", item.id, item.title || item.bvid, { streamId: id, bvid: item.bvid }); return c.json({ ok: true, item }, 201);
+  const item = await insertVideo(database, id, data, await videoMetadata(database, data.bvid));
+  audit(c, "video.upsert", "video", item.id, item.title || item.bvid, { streamId: id, bvid: item.bvid, sortOrder: data.sortOrder, isIncomplete: data.isIncomplete, incompleteNote: data.incompleteNote });
+  return c.json({ ok: true, item }, 201);
+});
+adminRoutes.put("/streams/:streamId/videos/order", async c => {
+  const data = await body(c, videoOrderSchema);
+  const streamId = c.req.param("streamId");
+  const timestamp = now();
+  const updatedCount = db(c).transaction(tx => {
+    const stream = tx.select({ title: streams.title, streamDate: streams.streamDate }).from(streams).where(eq(streams.id, streamId)).get();
+    if (!stream) missing();
+    const belongsToStream = eq(streamVideos.streamId, streamId);
+    let count = 0;
+    if ("reset" in data) {
+      count = tx.update(streamVideos).set({ sortOrder: null, updatedAt: timestamp })
+        .where(and(belongsToStream, isNotNull(streamVideos.sortOrder))).returning({ id: streamVideos.id }).all().length;
+    } else {
+      for (const { videoIds, sortOrder } of data.groupOrders) {
+        const changed = tx.update(streamVideos).set({ sortOrder, updatedAt: timestamp })
+          .where(and(belongsToStream, inArray(streamVideos.id, videoIds))).returning({ id: streamVideos.id }).all().length;
+        if (changed !== videoIds.length) missing();
+        count += changed;
+      }
+    }
+    audit(c, "stream.video_order", "stream", streamId, stream.title.trim() || stream.streamDate,
+      { ...data, updatedCount: count }, tx);
+    return count;
+  });
+  return c.json({ ok: true, updatedCount });
+});
+adminRoutes.get("/videos/incomplete-scan", async c => {
+  const query = incompleteScanQuery.safeParse(c.req.query());
+  if (!query.success) throw new ApiError(400, "Invalid scan options", query.error.issues);
+  return c.json(await scanIncompleteVideos(db(c), query.data));
+});
+adminRoutes.post("/videos/batch-incomplete", async c => {
+  const { items } = await body(c, batchIncompleteSchema);
+  const timestamp = now();
+  const updatedCount = db(c).transaction(tx => {
+    let count = 0;
+    for (const item of items) {
+      const changed = tx.update(streamVideos).set({
+        isIncomplete: Number(item.isIncomplete),
+        incompleteNote: item.incompleteNote === undefined && item.isIncomplete ? undefined : item.incompleteNote || null,
+        updatedAt: timestamp,
+      }).where(inArray(streamVideos.id, item.videoIds)).returning({ id: streamVideos.id }).all().length;
+      if (changed !== item.videoIds.length) missing();
+      count += changed;
+    }
+    audit(c, "video.batch_incomplete", "video", null, `批量更新 ${count} 条录播完整性标记`, { items }, tx);
+    return count;
+  });
+  return c.json({ ok: true, updatedCount });
 });
 async function getVideo(database: DbClient, streamId: string, id: string) {
   const [row] = await database.select().from(streamVideos).where(and(eq(streamVideos.streamId, streamId), eq(streamVideos.id, id)));
@@ -464,10 +555,15 @@ adminRoutes.patch("/streams/:streamId/videos/:videoId", async c => {
   await database.update(streamVideos).set({ ...(data.availability ? { availability: data.availability } : {}),
     ...(data.partIndex !== undefined ? { partIndex: data.partIndex } : {}),
     ...(data.partLabel !== undefined ? { partLabel: data.partLabel || null } : {}),
+    sortOrder: data.sortOrder,
+    isIncomplete: data.isIncomplete === undefined ? undefined : Number(data.isIncomplete),
+    incompleteNote: data.incompleteNote === undefined ? undefined : data.incompleteNote || null,
     ...(data.workAnchors !== undefined ? { workAnchorsJson: JSON.stringify(data.workAnchors) } : {}),
     ...(data.chapterNotes !== undefined ? { chapterNotesJson: data.chapterNotes ? JSON.stringify(data.chapterNotes) : null } : {}), updatedAt: now() }).where(eq(streamVideos.id, id));
   const updated = await getVideo(database, streamId, id);
-  audit(c, "video.update", "video", id, updated.title || old.title || updated.bvid, { streamId, availability: data.availability }); return c.json({ ok: true, item: toStreamVideoDto(updated) });
+  audit(c, "video.update", "video", id, updated.title || old.title || updated.bvid,
+    { streamId, availability: data.availability, sortOrder: data.sortOrder, isIncomplete: data.isIncomplete, incompleteNote: data.incompleteNote });
+  return c.json({ ok: true, item: toStreamVideoDto(updated) });
 });
 adminRoutes.post("/streams/:streamId/videos/:videoId/sync", async c => {
   const database = db(c), streamId = c.req.param("streamId"), id = c.req.param("videoId"); const old = await getVideo(database, streamId, id);

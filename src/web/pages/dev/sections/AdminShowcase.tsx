@@ -181,6 +181,9 @@ function createDemoVideo(
     pages?: StreamVideoDto["pages"];
     workAnchors?: Record<string, WorkAnchor>;
     coverUrl?: string | null;
+    sortOrder?: number | null;
+    isIncomplete?: boolean;
+    incompleteNote?: string | null;
   },
 ): StreamVideoDto {
   return {
@@ -189,6 +192,9 @@ function createDemoVideo(
     bvid,
     partIndex: null,
     partLabel: null,
+    sortOrder: options?.sortOrder ?? null,
+    isIncomplete: options?.isIncomplete ?? false,
+    incompleteNote: options?.incompleteNote ?? null,
     title,
     uploaderUid: null,
     uploaderName,

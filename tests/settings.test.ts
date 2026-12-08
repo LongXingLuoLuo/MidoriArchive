@@ -2,10 +2,39 @@ import { afterEach, expect, it } from "bun:test";
 import { app } from "../src/server/index";
 import { setWorkLookupFetcherForTest } from "../src/server/services/workLookup";
 import { setWorkArtworkFetcherForTest } from "../src/server/services/workArtwork";
-import { DEFAULT_WORK_LOOKUP_CONFIG, WORK_LOOKUP_CONFIG_KEY } from "../src/server/services/siteSettings";
+import { DEFAULT_VIDEO_SOURCE_PRIORITY_CONFIG, DEFAULT_WORK_LOOKUP_CONFIG, WORK_LOOKUP_CONFIG_KEY } from "../src/server/services/siteSettings";
 import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => { setWorkLookupFetcherForTest(); setWorkArtworkFetcherForTest(); });
+
+it("validates, audits, and resets recording source priority", async () => {
+  const db = createTestDb();
+  const path = "/api/admin/settings/video-source-priority";
+  const request = (method: string, config?: unknown) => app.request(path, {
+    method, ...(config === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(config) }),
+  }, { db: db.db, sqlite: db.sqlite, DEV_BYPASS_ACCESS: "true" });
+  try {
+    expect(await (await request("GET")).json()).toMatchObject({ config: DEFAULT_VIDEO_SOURCE_PRIORITY_CONFIG, customized: false });
+    for (const uploaderOrder of [
+      [{ uid: "3", name: "A" }, { uid: " 3 ", name: "B" }],
+      [{ uid: null, name: "Repo" }, { uid: "", name: " repo " }],
+      [{ uid: "invalid", name: "A" }],
+      [{ uid: null, name: " " }],
+      Array.from({ length: 51 }, (_, i) => ({ uid: `${i + 1}`, name: "UP" })),
+    ]) {
+      expect((await request("PUT", { uploaderOrder })).status).toBe(400);
+    }
+    const custom = { uploaderOrder: [{ uid: " 42 ", name: " 归档员 " }, { uid: "", name: "备份" }] };
+    const canonical = { uploaderOrder: [{ uid: "42", name: "归档员" }, { uid: null, name: "备份" }] };
+    expect(await (await request("PUT", custom)).json()).toMatchObject({ config: canonical, customized: true });
+    expect(await (await request("GET")).json()).toMatchObject({ config: canonical, customized: true });
+    expect(await (await request("DELETE")).json()).toMatchObject({ config: DEFAULT_VIDEO_SOURCE_PRIORITY_CONFIG, customized: false, updatedAt: null });
+    expect(db.sqlite.query("SELECT action, target_label FROM admin_audit_logs ORDER BY rowid").all()).toEqual([
+      { action: "settings.update", target_label: "录播源优先级" },
+      { action: "settings.reset", target_label: "录播源优先级" },
+    ]);
+  } finally { db.close(); }
+});
 it("validates and persists settings, applies proxy configuration to both APIs, and resets", async () => {
   const db = createTestDb(); const calls: string[] = [];
   try {

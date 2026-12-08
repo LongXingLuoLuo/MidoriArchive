@@ -148,6 +148,7 @@ const DEMO_TIMELINE_STREAMS: readonly PublicStreamSummaryDto[] = [
     totalVideoCount: 2,
     clipCount: 3,
     firstVideoCoverUrl: LANDSCAPE_COVER_SECONDARY,
+    allActiveVideosIncomplete: false,
   },
   {
     id: "dev-stream-2",
@@ -177,6 +178,7 @@ const DEMO_TIMELINE_STREAMS: readonly PublicStreamSummaryDto[] = [
     totalVideoCount: 1,
     clipCount: 1,
     firstVideoCoverUrl: null,
+    allActiveVideosIncomplete: false,
   },
   {
     id: "dev-stream-3",
@@ -194,6 +196,7 @@ const DEMO_TIMELINE_STREAMS: readonly PublicStreamSummaryDto[] = [
     totalVideoCount: 0,
     clipCount: 0,
     firstVideoCoverUrl: null,
+    allActiveVideosIncomplete: false,
   },
   {
     id: "dev-stream-4",
@@ -211,6 +214,7 @@ const DEMO_TIMELINE_STREAMS: readonly PublicStreamSummaryDto[] = [
     totalVideoCount: 1,
     clipCount: 0,
     firstVideoCoverUrl: LANDSCAPE_COVER_SECONDARY,
+    allActiveVideosIncomplete: false,
   },
 ];
 

@@ -4,6 +4,7 @@ import {
   buildWorkVideoSourceGroups,
   formatMissingPartsSummary,
   formatVideoPartLabel,
+  getUploaderPriorityRank,
   groupStreamVideos,
   selectPrimaryWorkVideo,
 } from "../src/shared/videoSources";
@@ -20,6 +21,9 @@ const makeVideo = (partIndex: number | null, overrides: Partial<StreamVideoDto> 
   coverUrl: null,
   partIndex,
   partLabel: null,
+  sortOrder: null,
+  isIncomplete: false,
+  incompleteNote: null,
   availability: "active",
   pages: [],
   workAnchors: {},
@@ -32,6 +36,31 @@ const makeVideo = (partIndex: number | null, overrides: Partial<StreamVideoDto> 
 const videoSlot = (video: StreamVideoDto) => ({ kind: "video", partIndex: video.partIndex, video });
 
 describe("groupStreamVideos", () => {
+  it("uses the first matching UID or falls back to a trimmed, case-insensitive name", () => {
+    const priority = [{ uid: " 42 ", name: "Named" }, { uid: null, name: " fallback " }];
+    expect(getUploaderPriorityRank(makeVideo(null, { uploaderUid: "42", uploaderName: "Renamed" }), priority)).toBe(0);
+    expect(getUploaderPriorityRank(makeVideo(null, { uploaderUid: null, uploaderName: " named " }), priority)).toBe(0);
+    expect(getUploaderPriorityRank(makeVideo(null, { uploaderUid: "99", uploaderName: "Named" }), priority)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(getUploaderPriorityRank(makeVideo(null, { uploaderUid: "99", uploaderName: "FALLBACK" }), priority)).toBe(1);
+  });
+
+  it("ranks complete groups first by default and honors manual ranks below availability", () => {
+    const complete = makeVideo(null, { id: "complete", uploaderUid: "99" });
+    const preferred = makeVideo(null, { id: "preferred" });
+    const first = makeVideo(1, { isIncomplete: true, incompleteNote: " 缺尾 ", sortOrder: 4 });
+    const second = makeVideo(2, { incompleteNote: "缺尾", sortOrder: 0 });
+    const broken = makeVideo(null, { id: "broken", availability: "broken", sortOrder: -1 });
+    const options = { priorityOrder: [{ uid: "42", name: "录播员" }] };
+
+    expect(groupStreamVideos([first, second, complete, preferred], options).map(g => g.id))
+      .toEqual(["multi:uid:42", "single:preferred", "single:complete"]);
+    expect(groupStreamVideos([complete, preferred, ...[first, second].map(v => ({ ...v, sortOrder: null }))], options).map(g => g.id))
+      .toEqual(["single:preferred", "single:complete", "multi:uid:42"]);
+    const groups = groupStreamVideos([first, second, broken, { ...complete, sortOrder: 1 }], options);
+    expect(groups.map(g => g.id)).toEqual(["multi:uid:42", "single:complete", "single:broken"]);
+    expect(groups[0]).toMatchObject({ isIncomplete: true, incompleteNotes: ["缺尾"], manualSortOrder: 0 });
+  });
+
   it("keeps full and multipart sources separate, with full then gap-free sources first", () => {
     const full = makeVideo(null, { createdAt: "2026-01-03" });
     const parts = [makeVideo(1), makeVideo(2), makeVideo(3)];
@@ -93,6 +122,43 @@ describe("groupStreamVideos", () => {
 
 describe("work video sources", () => {
   const exclude = { [workId]: { level: 0 } } as const;
+
+  it("ranks global priority ahead of lower-priority precise anchors, while keeping anchors as tiebreaker and preserving manual order across L0 filtering", () => {
+    const options = {
+      priorityOrder: [
+        { uid: null, name: "虚拟JK" },
+        { uid: "42", name: "录播员" },
+      ],
+    };
+    const preferred = makeVideo(null, { id: "preferred", uploaderUid: "42", uploaderName: "虚拟JK" });
+    const samePriorityAnchored = makeVideo(null, { id: "same-anchored", uploaderUid: "42", uploaderName: "录播员", workAnchors: { [workId]: { level: 1 } } });
+    const otherAnchored = makeVideo(null, { id: "other-anchored", uploaderUid: "99", uploaderName: "路人", workAnchors: { [workId]: { level: 1 } } });
+    const primary = (videos: StreamVideoDto[]) => selectPrimaryWorkVideo(videos, workId, options).primaryVideo?.id;
+    // 精确 UID 匹配优先于前置纯名称规则；同完整状态下高优 UP 优先于低优 UP 的精确锚点
+    expect(primary([otherAnchored, preferred])).toBe("preferred");
+    // 同优先级下精确锚点仍生效
+    expect(primary([preferred, samePriorityAnchored])).toBe("same-anchored");
+    // 策略 A：高优 UP 残缺时，完整低优源优先
+    expect(primary([{ ...preferred, isIncomplete: true }, otherAnchored])).toBe("other-anchored");
+    // 单场手动排序高于全局规则与完整性
+    expect(primary([{ ...preferred, sortOrder: 0, isIncomplete: true }, otherAnchored])).toBe("preferred");
+
+    // 无 UID 时名称大小写不拆组
+    const caseMerged = groupStreamVideos([
+      makeVideo(1, { id: "c1", uploaderUid: null, uploaderName: " Same " }),
+      makeVideo(2, { id: "c2", uploaderUid: null, uploaderName: "same" }),
+    ]);
+    expect(caseMerged).toHaveLength(1);
+    expect(caseMerged[0].missingPartIndexes).toEqual([]);
+
+    // L0 过滤掉带 sortOrder 的第 1 段后，作品页仍继承原组 manualSortOrder
+    const multiPartManual = [
+      makeVideo(1, { id: "m1", uploaderUid: "99", uploaderName: "路人", sortOrder: 0, workAnchors: exclude }),
+      makeVideo(2, { id: "m2", uploaderUid: "99", uploaderName: "路人" }),
+      preferred,
+    ];
+    expect(primary(multiPartManual)).toBe("m2");
+  });
 
   it("uses only part two when parts one and three are explicitly unrelated", () => {
     const anchor = { level: 3, page: 2, startSec: 87 } as const;

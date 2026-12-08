@@ -1,12 +1,13 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { normalizeBvid } from "../../shared/bilibili";
-import { groupStreamVideos } from "../../shared/videoSources";
+import { formatMissingPartsSummary, getVideoUploaderGroupKey, groupStreamVideos } from "../../shared/videoSources";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
-import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
+import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, IncompleteVideoScanResponse, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { AdminUser } from "../../shared/types";
 import { recordAdminAudit } from "./adminAudit";
+import { getVideoSourcePriorityConfig } from "./siteSettings";
 
 function parse<T>(value: string | null, fallback: T): T {
   try { return value == null ? fallback : JSON.parse(value) as T; } catch { return fallback; }
@@ -69,6 +70,7 @@ export function toStreamVideoDto(row: typeof streamVideos.$inferSelect): StreamV
   const { pagesJson, workAnchorsJson, chapterNotesJson, ...rest } = row;
   const pages = parse<unknown>(pagesJson, []);
   return { ...rest, partIndex: row.partIndex ?? null, partLabel: row.partLabel ?? null, availability: row.availability as StreamVideoDto["availability"],
+    sortOrder: row.sortOrder ?? null, isIncomplete: Boolean(row.isIncomplete), incompleteNote: row.incompleteNote ?? null,
     pages: Array.isArray(pages) ? pages : [], workAnchors: parse<Record<string, WorkAnchor>>(workAnchorsJson, {}),
     chapterNotes: parse<ChapterNotes | null>(chapterNotesJson, null) };
 }
@@ -80,15 +82,18 @@ export async function getStreamDetail(db: DbClient, id: string): Promise<StreamD
   const workDtos = await attachWorkStats(db, linked.map(x => x.work));
   const videoRows = await db.select().from(streamVideos).where(eq(streamVideos.streamId, id));
   const clipRows = await db.select().from(clips).where(eq(clips.streamId, id));
+  const { config: { uploaderOrder: priorityOrder } } = await getVideoSourcePriorityConfig(db);
   const priority = (a: string, b: string) => Number(a !== "active") - Number(b !== "active");
   return { ...toStreamSummaryDto(stream), aiDraftJson: stream.aiDraftJson,
     works: linked.map(({ link, work }, i) => ({ ...link, episodeEnd: work.category === "game" ? null : link.episodeEnd, work: workDtos[i] })),
-    videos: groupStreamVideos(videoRows.map(toStreamVideoDto)).flatMap(group => group.videos),
+    videoSourcePriority: priorityOrder,
+    videos: groupStreamVideos(videoRows.map(toStreamVideoDto), { priorityOrder }).flatMap(group => group.videos),
     clips: clipRows.map(row => ({ ...row, availability: row.availability as ClipDto["availability"] }))
       .sort((a, b) => priority(a.availability, b.availability) || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")) };
 }
 export async function listStreamDetails(db: DbClient, rows: (typeof streams.$inferSelect)[]): Promise<StreamDetailDto[]> {
   if (!rows.length) return [];
+  const { config: { uploaderOrder: priorityOrder } } = await getVideoSourcePriorityConfig(db);
   const ids = [...new Set(rows.map(row => row.id))];
   const linked: Array<{ link: typeof streamWorks.$inferSelect; work: typeof works.$inferSelect }> = [];
   const videoRows: (typeof streamVideos.$inferSelect)[] = [];
@@ -120,10 +125,79 @@ export async function listStreamDetails(db: DbClient, rows: (typeof streams.$inf
     works: (linksByStream.get(row.id) ?? []).map(({ link, work }) => ({
       ...link, episodeEnd: work.category === "game" ? null : link.episodeEnd, work: workDtos.get(work.id)!,
     })),
-    videos: groupStreamVideos((videosByStream.get(row.id) ?? []).map(toStreamVideoDto)).flatMap(group => group.videos),
+    videoSourcePriority: priorityOrder,
+    videos: groupStreamVideos((videosByStream.get(row.id) ?? []).map(toStreamVideoDto), { priorityOrder }).flatMap(group => group.videos),
     clips: (clipsByStream.get(row.id) ?? []).map(clip => ({ ...clip, availability: clip.availability as ClipDto["availability"] }))
       .sort((a, b) => Number(a.availability !== "active") - Number(b.availability !== "active") || (b.pubDate ?? "").localeCompare(a.pubDate ?? "")),
   }));
+}
+
+const incompleteVideoKeyword = /残缺|不全|片段|节选|缺前|缺后|缺头|缺尾|断录|录晚|只录|仅录|后半段|前半段|部分录播/g;
+
+export async function scanIncompleteVideos(db: DbClient, options: {
+  minRatio: number;
+  minGapSec: number;
+  maxStreamDurationSec: number;
+  includeAlreadyMarked: boolean;
+}): Promise<IncompleteVideoScanResponse> {
+  const rows = await db.select({ stream: streams, video: streamVideos }).from(streams)
+    .innerJoin(streamVideos, eq(streams.id, streamVideos.streamId))
+    .orderBy(desc(streams.streamDate), streams.id, streamVideos.createdAt, streamVideos.id);
+  const byStream = new Map<string, { stream: typeof streams.$inferSelect; uploaders: Map<string, StreamVideoDto[]> }>();
+  for (const { stream, video } of rows) {
+    let entry = byStream.get(stream.id);
+    if (!entry) {
+      entry = { stream, uploaders: new Map() };
+      byStream.set(stream.id, entry);
+    }
+    const dto = toStreamVideoDto(video);
+    const uploaderKey = getVideoUploaderGroupKey(dto);
+    const videos = entry.uploaders.get(uploaderKey) ?? [];
+    videos.push(dto);
+    entry.uploaders.set(uploaderKey, videos);
+  }
+
+  const candidates: IncompleteVideoScanResponse["candidates"] = [];
+  let scannedStreams = 0, scannedGroups = 0;
+  for (const { stream, uploaders } of byStream.values()) {
+    let scannedStream = false;
+    for (const videos of uploaders.values()) {
+      const activeVideos = videos.filter(video => video.availability === "active");
+      if (!activeVideos.length) continue;
+      scannedStream = true;
+      scannedGroups++;
+      const alreadyMarkedIncomplete = activeVideos.some(video => video.isIncomplete);
+      if (alreadyMarkedIncomplete && !options.includeAlreadyMarked) continue;
+
+      const totalDuration = activeVideos.reduce((sum, video) => sum + video.pages.reduce((duration, page) =>
+        Number.isFinite(page?.durationSec) && page.durationSec > 0 ? duration + page.durationSec : duration, 0), 0);
+      const streamDuration = stream.durationSec ?? 0;
+      const coverageRatio = streamDuration > 0 && totalDuration > 0 ? totalDuration / streamDuration : null;
+      const reasons: string[] = [];
+      if (coverageRatio !== null && (!options.maxStreamDurationSec || streamDuration <= options.maxStreamDurationSec)
+        && coverageRatio < options.minRatio && streamDuration - totalDuration >= options.minGapSec) {
+        reasons.push(`录播 ${Math.round(totalDuration / 60)}分 / 直播 ${Math.round(streamDuration / 60)}分 (${Math.round(coverageRatio * 100)}%)`);
+      }
+      const keywords = new Set(activeVideos.flatMap(video => [video.title, video.partLabel, ...video.pages.map(page => page?.part)]
+        .flatMap(label => typeof label === "string" ? label.match(incompleteVideoKeyword) ?? [] : [])));
+      if (keywords.size) reasons.push(`标题或分段标签含“${[...keywords].join("、")}”`);
+      for (const group of groupStreamVideos(videos)) {
+        if (group.kind !== "multipart" || !group.hasGaps) continue;
+        const missingParts = formatMissingPartsSummary(group.missingPartIndexes);
+        if (missingParts) reasons.push(missingParts);
+        if (group.brokenVideos.length) reasons.push(`有 ${group.brokenVideos.length} 段录播已失效`);
+      }
+      if (!reasons.length) continue;
+      const { uploaderUid, uploaderName } = activeVideos[0];
+      candidates.push({
+        streamId: stream.id, streamDate: stream.streamDate, streamTitle: stream.title, streamDurationSec: stream.durationSec,
+        videoIds: videos.map(video => video.id), bvids: videos.map(video => video.bvid), uploaderUid, uploaderName,
+        totalVideoDurationSec: totalDuration || null, coverageRatio, reasons, suggestedNote: reasons.join("；"), alreadyMarkedIncomplete,
+      });
+    }
+    if (scannedStream) scannedStreams++;
+  }
+  return { ok: true, candidates, scannedStreams, scannedGroups };
 }
 export async function rebuildStreamSearchText(db: DbClient, id: string): Promise<void> {
   const [stream] = await db.select().from(streams).where(eq(streams.id, id)); if (!stream) return;

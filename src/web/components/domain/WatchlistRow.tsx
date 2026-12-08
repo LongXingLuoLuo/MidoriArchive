@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Clock, Layers } from "lucide-react";
-import type { PublicWorkStreamEntryDto } from "@/shared/types";
+import type {
+  PublicWorkStreamEntryDto,
+  VideoSourcePriorityItem,
+} from "@/shared/types";
 import { Button } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import { BiliUserChip } from "@/web/components/domain";
@@ -12,6 +15,7 @@ export interface WatchlistRowProps {
   workId: string;
   orderNumber?: number;
   isGame?: boolean;
+  videoSourcePriority?: readonly VideoSourcePriorityItem[];
   defaultExpanded?: boolean;
   className?: string;
 }
@@ -20,12 +24,19 @@ export function WatchlistRow({
   entry,
   workId,
   isGame = false,
+  videoSourcePriority,
   defaultExpanded = false,
   className,
 }: WatchlistRowProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
-  const { activeGroups, brokenOnlyGroups, brokenOnlyVideos, selectedGroup, selectedVideo, selectGroup, resolveAnchorForVideo, primaryButtonAction, isMultipartSelected, showMultipartStrip, selectedMissingSummary, singleMultipartNote, hasPlayableVideo, hasMultipleActiveSources, hasExpandablePanel, durationLabel, rangeLabel } = useWatchlistEntry(entry, workId, isGame);
+  const { activeGroups, brokenOnlyGroups, brokenOnlyVideos, selectedGroup, selectedVideo, selectGroup, resolveAnchorForVideo, primaryButtonAction, isMultipartSelected, showMultipartStrip, selectedMissingSummary, singleMultipartNote, hasPlayableVideo, hasMultipleActiveSources, hasExpandablePanel, durationLabel, rangeLabel, isSelectedIncomplete, selectedIncompleteNote, hasExplicitIncomplete } = useWatchlistEntry(entry, workId, isGame, videoSourcePriority);
+  const showIncompleteBadge =
+    hasPlayableVideo &&
+    isSelectedIncomplete &&
+    (!selectedMissingSummary &&
+      !(isMultipartSelected && selectedGroup && selectedGroup.brokenVideos.length > 0) ||
+      hasExplicitIncomplete);
 
   return (
     <div className={cn(!hasPlayableVideo && "bg-surface-muted/30", className)}>
@@ -173,6 +184,24 @@ export function WatchlistRow({
               {isMultipartSelected && selectedGroup.brokenVideos.length > 0 && (
                 <span className="inline-flex items-center rounded-control border border-status-warn-border bg-status-warn-soft px-1.5 py-0.5 text-[11px] leading-none font-medium text-status-warn shrink-0">
                   {selectedGroup.brokenVideos.length} 段已失效
+                </span>
+              )}
+
+              {showIncompleteBadge && (
+                <span
+                  title={selectedIncompleteNote ?? "录播不全"}
+                  className="inline-flex items-center gap-1 rounded-control border border-status-warn-border bg-status-warn-soft px-1.5 py-0.5 text-[11px] leading-none font-medium text-status-warn shrink-0 max-w-full"
+                >
+                  <AlertTriangle
+                    className="size-3 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {selectedIncompleteNote
+                      ? `录播不全 · ${selectedIncompleteNote}`
+                      : "录播不全"}
+                  </span>
                 </span>
               )}
             </div>
