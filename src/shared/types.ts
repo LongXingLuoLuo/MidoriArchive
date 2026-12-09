@@ -113,7 +113,7 @@ export interface AdminAuditLogDto {
 export interface AdminAuditLogListResponse { items: AdminAuditLogDto[]; total: number; page: number; pageSize: number }
 export interface VideoSourcePage { page: number; part: string; durationSec: number }
 export interface BilibiliVideoLookupResult { bvid: string; title: string; uploaderName: string; uploaderUid: string; uploaderAvatarUrl: string | null; coverUrl: string | null; pubDate: string | null; pages: VideoSourcePage[] }
-export interface WorkDto { id: string; slug: string; category: WorkCategory; isCommentary: boolean; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; progressSummary: string | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; createdAt: string; updatedAt: string }
+export interface WorkDto { id: string; slug: string; category: WorkCategory; isCommentary: boolean; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; progressSummary: string | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; clipCount?: number; firstStreamDate?: string | null; latestStreamDate?: string | null; createdAt: string; updatedAt: string }
 export interface StreamWorkDto { streamId: string; workId: string; episodeEnd: number | null; progressNote: string | null; sortOrder: number; createdAt: string; updatedAt: string; work: WorkDto }
 export interface VideoSourcePriorityItem { uid: string | null; name: string }
 export interface VideoSourcePriorityConfig { uploaderOrder: VideoSourcePriorityItem[] }

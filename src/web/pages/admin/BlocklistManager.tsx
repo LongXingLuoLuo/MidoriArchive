@@ -533,7 +533,12 @@ export function BlocklistManager() {
                 清空筛选
               </Button>
             ) : null}
-            <Button size="sm" onClick={openCreateDialog}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openCreateDialog}
+              className="border-status-danger-border bg-status-danger-soft/60 text-status-danger hover:border-status-danger hover:bg-status-danger-soft hover:text-status-danger"
+            >
               <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
               新增拉黑
             </Button>
@@ -648,44 +653,31 @@ export function BlocklistManager() {
             ))}
           </div>
         ) : loadError ? (
-          <div className="rounded-card border border-line bg-surface overflow-hidden">
-            <AdminStateView
-              variant="error"
-              message={loadError}
-              onRetry={() => void loadEntries()}
-            />
-          </div>
+          <AdminStateView
+            variant="error"
+            message={loadError}
+            onRetry={() => void loadEntries()}
+          />
         ) : filteredEntries.length === 0 ? (
-          <div className="rounded-card border border-line bg-surface overflow-hidden">
-            <AdminStateView
-              variant="empty"
-              message={
-                hasFilters
-                  ? "没有匹配当前筛选条件的黑名单记录。"
-                  : "当前黑名单为空。"
-              }
-              action={
-                hasFilters ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleResetFilters}
-                  >
-                    清空筛选
-                  </Button>
-                ) : (
-                  <Button size="sm" onClick={openCreateDialog}>
-                    <Plus
-                      className="size-3.5"
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
-                    新增拉黑
-                  </Button>
-                )
-              }
-            />
-          </div>
+          <AdminStateView
+            variant="empty"
+            message={
+              hasFilters
+                ? "没有匹配当前筛选条件的黑名单记录。"
+                : "当前黑名单为空。"
+            }
+            action={
+              hasFilters ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetFilters}
+                >
+                  清空筛选
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
             {filteredEntries.map((entry) => {

@@ -449,7 +449,6 @@ export function AdminUsersManager() {
       <AdminPageHeader
         title="管理员与协管白名单"
         count={hasLoaded && items.length > 0 ? `${items.length} 位` : null}
-        description="主管理员（owner）由环境变量锁定，管理白名单、操作日志与系统设置；协管（editor）拥有审核收件箱、作品、跟踪 UP、贡献者与黑名单权限，并支持签发限时一次性登录码。"
         titleIndicator={
           showRefreshing && fetching ? (
             <Loader2
@@ -531,6 +530,9 @@ export function AdminUsersManager() {
                 isEditorManageable &&
                 isFutureIso(record.activeLoginCodeExpiresAt);
               const isRevoking = revokingUid === record.uid;
+              const isNameSameAsUid =
+                record.name.trim() === `UID ${record.uid}` ||
+                record.name.trim() === record.uid;
 
               return (
                 <article
@@ -583,7 +585,11 @@ export function AdminUsersManager() {
                         )}
 
                         {record.isEnvOwner ? (
-                          <Badge variant="accent" className="shrink-0">
+                          <Badge
+                            variant="accent"
+                            className="shrink-0"
+                            title="由环境变量 ADMIN_OWNER_UIDS 锁定，不可在后台禁用、删除或生成一次性登录码"
+                          >
                             <Lock
                               className="size-3"
                               strokeWidth={1.75}
@@ -614,35 +620,39 @@ export function AdminUsersManager() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyUid(record.uid)}
-                          title="点击复制 UID"
-                          aria-label={`复制 UID ${record.uid}`}
-                          className="group/uid inline-flex items-center gap-1 rounded-sm font-mono text-[11px] tabular-nums text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer ui-focus-ring"
-                        >
-                          <span>UID {record.uid}</span>
-                          {isCopied ? (
-                            <Check
-                              className="size-3 shrink-0 text-status-ok"
-                              strokeWidth={2}
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Copy
-                              className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/uid:opacity-80 group-focus-visible/uid:opacity-80"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
+                        {!isNameSameAsUid ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyUid(record.uid)}
+                              title="点击复制 UID"
+                              aria-label={`复制 UID ${record.uid}`}
+                              className="group/uid inline-flex items-center gap-1 rounded-sm font-mono text-[11px] tabular-nums text-ink-muted hover:text-ink transition-colors duration-150 cursor-pointer ui-focus-ring"
+                            >
+                              <span>UID {record.uid}</span>
+                              {isCopied ? (
+                                <Check
+                                  className="size-3 shrink-0 text-status-ok"
+                                  strokeWidth={2}
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Copy
+                                  className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/uid:opacity-80 group-focus-visible/uid:opacity-80"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
 
-                        <span
-                          aria-hidden="true"
-                          className="text-line-strong select-none"
-                        >
-                          ·
-                        </span>
+                            <span
+                              aria-hidden="true"
+                              className="text-line-strong select-none"
+                            >
+                              ·
+                            </span>
+                          </>
+                        ) : null}
 
                         <span className="font-mono text-[11px] tabular-nums">
                           {record.lastLoginAt
@@ -660,137 +670,123 @@ export function AdminUsersManager() {
                   </div>
 
                   {/* 右侧操作区：严格隔离 owner（只读锁定）与 editor（一次性登录码 + 开关 + 编辑/移除） */}
-                  <div className="flex flex-wrap items-center justify-between @[760px]:flex-nowrap @[760px]:justify-end gap-2 pt-2 border-t border-line/60 @[760px]:pt-0 @[760px]:border-t-0 shrink-0">
-                    {record.isEnvOwner ? (
-                      <span
-                        title="由环境变量 ADMIN_OWNER_UIDS 锁定，不可在后台禁用、删除或生成一次性登录码"
-                        className="inline-flex items-center gap-1.5 text-xs text-ink-muted select-none"
-                      >
-                        <Lock
-                          className="size-3.5 shrink-0"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        环境变量锁定
-                      </span>
-                    ) : (
-                      <>
-                        {/* 有效一次性登录码状态与吊销（仅 editor 行） */}
-                        {hasActiveCode && record.activeLoginCodeExpiresAt ? (
-                          <div className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-muted/60 pl-2 pr-1 py-0.5 text-[11px] text-ink-secondary">
-                            <Clock
-                              className="size-3 shrink-0 text-ink-muted"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            <span className="font-mono tabular-nums whitespace-nowrap">
-                              有效登录码至{" "}
-                              {formatExpiryShortBeijing(
-                                record.activeLoginCodeExpiresAt,
-                              )}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={isRevoking}
-                              onClick={() => void handleRevokeCode(record)}
-                              className="h-5 px-1.5 text-[11px] text-ink-secondary hover:text-status-danger"
-                              aria-label={`吊销「${record.name}」的有效登录码`}
-                            >
-                              {isRevoking ? (
-                                <Loader2
-                                  className="size-3 animate-spin"
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <Ban
-                                  className="size-3"
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
-                              )}
-                              吊销
-                            </Button>
-                          </div>
-                        ) : null}
-
-                        {/* 生成一次性登录码：严格仅在 editor 且非 envOwner 行渲染，严禁出现在 owner 行 */}
-                        {isEditorManageable ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!record.isActive}
-                            title={
-                              record.isActive
-                                ? "为该协管签发限时一次性登录码"
-                                : "该协管已停用，启用后方可生成一次性登录码"
-                            }
-                            onClick={() => openIssueCodeModal(record)}
-                          >
-                            <KeyRound
-                              className="size-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            生成登录码
-                          </Button>
-                        ) : null}
-
-                        {/* 启用 / 禁用开关 */}
-                        <div className="inline-flex items-center gap-1.5 pl-1">
-                          <Switch
-                            checked={record.isActive}
-                            onCheckedChange={(checked) =>
-                              void handleToggleActive(record, checked)
-                            }
-                            aria-label={
-                              record.isActive
-                                ? `停用「${record.name}」`
-                                : `启用「${record.name}」`
-                            }
+                  {!record.isEnvOwner ? (
+                    <div className="flex flex-wrap items-center justify-between @[760px]:flex-nowrap @[760px]:justify-end gap-2 pt-2 border-t border-line/60 @[760px]:pt-0 @[760px]:border-t-0 shrink-0">
+                      {/* 有效一次性登录码状态与吊销（仅 editor 行） */}
+                      {hasActiveCode && record.activeLoginCodeExpiresAt ? (
+                        <div className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-muted/60 pl-2 pr-1 py-0.5 text-[11px] text-ink-secondary">
+                          <Clock
+                            className="size-3 shrink-0 text-ink-muted"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
                           />
-                        </div>
-
-                        {/* 编辑备注与移除 */}
-                        <div className="inline-flex items-center gap-0.5 shrink-0">
+                          <span className="font-mono tabular-nums whitespace-nowrap">
+                            有效登录码至{" "}
+                            {formatExpiryShortBeijing(
+                              record.activeLoginCodeExpiresAt,
+                            )}
+                          </span>
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon"
-                            title="编辑备注"
-                            aria-label={`编辑「${record.name}」备注`}
-                            onClick={() => openEditNoteModal(record)}
-                            className="size-7 text-ink-muted hover:text-ink"
+                            size="sm"
+                            disabled={isRevoking}
+                            onClick={() => void handleRevokeCode(record)}
+                            className="h-5 px-1.5 text-[11px] text-ink-secondary hover:text-status-danger"
+                            aria-label={`吊销「${record.name}」的有效登录码`}
                           >
-                            <Pencil
-                              className="size-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </Button>
-
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            title="移出白名单"
-                            aria-label={`移出「${record.name}」`}
-                            onClick={() => setDeleteTarget(record)}
-                            className="size-7 text-ink-muted hover:text-status-danger"
-                          >
-                            <Trash2
-                              className="size-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
+                            {isRevoking ? (
+                              <Loader2
+                                className="size-3 animate-spin"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Ban
+                                className="size-3"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            )}
+                            吊销
                           </Button>
                         </div>
-                      </>
-                    )}
-                  </div>
+                      ) : null}
+
+                      {/* 生成一次性登录码：严格仅在 editor 且非 envOwner 行渲染，严禁出现在 owner 行 */}
+                      {isEditorManageable ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={!record.isActive}
+                          title={
+                            record.isActive
+                              ? "为该协管签发限时一次性登录码"
+                              : "该协管已停用，启用后方可生成一次性登录码"
+                          }
+                          onClick={() => openIssueCodeModal(record)}
+                        >
+                          <KeyRound
+                            className="size-3.5"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          生成登录码
+                        </Button>
+                      ) : null}
+
+                      {/* 启用 / 禁用开关 */}
+                      <div className="inline-flex items-center gap-1.5 pl-1">
+                        <Switch
+                          checked={record.isActive}
+                          onCheckedChange={(checked) =>
+                            void handleToggleActive(record, checked)
+                          }
+                          aria-label={
+                            record.isActive
+                              ? `停用「${record.name}」`
+                              : `启用「${record.name}」`
+                          }
+                        />
+                      </div>
+
+                      {/* 编辑备注与移除 */}
+                      <div className="inline-flex items-center gap-0.5 shrink-0">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          title="编辑备注"
+                          aria-label={`编辑「${record.name}」备注`}
+                          onClick={() => openEditNoteModal(record)}
+                          className="size-7 text-ink-muted hover:text-ink"
+                        >
+                          <Pencil
+                            className="size-3.5"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          title="移出白名单"
+                          aria-label={`移出「${record.name}」`}
+                          onClick={() => setDeleteTarget(record)}
+                          className="size-7 text-ink-muted hover:text-status-danger"
+                        >
+                          <Trash2
+                            className="size-3.5"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </article>
               );
             })}

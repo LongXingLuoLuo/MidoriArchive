@@ -74,15 +74,96 @@ const TARGET_TYPE_LABEL: Record<AdminAuditTargetType, string> = {
   auth: "登录认证",
 };
 
-const AUTH_MODE_SHORT_LABEL: Record<
-  AdminAuthMode,
-  { label: string; variant: BadgeVariant }
-> = {
-  "bilibili-qr": { label: "扫码", variant: "outline" },
-  "one-time-code": { label: "一次性码", variant: "outline" },
-  "emergency-password": { label: "应急", variant: "warn" },
-  "dev-bypass": { label: "开发", variant: "warn" },
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface AuditActionMeta {
+  action: string;
+  label: string;
+  targetType: AdminAuditTargetType;
+  variant: BadgeVariant;
+}
+
+const EXTRA_KNOWN_ACTIONS: readonly AuditActionMeta[] = [
+  { action: "stream.video_order", label: "调整录播排序", targetType: "stream", variant: "default" },
+  { action: "video.batch_incomplete", label: "批量标记录播", targetType: "video", variant: "warn" },
+  { action: "settings.prune", label: "清理图片缓存", targetType: "settings", variant: "warn" },
+  { action: "archive_sync.settings.update", label: "更新采集配置", targetType: "settings", variant: "default" },
+  { action: "archive_sync.run", label: "执行自动采集", targetType: "settings", variant: "accent" },
+  { action: "tracker.bili.qr_generate", label: "发起节点扫码", targetType: "settings", variant: "default" },
+  { action: "tracker.bili.qr_confirmed", label: "完成节点扫码", targetType: "settings", variant: "success" },
+  { action: "tracker.bili.qr_cancel", label: "取消节点扫码", targetType: "settings", variant: "warn" },
+];
+
+const ALL_KNOWN_ACTIONS: readonly AuditActionMeta[] = [
+  ...KNOWN_ACTIONS,
+  ...EXTRA_KNOWN_ACTIONS.filter((item) => !ACTION_META_MAP.has(item.action)),
+];
+
+const ALL_ACTION_META_MAP = new Map<string, AuditActionMeta>(
+  ALL_KNOWN_ACTIONS.map((item) => [item.action, item]),
+);
+
+function resolveFullActionDisplay(action: string): {
+  label: string;
+  variant: BadgeVariant;
+} {
+  const known = ALL_ACTION_META_MAP.get(action);
+  if (known) return { label: known.label, variant: known.variant };
+  return resolveActionDisplay(action);
+}
+
+const AUTH_MODE_TEXT: Record<AdminAuthMode, string> = {
+  "bilibili-qr": "B 站扫码",
+  "one-time-code": "一次性码",
+  "emergency-password": "应急口令",
+  "dev-bypass": "开发模式",
 };
+
+function resolveActorDisplay(
+  log: Pick<AdminAuditLogDto, "actorName" | "actorRole" | "actorAuthMode">,
+): {
+  name: string;
+  badge: { label: string; variant: BadgeVariant } | null;
+  summaryTitle: string;
+} {
+  const rawName = log.actorName.trim() || "未知操作人";
+  const cleanedName =
+    log.actorAuthMode === "emergency-password"
+      ? rawName.replace(/[（(]应急[）)]$/, "").trim() || rawName
+      : rawName;
+
+  let badge: { label: string; variant: BadgeVariant } | null = null;
+  if (log.actorAuthMode === "emergency-password") {
+    badge = { label: "应急", variant: "warn" };
+  } else if (log.actorAuthMode === "dev-bypass") {
+    badge = { label: "开发", variant: "warn" };
+  } else if (log.actorRole === "editor") {
+    badge = { label: "协管", variant: "default" };
+  }
+
+  const roleLabel = log.actorRole === "owner" ? "主管理" : "协管";
+  const authLabel = AUTH_MODE_TEXT[log.actorAuthMode] ?? log.actorAuthMode;
+  return {
+    name: cleanedName,
+    badge,
+    summaryTitle: `${cleanedName}（${roleLabel} · ${authLabel}）`,
+  };
+}
+
+function resolveCleanTargetLabel(
+  log: Pick<
+    AdminAuditLogDto,
+    "action" | "targetLabel" | "targetId" | "detailJson"
+  >,
+  moduleLabel: string,
+): string {
+  const label = log.targetLabel?.trim();
+  if (label && !UUID_RE.test(label)) return label;
+  const fallback = resolveAuditTarget(log);
+  if (fallback && !UUID_RE.test(fallback)) return fallback;
+  return `${moduleLabel}记录`;
+}
 
 function formatBeijingDateTimeSeconds(iso: string): string {
   const parsed = new Date(iso);
@@ -211,8 +292,8 @@ export function AdminAuditLogsManager() {
   }, [adminUsers]);
 
   const availableActionOptions = useMemo(() => {
-    if (!targetType) return KNOWN_ACTIONS;
-    return KNOWN_ACTIONS.filter((item) => item.targetType === targetType);
+    if (!targetType) return ALL_KNOWN_ACTIONS;
+    return ALL_KNOWN_ACTIONS.filter((item) => item.targetType === targetType);
   }, [targetType]);
 
   const loadLogs = useCallback(async () => {
@@ -286,7 +367,7 @@ export function AdminAuditLogsManager() {
     const nextType = nextVal === "all" ? "" : (nextVal as AdminAuditTargetType);
     setTargetType(nextType);
     if (nextType && actionFilter) {
-      const meta = ACTION_META_MAP.get(actionFilter);
+      const meta = ALL_ACTION_META_MAP.get(actionFilter);
       if (meta && meta.targetType !== nextType) {
         setActionFilter("");
       }
@@ -344,7 +425,6 @@ export function AdminAuditLogsManager() {
       <AdminPageHeader
         title="操作日志"
         count={hasLoaded && total > 0 ? `共 ${total} 条` : null}
-        description="全站后台写操作与管理员登录审计留痕（仅主管理员可查阅，记录只增不改不删）。"
         titleIndicator={
           showRefreshing && fetching ? (
             <Loader2
@@ -575,15 +655,18 @@ export function AdminAuditLogsManager() {
           <div className="space-y-3">
             <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
               {items.map((log) => {
-                const actionDisplay = resolveActionDisplay(log.action);
-                const authModeDisplay = AUTH_MODE_SHORT_LABEL[log.actorAuthMode];
+                const actionDisplay = resolveFullActionDisplay(log.action);
+                const actorDisplay = resolveActorDisplay(log);
                 const hasDetail = hasDetailContent(log.detailJson);
+                const trimmedTargetId = log.targetId?.trim() || null;
+                const hasExpandable = hasDetail || Boolean(trimmedTargetId);
                 const isExpanded = expandedIds.has(log.id);
                 const avatarUrl = log.actorUid
                   ? avatarByUid.get(log.actorUid) ?? null
                   : null;
                 const moduleLabel =
                   TARGET_TYPE_LABEL[log.targetType] ?? log.targetType;
+                const targetDisplay = resolveCleanTargetLabel(log, moduleLabel);
                 const isCopied = copiedId === log.id;
 
                 return (
@@ -602,7 +685,7 @@ export function AdminAuditLogsManager() {
                         </time>
 
                         {/* 窄屏右侧详情展开按钮 */}
-                        {hasDetail ? (
+                        {hasExpandable ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -624,54 +707,47 @@ export function AdminAuditLogsManager() {
                         ) : null}
                       </div>
 
-                      {/* 操作人（头像 + 昵称 + 角色 + 登录方式） */}
-                      <div className="flex items-center gap-2 @[820px]:w-[228px] shrink-0 min-w-0">
+                      {/* 操作人（头像 + 名称 + 最多 1 个精简角标） */}
+                      <div className="flex items-center gap-2 @[820px]:w-[208px] shrink-0 min-w-0">
                         <UploaderAvatar
                           url={avatarUrl}
-                          name={log.actorName}
+                          name={actorDisplay.name}
                           size="xs"
                           className="size-6 text-[11px]"
                         />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {log.actorUid ? (
-                              <button
-                                type="button"
-                                title={`点击仅查看 ${log.actorName}（UID ${log.actorUid}）的操作`}
-                                onClick={() =>
-                                  handleActorUidChange(log.actorUid ?? "")
-                                }
-                                className="min-w-0 truncate text-xs font-medium text-ink hover:text-accent hover:underline underline-offset-4 cursor-pointer ui-focus-ring rounded-sm"
-                              >
-                                {log.actorName}
-                              </button>
-                            ) : (
-                              <span className="min-w-0 truncate text-xs font-medium text-ink">
-                                {log.actorName}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1 min-w-0">
-                            <Badge
-                              variant={
-                                log.actorRole === "owner" ? "accent" : "default"
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                          {log.actorUid ? (
+                            <button
+                              type="button"
+                              title={`点击仅查看 ${actorDisplay.summaryTitle}（UID ${log.actorUid}）的操作`}
+                              onClick={() =>
+                                handleActorUidChange(log.actorUid ?? "")
                               }
-                              className="px-1 py-0 text-[10px] leading-4"
+                              className="min-w-0 truncate text-xs font-medium text-ink hover:text-accent hover:underline underline-offset-4 cursor-pointer ui-focus-ring rounded-sm"
                             >
-                              {log.actorRole === "owner" ? "主管理" : "协管"}
-                            </Badge>
+                              {actorDisplay.name}
+                            </button>
+                          ) : (
+                            <span
+                              title={actorDisplay.summaryTitle}
+                              className="min-w-0 truncate text-xs font-medium text-ink"
+                            >
+                              {actorDisplay.name}
+                            </span>
+                          )}
+                          {actorDisplay.badge ? (
                             <Badge
-                              variant={authModeDisplay.variant}
-                              className="px-1 py-0 text-[10px] leading-4"
+                              variant={actorDisplay.badge.variant}
+                              className="shrink-0 px-1.5 py-0 text-[10px] leading-4"
                             >
-                              {authModeDisplay.label}
+                              {actorDisplay.badge.label}
                             </Badge>
-                          </div>
+                          ) : null}
                         </div>
                       </div>
 
                       {/* 动作标签 */}
-                      <div className="flex flex-wrap items-center gap-1.5 @[820px]:w-[184px] shrink-0 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 @[820px]:w-[152px] shrink-0 min-w-0">
                         <Badge
                           variant={actionDisplay.variant}
                           className="shrink-0"
@@ -682,28 +758,23 @@ export function AdminAuditLogsManager() {
                       </div>
 
                       {/* 目标模块与目标快照 */}
-                      <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="shrink-0 rounded-sm bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
                             {moduleLabel}
                           </span>
                           <span
-                            title={resolveAuditTarget(log)}
+                            title={targetDisplay}
                             className="min-w-0 truncate text-[13px] text-ink"
                           >
-                            {resolveAuditTarget(log)}
+                            {targetDisplay}
                           </span>
                         </div>
-                        {log.targetLabel && log.targetId ? (
-                          <p className="font-mono text-[11px] tabular-nums text-ink-muted truncate">
-                            ID: {log.targetId}
-                          </p>
-                        ) : null}
                       </div>
 
                       {/* 桌面端详情展开按钮 */}
                       <div className="hidden @[820px]:flex items-center justify-end w-16 shrink-0">
-                        {hasDetail ? (
+                        {hasExpandable ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -726,48 +797,60 @@ export function AdminAuditLogsManager() {
                       </div>
                     </div>
 
-                    {/* 可展开的精简变更详情 JSON */}
-                    {hasDetail && isExpanded && log.detailJson ? (
-                      <div className="mt-2.5 pt-2.5 border-t border-line/70">
-                        <div className="relative rounded-md border border-line bg-surface-muted/55">
-                          <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-1.5">
-                            <span className="font-mono text-[11px] text-ink-muted">
-                              变更详情（detailJson）
+                    {/* 可展开的内部 ID 与精简变更详情 JSON */}
+                    {hasExpandable && isExpanded ? (
+                      <div className="mt-2.5 pt-2.5 border-t border-line/70 space-y-2">
+                        {trimmedTargetId ? (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                            <span className="text-ink-muted shrink-0">
+                              目标 ID
                             </span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                void handleCopyDetail(log.id, log.detailJson!)
-                              }
-                              className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink"
-                            >
-                              {isCopied ? (
-                                <>
-                                  <Check
-                                    className="size-3 text-status-ok"
-                                    strokeWidth={2}
-                                    aria-hidden="true"
-                                  />
-                                  已复制
-                                </>
-                              ) : (
-                                <>
-                                  <Copy
-                                    className="size-3"
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  复制
-                                </>
-                              )}
-                            </Button>
+                            <code className="font-mono text-[11px] tabular-nums text-ink-secondary break-all">
+                              {trimmedTargetId}
+                            </code>
                           </div>
-                          <pre className="p-3 font-mono text-xs leading-relaxed text-ink-secondary overflow-x-auto max-h-72">
-                            {JSON.stringify(log.detailJson, null, 2)}
-                          </pre>
-                        </div>
+                        ) : null}
+                        {hasDetail && log.detailJson ? (
+                          <div className="relative rounded-md border border-line bg-surface-muted/55">
+                            <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-1.5">
+                              <span className="font-mono text-[11px] text-ink-muted">
+                                变更详情（detailJson）
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  void handleCopyDetail(log.id, log.detailJson!)
+                                }
+                                className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check
+                                      className="size-3 text-status-ok"
+                                      strokeWidth={2}
+                                      aria-hidden="true"
+                                    />
+                                    已复制
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy
+                                      className="size-3"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                    复制
+                                  </>
+                                )}
+                              </Button>
+                            </div>
+                            <pre className="p-3 font-mono text-xs leading-relaxed text-ink-secondary overflow-x-auto max-h-72">
+                              {JSON.stringify(log.detailJson, null, 2)}
+                            </pre>
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
                   </article>

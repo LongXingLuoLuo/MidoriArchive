@@ -531,17 +531,6 @@ export function AboutEditorManager() {
         }
         actions={
           <>
-            <Button variant="outline" size="sm" asChild>
-              <Link
-                to={activeTabMeta.path}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span>查看前台</span>
-                <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-              </Link>
-            </Button>
-
             <Button
               type="button"
               variant="outline"

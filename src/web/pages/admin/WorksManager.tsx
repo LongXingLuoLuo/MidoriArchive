@@ -1,13 +1,15 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import {
   Film,
   Gamepad2,
+  LayoutGrid,
+  LayoutList,
   Loader2,
   Plus,
   RotateCcw,
@@ -16,10 +18,7 @@ import {
 } from "lucide-react";
 import {
   WATCH_CATEGORY_VALUES,
-  getAllowedWorkStatuses,
   getWorkDomain,
-  isGameCategory,
-  isWorkStatusAllowed,
   type WorkCategory,
   type WorkDomain,
   type WorkDto,
@@ -40,10 +39,12 @@ import {
   WorkReclassifyModal,
   WorkManualEditModal,
 } from "@/web/components/admin";
-import { AdminWorkCard } from "@/web/components/admin/AdminWorkCard";
+import {
+  AdminWorkCard,
+  type AdminWorkCardViewMode,
+} from "@/web/components/admin/AdminWorkCard";
 import {
   Button,
-  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -66,17 +67,61 @@ import { WorkRebindSourceModal } from "@/web/pages/admin/WorkRebindSourceModal";
 import {
   GAME_STATUSES,
   WATCH_STATUSES,
-  WORK_CATEGORIES,
   extractErrorMessage,
   getWorkCategoryLabel,
   getWorkStatusLabel,
   isAbortError,
 } from "@/web/pages/admin/adminUtils";
 
+type WorksSortKey = "latest_stream" | "updated_at" | "needs_attention" | "title";
+
 const DOMAIN_TABS: readonly { value: WorkDomain; label: string }[] = [
   { value: "watch", label: "影音库" },
   { value: "game", label: "游戏库" },
 ];
+
+const SORT_OPTIONS: readonly { value: WorksSortKey; label: string }[] = [
+  { value: "latest_stream", label: "最近播出" },
+  { value: "updated_at", label: "最近更新" },
+  { value: "needs_attention", label: "待维护优先" },
+  { value: "title", label: "标题名称" },
+];
+
+const WORKS_VIEW_STORAGE_KEY = "midori-admin-works-view";
+const ZH_COLLATOR = new Intl.Collator("zh-CN");
+
+function readStoredViewMode(): AdminWorkCardViewMode {
+  try {
+    if (typeof window === "undefined") return "list";
+    const stored = window.localStorage.getItem(WORKS_VIEW_STORAGE_KEY);
+    return stored === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+function compareDescString(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): number {
+  const av = a?.trim() ?? "";
+  const bv = b?.trim() ?? "";
+  if (av === bv) return 0;
+  if (!av) return 1;
+  if (!bv) return -1;
+  return bv.localeCompare(av);
+}
+
+function compareLatestStream(a: WorkDto, b: WorkDto): number {
+  const byDate = compareDescString(a.latestStreamDate, b.latestStreamDate);
+  if (byDate !== 0) return byDate;
+  return compareDescString(a.updatedAt, b.updatedAt);
+}
+
+function isWorkNeedsAttention(work: WorkDto): boolean {
+  const missingCover = !work.coverUrl?.trim() && !work.posterUrl?.trim();
+  return missingCover || work.activeVideoStreamCount === 0;
+}
 
 export function WorksManager() {
   const [activeDomain, setActiveDomain] = useState<WorkDomain>("watch");
@@ -86,6 +131,10 @@ export function WorksManager() {
   const [categoryFilter, setCategoryFilter] = useState<WorkCategory | "">("");
   const [statusFilter, setStatusFilter] = useState<WorkStatus | "">("");
   const [onlyActiveVideo, setOnlyActiveVideo] = useState(false);
+  const [sortBy, setSortBy] = useState<WorksSortKey>("latest_stream");
+  const [viewMode, setViewMode] = useState<AdminWorkCardViewMode>(() =>
+    readStoredViewMode(),
+  );
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
 
@@ -441,6 +490,37 @@ export function WorksManager() {
     }
   };
 
+  const handleSwitchViewMode = (nextMode: AdminWorkCardViewMode) => {
+    setViewMode(nextMode);
+    try {
+      window.localStorage.setItem(WORKS_VIEW_STORAGE_KEY, nextMode);
+    } catch {
+      // 隐私模式下忽略本地存储异常
+    }
+  };
+
+  const sortedWorks = useMemo(() => {
+    if (works.length <= 1) return works;
+    const list = [...works];
+    list.sort((a, b) => {
+      switch (sortBy) {
+        case "latest_stream":
+          return compareLatestStream(a, b);
+        case "updated_at":
+          return compareDescString(a.updatedAt, b.updatedAt);
+        case "needs_attention": {
+          const aNeeds = isWorkNeedsAttention(a);
+          const bNeeds = isWorkNeedsAttention(b);
+          if (aNeeds !== bNeeds) return aNeeds ? -1 : 1;
+          return compareLatestStream(a, b);
+        }
+        case "title":
+          return ZH_COLLATOR.compare(a.title, b.title);
+      }
+    });
+    return list;
+  }, [works, sortBy]);
+
   const isGameDomain = activeDomain === "game";
   const showInitialSkeleton = !hasLoaded && fetching;
   const statusOptions = isGameDomain ? GAME_STATUSES : WATCH_STATUSES;
@@ -451,16 +531,18 @@ export function WorksManager() {
       searchInput.trim(),
   );
 
+  const pageStep = viewMode === "grid" ? 24 : 30;
   const { visibleCount, hasMore, showMore, sentinelRef } = useProgressiveReveal({
-    total: works.length,
-    initial: 30,
-    step: 30,
+    total: sortedWorks.length,
+    initial: pageStep,
+    step: pageStep,
     resetKey: JSON.stringify([
       activeDomain,
       categoryFilter,
       statusFilter,
       onlyActiveVideo,
       debouncedQuery,
+      sortBy,
     ]),
   });
 
@@ -639,6 +721,27 @@ export function WorksManager() {
               </Select>
             </div>
 
+            <div className="w-28 sm:w-32 shrink-0">
+              <Select
+                value={sortBy}
+                onValueChange={(val) => setSortBy(val as WorksSortKey)}
+              >
+                <SelectTrigger
+                  aria-label="排序方式"
+                  className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SORT_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <label className="inline-flex h-8 items-center gap-2 rounded-md bg-surface-muted/55 px-2.5 text-xs text-ink-secondary hover:bg-surface-muted/85 transition-colors cursor-pointer select-none shrink-0">
               <Switch
                 checked={onlyActiveVideo}
@@ -646,11 +749,61 @@ export function WorksManager() {
               />
               <span>仅有可用录播</span>
             </label>
+
+            {/* 工具栏右侧：列表 / 封面网格双视图分段切换 */}
+            <div
+              role="group"
+              aria-label="切换列表与封面网格视图"
+              className="ml-auto inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "list"}
+                aria-label="列表视图"
+                title="列表视图"
+                onClick={() => handleSwitchViewMode("list")}
+                className={cn(
+                  "inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                  viewMode === "list"
+                    ? "bg-surface text-ink font-semibold shadow-card"
+                    : "text-ink-secondary hover:text-ink font-medium",
+                )}
+              >
+                <LayoutList
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">列表</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "grid"}
+                aria-label="封面网格视图"
+                title="封面网格视图"
+                onClick={() => handleSwitchViewMode("grid")}
+                className={cn(
+                  "inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                  viewMode === "grid"
+                    ? "bg-surface text-ink font-semibold shadow-card"
+                    : "text-ink-secondary hover:text-ink font-medium",
+                )}
+              >
+                <LayoutGrid
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">网格</span>
+              </button>
+            </div>
           </div>
         }
       />
 
-      {/* 高密度紧凑作品列表 */}
+      {/* 作品列表 / 封面网格 */}
       <section
         className={cn(
           "min-w-0 transition-opacity duration-150",
@@ -658,34 +811,66 @@ export function WorksManager() {
         )}
       >
         {showInitialSkeleton ? (
-          <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                aria-hidden="true"
-                className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4 px-3.5 py-2.5 min-w-0"
-              >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <Skeleton className="w-24 sm:w-[104px] aspect-video rounded-md shrink-0" />
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex items-center gap-1.5">
-                      <Skeleton className="h-4 w-44 max-w-[65%]" />
-                      <Skeleton className="h-4 w-10 rounded" />
+          viewMode === "grid" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  className="rounded-card border border-line bg-surface overflow-hidden flex flex-col"
+                >
+                  <Skeleton className="w-full aspect-video rounded-none" />
+                  <div className="p-3 space-y-2.5">
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="h-3 w-1/2" />
                     </div>
-                    <Skeleton className="h-3 w-48 max-w-[80%]" />
+                    <div className="flex items-center justify-between gap-2">
+                      <Skeleton className="h-7 w-20 rounded-md" />
+                      <Skeleton className="h-7 w-24 rounded-md" />
+                    </div>
+                    <div className="flex items-center justify-between border-t border-line/60 pt-2">
+                      <div className="flex items-center gap-1">
+                        <Skeleton className="h-6 w-10 rounded-md" />
+                        <Skeleton className="h-6 w-10 rounded-md" />
+                      </div>
+                      <Skeleton className="size-6 rounded-md" />
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between lg:justify-end gap-2 lg:gap-2.5 pt-2 border-t border-line/60 lg:w-auto lg:pt-0 lg:border-t-0 shrink-0">
-                  <Skeleton className="h-7 w-20 lg:w-[92px] rounded-md" />
-                  <Skeleton className="h-7 w-28 rounded-md" />
-                  <div className="flex items-center gap-0.5">
-                    <Skeleton className="size-7 rounded-md" />
-                    <Skeleton className="size-7 rounded-md" />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4 px-3.5 py-2.5 min-w-0"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Skeleton className="w-24 sm:w-[104px] aspect-video rounded-md shrink-0" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <Skeleton className="h-4 w-44 max-w-[65%]" />
+                        <Skeleton className="h-4 w-10 rounded" />
+                      </div>
+                      <Skeleton className="h-3 w-48 max-w-[80%]" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between lg:justify-end gap-2 lg:gap-2.5 pt-2 border-t border-line/60 lg:w-auto lg:pt-0 lg:border-t-0 shrink-0">
+                    <Skeleton className="h-7 w-20 lg:w-[92px] rounded-md" />
+                    <Skeleton className="h-7 w-28 rounded-md" />
+                    <div className="flex items-center gap-1">
+                      <Skeleton className="h-7 w-10 rounded-md" />
+                      <Skeleton className="h-7 w-10 rounded-md" />
+                      <Skeleton className="size-7 rounded-md" />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         ) : loadError ? (
           <div className="rounded-card border border-line bg-surface overflow-hidden">
             <AdminStateView
@@ -694,7 +879,7 @@ export function WorksManager() {
               onRetry={() => void loadWorks()}
             />
           </div>
-        ) : works.length === 0 ? (
+        ) : sortedWorks.length === 0 ? (
           <div className="rounded-card border border-line bg-surface overflow-hidden">
             <AdminStateView
               variant="empty"
@@ -729,11 +914,19 @@ export function WorksManager() {
           </div>
         ) : (
           <>
-            <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
-              {works.slice(0, visibleCount).map((work) => (
+            <div
+              className={
+                viewMode === "grid"
+                  ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
+                  : "rounded-card border border-line bg-surface overflow-hidden divide-y divide-line"
+              }
+            >
+              {sortedWorks.slice(0, visibleCount).map((work, index) => (
                 <AdminWorkCard
                   key={work.id}
                   work={work}
+                  viewMode={viewMode}
+                  priority={index < (viewMode === "grid" ? 4 : 6)}
                   episodeDraft={episodeDrafts[work.id]}
                   progressSummaryDraft={progressSummaryDrafts[work.id]}
                   statusBusy={statusBusyId === work.id}
@@ -773,7 +966,7 @@ export function WorksManager() {
                 className="mt-4 flex flex-col items-center justify-center gap-2 text-center"
               >
                 <p className="text-xs text-ink-muted tabular-nums">
-                  已显示 {visibleCount} / {works.length} 部
+                  已显示 {visibleCount} / {sortedWorks.length} 部
                 </p>
                 <Button
                   type="button"
@@ -781,7 +974,7 @@ export function WorksManager() {
                   size="sm"
                   onClick={showMore}
                 >
-                  加载更多（剩余 {works.length - visibleCount} 部）
+                  加载更多（剩余 {sortedWorks.length - visibleCount} 部）
                 </Button>
               </div>
             ) : null}

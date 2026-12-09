@@ -1970,7 +1970,9 @@ export function InboxManager() {
             message={
               hasFilters
                 ? `「${STREAM_STATUS_META[statusTab].label}」下暂无匹配当前筛选条件的场次。`
-                : `当前「${STREAM_STATUS_META[statusTab].label}」列表为空。`
+                : statusTab === "draft"
+                  ? "当前没有待审草稿，可使用右上角入口从直播记录导入新场次。"
+                  : `当前「${STREAM_STATUS_META[statusTab].label}」列表为空。`
             }
             action={
               hasFilters ? (
@@ -1981,16 +1983,20 @@ export function InboxManager() {
                 >
                   清空筛选
                 </Button>
-              ) : (
-                <Button size="sm" onClick={() => setImportOpen(true)}>
-                  <Plus
-                    className="size-3.5"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  从直播记录导入
+              ) : statusTab === "draft" ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => {
+                    setStatusTab("published");
+                    setPage(1);
+                  }}
+                  className="text-xs text-accent hover:text-accent-hover"
+                >
+                  查看已发布场次
                 </Button>
-              )
+              ) : undefined
             }
           />
         ) : (

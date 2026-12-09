@@ -258,7 +258,7 @@ export function AdminStudio() {
               当前账号为协管权限，无法访问此页面
             </h1>
             <p className="text-[13px] leading-relaxed text-ink-secondary">
-              管理员白名单、关于页编辑、操作日志与系统设置仅对主管理员开放。你可以继续使用审核收件箱、作品、跟踪 UP、贡献者与黑名单管理功能。
+              自动采集、关于页、管理员、操作日志与系统设置仅对主管理员开放。你可以继续使用收件箱、作品、粉丝反馈、跟踪 UP、贡献者与黑名单管理功能。
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

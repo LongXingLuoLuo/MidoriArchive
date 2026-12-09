@@ -1359,7 +1359,8 @@ describe("extracted state and admin display components", () => {
     expect(markup).toContain("番剧");
     expect(markup).toMatch(/关联 4 场 · 可用 1\s*场/);
     expect(markup).toMatch(/<input[^>]*aria-label="《测试作品》已看集数"[^>]*value="5"/);
-    expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
+    expect(markup).toContain(">/12</span>");
+    expect(markup).not.toContain('role="progressbar"');
   });
 
   it.each([

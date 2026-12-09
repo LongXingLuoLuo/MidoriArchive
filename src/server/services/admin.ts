@@ -21,19 +21,40 @@ export function toWorkDto(row: typeof works.$inferSelect): WorkDto {
   return { ...rest, isCommentary: row.category !== "game" && row.isCommentary === 1, currentEpisode: row.category === "game" ? null : row.currentEpisode, totalEpisodes: row.category === "game" ? null : row.totalEpisodes, progressSummary: row.progressSummary ?? null, aliases: strings(aliasesJson), category: row.category as WorkDto["category"], status: row.status as WorkDto["status"], streamCount: 0, activeVideoStreamCount: 0 };
 }
 export async function attachWorkStats(db: DbClient, rows: (typeof works.$inferSelect)[]): Promise<WorkDto[]> {
-  const links = await db.select().from(streamWorks);
-  const videos = await db.select().from(streamVideos).where(eq(streamVideos.availability, "active"));
+  if (!rows.length) return [];
+  const [links, videos, streamRows, activeClips, blockedRows] = await Promise.all([
+    db.select({ workId: streamWorks.workId, streamId: streamWorks.streamId }).from(streamWorks),
+    db.select({ streamId: streamVideos.streamId }).from(streamVideos).where(eq(streamVideos.availability, "active")),
+    db.select({ id: streams.id, streamDate: streams.streamDate, status: streams.status }).from(streams),
+    db.select({ workId: clips.workId, streamId: clips.streamId, bvid: clips.bvid, uploaderUid: clips.uploaderUid })
+      .from(clips).where(eq(clips.availability, "active")),
+    db.select().from(blocklist),
+  ]);
   const active = new Set(videos.map(v => v.streamId));
-  const counts = new Map<string, { streamCount: number; activeVideoStreamCount: number }>();
+  const streamsById = new Map(streamRows.map(stream => [stream.id, stream]));
+  const items = new Map(rows.map(row => [row.id, {
+    ...toWorkDto(row), firstStreamDate: null as string | null, latestStreamDate: null as string | null, clipCount: 0,
+  }]));
   for (const link of links) {
-    const count = counts.get(link.workId) ?? { streamCount: 0, activeVideoStreamCount: 0 };
-    count.streamCount++;
-    if (active.has(link.streamId)) count.activeVideoStreamCount++;
-    counts.set(link.workId, count);
+    const item = items.get(link.workId);
+    if (!item) continue;
+    item.streamCount++;
+    if (active.has(link.streamId)) item.activeVideoStreamCount++;
+    const date = streamsById.get(link.streamId)?.streamDate;
+    if (date !== undefined) {
+      if (item.firstStreamDate === null || date < item.firstStreamDate) item.firstStreamDate = date;
+      if (item.latestStreamDate === null || date > item.latestStreamDate) item.latestStreamDate = date;
+    }
   }
-  return rows.map(row => {
-    return { ...toWorkDto(row), ...(counts.get(row.id) ?? {}) };
-  });
+  const blockedUids = new Set(blockedRows.filter(row => row.targetType === "uid").map(row => row.targetValue));
+  const blockedBvids = new Set(blockedRows.filter(row => row.targetType === "bvid").map(row => row.targetValue));
+  for (const clip of activeClips) {
+    if (!clip.workId || (clip.streamId && streamsById.get(clip.streamId)?.status !== "published")) continue;
+    if (blockedBvids.has(clip.bvid) || (clip.uploaderUid && blockedUids.has(clip.uploaderUid))) continue;
+    const item = items.get(clip.workId);
+    if (item) item.clipCount++;
+  }
+  return rows.map(row => items.get(row.id)!);
 }
 export async function getWorkDto(db: DbClient, id: string): Promise<WorkDto | null> {
   const [row] = await db.select().from(works).where(eq(works.id, id));

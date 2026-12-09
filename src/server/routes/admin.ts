@@ -8,7 +8,7 @@ import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from 
 import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, type WorkCategory } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
-import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus } from "../../shared/types";
+import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus, WorkDto } from "../../shared/types";
 import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
 import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, scanIncompleteVideos, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
@@ -619,10 +619,30 @@ adminRoutes.get("/bilibili/video", async c => {
   return c.json({ ok: true, item, blocked: { bvid: await isBlocked(db(c), { bvid }), uid: await isBlocked(db(c), { uid: item.uploaderUid }) } });
 });
 
+const workTitleCollator = new Intl.Collator("zh-CN");
+const compareWorkUpdatedAt = (a: WorkDto, b: WorkDto) => b.updatedAt.localeCompare(a.updatedAt);
+const compareWorkLatestStream = (a: WorkDto, b: WorkDto) =>
+  (b.latestStreamDate ?? "").localeCompare(a.latestStreamDate ?? "") || compareWorkUpdatedAt(a, b);
+const workNeedsAttention = (work: WorkDto) =>
+  work.activeVideoStreamCount === 0 || (work.category === "game" ? !work.coverUrl : !work.posterUrl);
+
 adminRoutes.get("/works", async c => {
-  const { category, status, q, hasActiveVideo, group } = c.req.query();
+  const { category, status, q, hasActiveVideo, group, sort } = c.req.query();
   const rows = (await db(c).select().from(works)).filter(x => (group !== "watch" || x.category !== "game") && (group !== "game" || x.category === "game") && (!category || x.category === category) && (!status || x.status === status) && (!q || x.searchText.includes(normalizeSearchText([q]))));
   const items = (await attachWorkStats(db(c), rows)).filter(x => hasActiveVideo !== "1" || x.activeVideoStreamCount > 0);
+  switch (sort) {
+    case "updated_at":
+      items.sort(compareWorkUpdatedAt);
+      break;
+    case "needs_attention":
+      items.sort((a, b) => Number(workNeedsAttention(b)) - Number(workNeedsAttention(a)) || compareWorkLatestStream(a, b));
+      break;
+    case "title":
+      items.sort((a, b) => workTitleCollator.compare(a.title, b.title));
+      break;
+    default:
+      items.sort(compareWorkLatestStream);
+  }
   return c.json({ ok: true, items });
 });
 adminRoutes.get("/works/lookup", async c => {

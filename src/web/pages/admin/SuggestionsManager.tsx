@@ -80,7 +80,6 @@ export function SuggestionsManager() {
       <AdminPageHeader
         title="粉丝反馈"
         count={headerCount}
-        description="集中审核粉丝提交的失效上报、补充片源、进度与课代表目录及信息纠错。"
         actions={
           <>
             {panelState.hasFilters ? (

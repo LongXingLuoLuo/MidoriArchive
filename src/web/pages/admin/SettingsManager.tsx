@@ -948,10 +948,7 @@ export function SettingsManager() {
   if (loadError) {
     return (
       <div className="w-full space-y-5 min-w-0">
-        <AdminPageHeader
-          title="设置"
-          description="管理直播快捷标签、录播源、切片过滤与外部作品库。"
-        />
+        <AdminPageHeader title="设置" />
         <div className="rounded-card border border-line bg-surface overflow-hidden">
           <AdminStateView
             variant="error"
@@ -991,10 +988,7 @@ export function SettingsManager() {
   return (
     <div className="w-full space-y-5 min-w-0">
       {/* 页面页头 */}
-      <AdminPageHeader
-        title="设置"
-          description="管理直播快捷标签、录播源、切片过滤与外部作品库。"
-      />
+      <AdminPageHeader title="设置" />
 
       {/* 二级分组导航：窄屏顶部底槽分段 Tab + 桌面端左侧紧凑目录 + 右侧单组面板 */}
       <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] gap-4 md:gap-6 lg:gap-8 items-start min-w-0">
