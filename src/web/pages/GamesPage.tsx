@@ -220,12 +220,21 @@ export function GamesPage() {
     [isDefaultView, items],
   );
 
+  const yearGridItems = useMemo(() => {
+    if (recentGameWorks.length === 0) return items;
+    const recentIds = new Set(recentGameWorks.map((work) => work.id));
+    return items.filter((work) => !recentIds.has(work.id));
+  }, [items, recentGameWorks]);
+
   const { visibleCount, hasMore, showMore, sentinelRef } = useProgressiveReveal({
-    total: items.length,
+    total: yearGridItems.length,
     initial: 24,
     step: 24,
     resetKey: JSON.stringify([status, hasActiveVideo, sort, qParam]),
   });
+
+  const shownCount = recentGameWorks.length + Math.min(visibleCount, yearGridItems.length);
+  const remainingCount = Math.max(0, yearGridItems.length - visibleCount);
 
   const handleToggleNoActiveVideo = (excluded: boolean) => {
     setHideNoActiveVideo(excluded);
@@ -257,7 +266,7 @@ export function GamesPage() {
           >
             <SelectTrigger
               aria-label="按游玩状态筛选"
-              className="w-[132px] h-8 border-transparent bg-surface-muted/75 shadow-none hover:border-transparent hover:bg-surface-muted text-xs sm:text-xs"
+              className="w-[108px] sm:w-[124px] h-8 shrink-0 border-transparent bg-surface-muted/75 shadow-none hover:border-transparent hover:bg-surface-muted text-xs sm:text-xs"
             >
               <SelectValue placeholder="全部状态" />
             </SelectTrigger>
@@ -280,7 +289,7 @@ export function GamesPage() {
               aria-label={sort === "asc"
                 ? "按首次开播时间排序，当前最早优先，点击切换为最新优先"
                 : "按首次开播时间排序，当前最新优先，点击切换为最早优先"}
-              className="h-8 px-2.5 bg-surface-muted/75 hover:bg-surface-muted text-xs font-medium text-ink-secondary hover:text-ink"
+              className="h-8 px-2 sm:px-2.5 gap-1 sm:gap-1.5 shrink-0 bg-surface-muted/75 hover:bg-surface-muted text-xs font-medium text-ink-secondary hover:text-ink"
             >
               <ArrowUpDown className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>{sort === "asc" ? "最早开播" : "最新开播"}</span>
@@ -406,26 +415,28 @@ export function GamesPage() {
                   </section>
                 ) : null}
 
-                <WorkYearGrid
-                  items={items.slice(0, visibleCount)}
-                  ariaLabel="游戏列表"
-                  renderCard={(work, index) => (
-                    <WorkCard
-                      key={work.id}
-                      work={work}
-                      priority={!isDefaultView && index < 4}
-                      onSelect={(selected) => updateParams({ work: selected.slug })}
-                      adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
-                    />
-                  )}
-                />
+                {yearGridItems.length > 0 ? (
+                  <WorkYearGrid
+                    items={yearGridItems.slice(0, visibleCount)}
+                    ariaLabel="游戏列表"
+                    renderCard={(work, index) => (
+                      <WorkCard
+                        key={work.id}
+                        work={work}
+                        priority={!isDefaultView && index < 4}
+                        onSelect={(selected) => updateParams({ work: selected.slug })}
+                        adminActions={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={handleWorkUpdated} onOpen={editors.openWork} /> : undefined}
+                      />
+                    )}
+                  />
+                ) : null}
                 {hasMore ? (
                   <div
                     ref={sentinelRef}
                     className="mt-7 flex flex-col items-center justify-center gap-2 text-center"
                   >
                     <p className="text-xs text-ink-muted tabular-nums">
-                      已显示 {visibleCount} / {items.length} 部
+                      已显示 {shownCount} / {items.length} 部
                     </p>
                     <Button
                       type="button"
@@ -433,7 +444,7 @@ export function GamesPage() {
                       size="sm"
                       onClick={showMore}
                     >
-                      加载更多（剩余 {items.length - visibleCount} 部）
+                      加载更多（剩余 {remainingCount} 部）
                     </Button>
                   </div>
                 ) : null}

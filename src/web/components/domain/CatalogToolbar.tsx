@@ -19,11 +19,11 @@ export function CatalogPageHeader({
   return (
     <header
       className={cn(
-        "max-w-6xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-4 sm:pb-5 text-center min-w-0",
+        "max-w-6xl mx-auto px-3 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3.5 text-center min-w-0",
         className,
       )}
     >
-      <div className="max-w-2xl mx-auto space-y-1.5">
+      <div className="max-w-2xl mx-auto space-y-1">
         {eyebrow ? (
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-accent">
             {eyebrow}
@@ -92,7 +92,7 @@ export function CatalogToolbar({
           </div>
         ) : null}
         {right ? (
-          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:shrink-0 sm:ml-auto">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full overflow-x-auto sm:overflow-visible ui-scrollbar-none py-0.5 -my-0.5 sm:shrink-0 sm:ml-auto">
             {right}
           </div>
         ) : null}
@@ -192,7 +192,7 @@ export function CatalogFilterToggle({
       title={title}
       onClick={() => onPressedChange(!pressed)}
       className={cn(
-        "h-8 px-2.5 gap-1.5 text-xs font-medium shrink-0",
+        "h-8 px-2 sm:px-2.5 gap-1 sm:gap-1.5 text-xs font-medium shrink-0",
         pressed
           ? "border-accent/45 bg-accent-soft/75 text-accent-soft-text hover:bg-accent-soft hover:border-accent/60 hover:text-accent-soft-text"
           : "text-ink-secondary hover:text-ink",

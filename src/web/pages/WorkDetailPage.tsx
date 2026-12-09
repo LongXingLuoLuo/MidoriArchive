@@ -19,7 +19,7 @@ function WorkDetailSkeleton() {
   return (
     <div aria-label="正在加载作品详情" className="space-y-6">
       <Skeleton className="h-5 w-24" />
-      <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] lg:grid-cols-[340px_1fr] gap-5 sm:gap-6 pb-6 border-b border-line">
+      <div className="grid grid-cols-1 md:grid-cols-[248px_1fr] lg:grid-cols-[276px_1fr] gap-5 sm:gap-6 items-start md:items-center pb-6 border-b border-line">
         <Skeleton className="w-full aspect-video rounded-control" />
         <div className="space-y-3">
           <Skeleton className="h-7 w-2/3" />

@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
-  Check,
   ChevronDown,
   CircleHelp,
   Database,
@@ -235,13 +234,19 @@ export function AboutOverviewView({
     }
   };
 
-  const statItems = [
+  const statItems: Array<{
+    label: string;
+    value: number;
+    to: string | null;
+    icon: typeof Film;
+    sub: string | null;
+  }> = [
     {
       label: "影视与番剧收录",
       value: stats.watchWorkCount,
       to: "/watch",
       icon: Film,
-      sub: null as string | null,
+      sub: null,
     },
     {
       label: "游戏收录",
@@ -260,14 +265,14 @@ export function AboutOverviewView({
     {
       label: "有效录播与切片",
       value: activeMediaCount,
-      to: "/streams?hasActiveVideo=1",
+      to: null,
       icon: Video,
       sub:
         stats.activeClipCount > 0
           ? `录播 ${stats.activeVideoCount} · 切片 ${stats.activeClipCount}`
           : null,
     },
-  ] as const;
+  ];
 
   const hasDateSpan = Boolean(stats.earliestStreamDate || stats.latestStreamDate);
   const dateSpanLabel =
@@ -419,22 +424,20 @@ export function AboutOverviewView({
             >
               {statItems.map((item) => {
                 const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className="group border-r border-b border-line bg-surface hover:bg-surface-elevated/60 px-4 sm:px-5 py-4 flex flex-col justify-between gap-3 min-w-0 transition-colors duration-150 ui-focus-ring focus-visible:relative focus-visible:z-10"
-                  >
+                const cellContent = (
+                  <>
                     <div className="flex items-center justify-between gap-1.5 min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-xs text-ink-secondary min-w-0 truncate">
                         <Icon className="size-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
                         <span className="truncate">{item.label}</span>
                       </span>
-                      <ArrowUpRight
-                        className="size-3.5 shrink-0 text-ink-muted opacity-50 group-hover:opacity-100 group-hover:text-accent group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-[opacity,color,transform] duration-150 motion-reduce:transform-none"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
+                      {item.to ? (
+                        <ArrowUpRight
+                          className="size-3.5 shrink-0 text-ink-muted opacity-50 group-hover:opacity-100 group-hover:text-accent group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-[opacity,color,transform] duration-150 motion-reduce:transform-none"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : null}
                     </div>
                     <div className="space-y-1">
                       <div
@@ -451,7 +454,31 @@ export function AboutOverviewView({
                         </p>
                       ) : null}
                     </div>
-                  </Link>
+                  </>
+                );
+
+                const baseCellClass =
+                  "border-r border-b border-line bg-surface px-4 sm:px-5 py-4 flex flex-col justify-between gap-3 min-w-0";
+
+                if (item.to) {
+                  return (
+                    <Link
+                      key={item.label}
+                      to={item.to}
+                      className={cn(
+                        baseCellClass,
+                        "group hover:bg-surface-elevated/60 transition-colors duration-150 ui-focus-ring focus-visible:relative focus-visible:z-10",
+                      )}
+                    >
+                      {cellContent}
+                    </Link>
+                  );
+                }
+
+                return (
+                  <div key={item.label} className={baseCellClass}>
+                    {cellContent}
+                  </div>
                 );
               })}
             </div>
@@ -468,18 +495,18 @@ export function AboutOverviewView({
         </section>
       ) : null}
 
-      {/* 3. 下部非对称 Bento 收口：左 7 列运行原则（2×2 浅底格） + 右 5 列站点入口与反馈面板 */}
+      {/* 3. 下部非对称双栏收口：左 7 列运行原则（无外框轻分割紧凑列表） + 右 5 列站点入口与反馈面板 */}
       <section
         aria-labelledby="about-principles-heading"
         className={cn(
-          "grid grid-cols-1 gap-5 items-start",
+          "grid grid-cols-1 gap-6 items-start",
           !previewMode && visiblePrinciples.length > 0 && "lg:grid-cols-12",
         )}
       >
         {visiblePrinciples.length > 0 ? (
           <div
             className={cn(
-              "space-y-3.5 min-w-0",
+              "space-y-2.5 min-w-0",
               !previewMode && "lg:col-span-7",
             )}
           >
@@ -489,23 +516,19 @@ export function AboutOverviewView({
             >
               运行原则
             </h2>
-            <ul
-              className={cn(
-                "grid grid-cols-1 gap-2.5 text-sm text-ink",
-                !previewMode && "sm:grid-cols-2",
-              )}
-            >
+            <ul className="border-t border-line/70 divide-y divide-line/70 text-sm text-ink-secondary">
               {visiblePrinciples.map((principle, index) => (
                 <li
                   key={`${index}-${principle}`}
-                  className="rounded-control bg-surface-muted/55 px-4 py-3 flex items-start gap-2.5 min-w-0"
+                  className="py-3 flex items-start gap-2.5 min-w-0"
                 >
-                  <Check
-                    className="size-4 mt-0.5 shrink-0 text-accent"
-                    strokeWidth={2}
+                  <span
                     aria-hidden="true"
+                    className="mt-2 size-1.5 rounded-full bg-ink-muted/50 shrink-0"
                   />
-                  <span className="leading-snug break-words">{principle}</span>
+                  <span className="leading-relaxed text-ink break-words">
+                    {principle}
+                  </span>
                 </li>
               ))}
             </ul>

@@ -5,6 +5,7 @@ import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
 import {
   isGameCategory,
   type PublicWorkDetailDto,
+  type PublicWorkSummaryDto,
   type WorkDto,
   type WorkStatus,
 } from "@/shared/types";
@@ -47,10 +48,17 @@ export function getWorkDetailMeta(work: WorkDto): WorkDetailMeta {
   const statusVariant = getWorkDetailStatusBadgeVariant(work.status);
   const progressText = isGame
     ? work.progressSummary?.trim() || null
-    : formatWorkProgressSummary(work);
-  const progressPercent = isGame
-    ? null
-    : work.currentEpisode !== null &&
+    : work.status === "completed"
+      ? work.currentEpisode !== null
+        ? formatWorkProgressSummary(work)
+        : work.totalEpisodes !== null
+          ? `共 ${work.totalEpisodes} 集`
+          : null
+      : formatWorkProgressSummary(work);
+  const progressPercent =
+    isGame || work.status === "completed"
+      ? null
+      : work.currentEpisode !== null &&
           work.currentEpisode > 0 &&
           work.totalEpisodes !== null &&
           work.totalEpisodes > 0
@@ -61,9 +69,7 @@ export function getWorkDetailMeta(work: WorkDto): WorkDetailMeta {
               Math.round((work.currentEpisode / work.totalEpisodes) * 100),
             ),
           )
-        : work.status === "completed"
-          ? 100
-          : null;
+        : null;
 
   return {
     isGame,
@@ -76,11 +82,59 @@ export function getWorkDetailMeta(work: WorkDto): WorkDetailMeta {
 }
 
 export interface WorkDetailHeaderSummaryProps {
-  work: WorkDto;
+  work: WorkDto &
+    Partial<Pick<PublicWorkSummaryDto, "firstStreamDate" | "latestStreamDate">>;
   clipCount?: number;
   variant?: "page" | "dialog";
   className?: string;
   editControls?: ReactNode;
+}
+
+interface ArchiveSummaryPart {
+  key: string;
+  text: string;
+  warn?: boolean;
+}
+
+function buildArchiveSummaryParts(
+  work: WorkDetailHeaderSummaryProps["work"],
+): ArchiveSummaryPart[] {
+  const parts: ArchiveSummaryPart[] = [];
+  const firstDate = work.firstStreamDate?.trim() || null;
+  const latestDate = work.latestStreamDate?.trim() || null;
+
+  if (firstDate && latestDate) {
+    parts.push({
+      key: "date-span",
+      text: firstDate === latestDate ? firstDate : `${firstDate} – ${latestDate}`,
+    });
+  } else if (firstDate || latestDate) {
+    parts.push({
+      key: "date-span",
+      text: (firstDate ?? latestDate) as string,
+    });
+  }
+
+  if (work.streamCount > 0) {
+    parts.push({
+      key: "stream-count",
+      text: `共 ${work.streamCount} 场`,
+    });
+    if (work.activeVideoStreamCount > 0) {
+      parts.push({
+        key: "active-video-count",
+        text: `有效录播 ${work.activeVideoStreamCount} 场`,
+      });
+    } else {
+      parts.push({
+        key: "no-active-video",
+        text: "暂缺可用录播",
+        warn: true,
+      });
+    }
+  }
+
+  return parts;
 }
 
 export function WorkDetailHeaderSummary({
@@ -98,6 +152,26 @@ export function WorkDetailHeaderSummary({
     progressPercent,
   } = getWorkDetailMeta(work);
   const aliasesText = work.aliases.length > 0 ? work.aliases.join(" / ") : null;
+  const archiveSummaryParts =
+    variant === "page" ? buildArchiveSummaryParts(work) : [];
+
+  const archiveSummaryLine =
+    archiveSummaryParts.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-muted tabular-nums leading-relaxed">
+        {archiveSummaryParts.map((part, idx) => (
+          <span key={part.key} className="inline-flex items-center gap-1.5">
+            {idx > 0 && (
+              <span aria-hidden="true" className="text-line-strong select-none">
+                ·
+              </span>
+            )}
+            <span className={part.warn ? "text-status-warn" : undefined}>
+              {part.text}
+            </span>
+          </span>
+        ))}
+      </div>
+    ) : null;
 
   const progressAndStatsBlock = (
     <div className={cn("space-y-2.5 max-w-md", variant === "page" && "pt-0.5")}>
@@ -128,6 +202,7 @@ export function WorkDetailHeaderSummary({
           />
         </div>
       )}
+      {archiveSummaryLine}
       {work.streamCount > 0 && work.activeVideoStreamCount > 0 && work.activeVideoStreamCount < work.streamCount && (
         <p className="text-xs text-status-warn tabular-nums leading-relaxed">其中 {work.streamCount - work.activeVideoStreamCount} 场暂缺可用录播</p>
       )}
@@ -170,7 +245,7 @@ export function WorkDetailHeaderSummary({
   return (
     <header
       className={cn(
-        "grid grid-cols-1 md:grid-cols-[300px_1fr] lg:grid-cols-[340px_1fr] gap-5 sm:gap-6 items-start pb-6 border-b border-line",
+        "grid grid-cols-1 md:grid-cols-[248px_1fr] lg:grid-cols-[276px_1fr] gap-5 sm:gap-6 items-start md:items-center pb-6 border-b border-line",
         className,
       )}
     >

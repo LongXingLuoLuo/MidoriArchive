@@ -190,10 +190,15 @@ export function RecordingCard({
       ? `第 ${selectedVideo.partIndex} 段`
       : null;
 
-  const topLeftCoverBadge = rangeLabel ? (
-    <CoverBadge className="max-w-full min-w-0">
-      <span className="truncate">{rangeLabel}</span>
-    </CoverBadge>
+  const rangeTagNode = rangeLabel ? (
+    <div className="min-w-0 flex items-center">
+      <span
+        title={rangeLabel}
+        className="inline-flex items-center max-w-full rounded-control border border-line bg-surface-muted/75 px-1.5 py-0.5 text-[11px] leading-tight font-medium text-ink-secondary tabular-nums"
+      >
+        <span className="truncate">{rangeLabel}</span>
+      </span>
+    </div>
   ) : null;
 
   const durationCoverBadge =
@@ -478,7 +483,6 @@ export function RecordingCard({
                 coverUrl={resolvedCoverUrl}
                 posterUrl={resolvedPosterUrl}
                 title={entry.title}
-                topLeftBadge={topLeftCoverBadge}
                 badge={durationCoverBadge ?? missingCoverBadge}
                 className="transition-[border-color] duration-150 group-hover/row:border-line-strong"
               />
@@ -486,7 +490,8 @@ export function RecordingCard({
 
             {/* 右侧文案与交互区 */}
             <div className="min-w-0 flex-1 flex flex-col justify-between gap-1.5 py-0.5">
-              <div className="space-y-0.5 min-w-0">
+              <div className="space-y-1 min-w-0">
+                {rangeTagNode}
                 {titleNode}
                 {metaDateLine}
               </div>
@@ -539,7 +544,6 @@ export function RecordingCard({
           coverUrl={resolvedCoverUrl}
           posterUrl={resolvedPosterUrl}
           title={entry.title}
-          topLeftBadge={topLeftCoverBadge}
           badge={durationCoverBadge}
           topRightBadge={verticalStatusCoverBadge}
           className="border-b border-line pointer-events-none"
@@ -548,6 +552,7 @@ export function RecordingCard({
         {/* 正文区 */}
         <div className="p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
           <div className="space-y-1 min-w-0">
+            {rangeTagNode}
             {titleNode}
             {metaDateLine}
           </div>

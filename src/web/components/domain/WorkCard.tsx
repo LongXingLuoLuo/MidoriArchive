@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import {
-  CheckCircle2,
   ChevronRight,
   Pause,
   Play,
@@ -61,7 +60,7 @@ export interface WorkCardProps {
 }
 
 const HOVER_REVEAL_DETAIL_CLASS =
-  "ui-cover-meta-detail opacity-0 [@media(hover:hover)]:translate-y-0.5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-focus-within:translate-y-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:transform-none";
+  "ui-cover-meta-detail ml-auto opacity-0 [@media(hover:hover)]:translate-y-0.5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-focus-within:translate-y-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:transform-none";
 
 function renderWorkBottomStatus(work: WorkCardData): ReactNode {
   const domain = isGameCategory(work.category) ? "game" : "watch";
@@ -76,24 +75,26 @@ function renderWorkBottomStatus(work: WorkCardData): ReactNode {
           data-status={work.status}
           title={statusLabel}
           aria-label={statusLabel}
-          className={cn(
-            "ui-cover-meta-status",
-            hasActiveVideo
-              ? "ui-cover-meta-status-live"
-              : "ui-cover-meta-status-muted",
-          )}
+          className="inline-flex shrink-0"
         >
-          <Play
-            className={cn(
-              "size-4 shrink-0",
-              hasActiveVideo
-                ? "fill-current ui-cover-meta-icon-live"
-                : "opacity-80",
-            )}
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-          <span className="sr-only">{statusLabel}</span>
+          <CoverBadge
+            tone={hasActiveVideo ? "live" : "muted"}
+            icon={
+              <Play
+                className={cn(
+                  "size-2.5 shrink-0",
+                  hasActiveVideo
+                    ? "fill-current ui-cover-meta-icon-live"
+                    : "opacity-80",
+                )}
+                strokeWidth={2.25}
+                aria-hidden="true"
+              />
+            }
+            className="px-1.5 py-0.5 text-[11px] font-semibold leading-none"
+          >
+            {domain === "game" ? "在玩" : "在看"}
+          </CoverBadge>
         </span>
       );
 
@@ -104,22 +105,26 @@ function renderWorkBottomStatus(work: WorkCardData): ReactNode {
           data-status={work.status}
           title={statusLabel}
           aria-label={statusLabel}
-          className={cn(
-            "ui-cover-meta-status",
-            hasActiveVideo
-              ? "ui-cover-meta-status-recurring"
-              : "ui-cover-meta-status-muted",
-          )}
+          className="inline-flex shrink-0"
         >
-          <Repeat
-            className={cn(
-              "size-4 shrink-0",
-              hasActiveVideo ? "ui-cover-meta-icon-recurring" : "opacity-80",
-            )}
-            strokeWidth={2.25}
-            aria-hidden="true"
-          />
-          <span className="sr-only">{statusLabel}</span>
+          <CoverBadge
+            tone={hasActiveVideo ? "recurring" : "muted"}
+            icon={
+              <Repeat
+                className={cn(
+                  "size-2.5 shrink-0",
+                  hasActiveVideo
+                    ? "ui-cover-badge-recurring-icon"
+                    : "opacity-80",
+                )}
+                strokeWidth={2.25}
+                aria-hidden="true"
+              />
+            }
+            className="px-1.5 py-0.5 text-[11px] font-medium leading-none"
+          >
+            常驻
+          </CoverBadge>
         </span>
       );
 
@@ -130,34 +135,26 @@ function renderWorkBottomStatus(work: WorkCardData): ReactNode {
           data-status={work.status}
           title={statusLabel}
           aria-label={statusLabel}
-          className="ui-cover-meta-status ui-cover-meta-status-paused"
+          className="inline-flex shrink-0"
         >
-          <Pause
-            className="size-4 shrink-0 fill-current ui-cover-meta-icon-paused"
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-          <span className="sr-only">{statusLabel}</span>
+          <CoverBadge
+            tone="muted"
+            icon={
+              <Pause
+                className="size-2.5 shrink-0 fill-current ui-cover-meta-icon-paused"
+                strokeWidth={2.25}
+                aria-hidden="true"
+              />
+            }
+            className="px-1.5 py-0.5 text-[11px] font-medium leading-none"
+          >
+            搁置
+          </CoverBadge>
         </span>
       );
 
     case "completed":
-      return (
-        <span
-          data-slot="work-card-status"
-          data-status={work.status}
-          title={statusLabel}
-          aria-label={statusLabel}
-          className="ui-cover-meta-status ui-cover-meta-status-completed"
-        >
-          <CheckCircle2
-            className="size-4 shrink-0"
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-          <span className="sr-only">{statusLabel}</span>
-        </span>
-      );
+      return null;
   }
 }
 
@@ -180,7 +177,7 @@ function renderWorkBottomDetail(work: WorkCardData): ReactNode {
     return (
       <span
         data-slot="work-card-detail"
-        className="ui-cover-meta-detail tabular-nums"
+        className="ui-cover-meta-detail ml-auto tabular-nums"
       >
         {episodeText}
       </span>

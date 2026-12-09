@@ -522,15 +522,15 @@ export function StreamsPage() {
 
   const monthGroups = useMemo(() => groupStreamsByMonth(items), [items]);
 
-  const rangeSummaryLabel = useMemo(() => {
+  const rangeFilterLabel = useMemo(() => {
     if (loadedRange.date) {
-      return `${loadedRange.date} · 共 ${total} 场`;
+      return loadedRange.date;
     }
     if (loadedRange.month) {
-      return `${formatMonthHeading(loadedRange.month)} · 共 ${total} 场`;
+      return formatMonthHeading(loadedRange.month);
     }
-    return `共 ${total} 场记录`;
-  }, [loadedRange, total]);
+    return null;
+  }, [loadedRange]);
 
   const mobileCalendarLabel = activeDate
     ? activeDate.slice(5)
@@ -663,19 +663,15 @@ export function StreamsPage() {
       />
 
       <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-8 min-w-0">
-        {/* 1A：独立热力打卡条（筛选栏下方、双栏上方） */}
-        <div className="mb-5 min-w-0">
+        {/* 1A：独立热力打卡条（筛选栏下方、双栏上方，默认折叠以释放首屏空间） */}
+        <div className="mb-4 min-w-0">
           {loading && !hasLoadedOnce ? (
             <div
               aria-hidden="true"
-              className="rounded-card border border-line bg-surface px-4 py-3 space-y-2.5"
+              className="rounded-card border border-line bg-surface px-3.5 py-2 sm:px-4 flex items-center justify-between gap-3"
             >
-              <div className="flex items-center justify-between gap-3">
-                <Skeleton className="h-4 w-56" />
-                <Skeleton className="h-4 w-24" />
-              </div>
-              <Skeleton className="h-[116px] w-full rounded-control" />
-              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-5 w-52" />
+              <Skeleton className="h-5 w-12" />
             </div>
           ) : (
             <StreamActivityHeatmap
@@ -683,7 +679,7 @@ export function StreamsPage() {
               selectedDate={activeDate}
               onSelectDate={handleSelectDate}
               collapsible
-              defaultCollapsed={false}
+              defaultCollapsed
             />
           )}
         </div>
@@ -709,30 +705,24 @@ export function StreamsPage() {
           </aside>
 
           <div ref={timelineRef} className="min-w-0 min-h-[calc(100vh-8rem)] space-y-4" aria-busy={loading}>
-            {/* 右栏顶部极简范围状态条 */}
-            {!error && (
+            {/* 右栏顶部范围筛选提示条（仅存在日期/月份筛选时展示，不堆砌纯总数统计） */}
+            {!error && rangeFilterLabel && (
               <div className="flex flex-wrap items-center justify-between gap-2 min-h-7 min-w-0">
-                {loading && !hasLoadedOnce ? (
-                  <Skeleton className="h-4 w-32" />
-                ) : (
-                  <p className="text-xs font-medium text-ink-secondary tabular-nums">
-                    {rangeSummaryLabel}
-                  </p>
-                )}
+                <p className="text-xs font-medium text-ink-secondary tabular-nums">
+                  {rangeFilterLabel}
+                </p>
 
-                {hasRangeFilter && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleResetRange}
-                      className="h-7 px-2 text-xs text-ink-secondary hover:text-ink"
-                    >
-                      查看全部
-                    </Button>
-                  </div>
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetRange}
+                    className="h-7 px-2 text-xs text-ink-secondary hover:text-ink"
+                  >
+                    查看全部
+                  </Button>
+                </div>
               </div>
             )}
 

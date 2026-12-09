@@ -387,13 +387,19 @@ export function StreamActivityHeatmap({
       aria-label={title}
       data-slot="stream-activity-heatmap"
       className={cn(
-        "rounded-card border border-line bg-surface shadow-card px-3.5 py-3 sm:px-4 min-w-0",
+        "rounded-card border border-line bg-surface shadow-card min-w-0",
+        isCollapsed ? "px-3.5 py-2 sm:px-4" : "px-3.5 py-3 sm:px-4",
         className,
       )}
     >
       {/* 顶栏：标题 + 轻量统计（左） / 年份切换 + 图例 + 折叠开关（右） */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+      <div
+        className={cn(
+          "flex items-center justify-between gap-x-3 gap-y-2 min-w-0",
+          !isCollapsed && "flex-wrap",
+        )}
+      >
+        <div className="flex items-center gap-x-2.5 gap-y-1 min-w-0">
           <div className="inline-flex items-center gap-1.5 shrink-0">
             <span
               aria-hidden="true"
@@ -410,13 +416,13 @@ export function StreamActivityHeatmap({
             <span aria-hidden="true" className="mx-1.5 text-line-strong">
               ·
             </span>
-            <span>{activeDayCount} 天开播</span>
+            <span>{activeDayCount} 天</span>
             {totalHoursLabel ? (
               <>
                 <span aria-hidden="true" className="mx-1.5 text-line-strong">
                   ·
                 </span>
-                <span>共 {totalHoursLabel}</span>
+                <span>{totalHoursLabel}</span>
               </>
             ) : null}
           </p>
@@ -514,13 +520,13 @@ export function StreamActivityHeatmap({
       {/* 热力网格 + 固定单行状态槽 */}
       {!isCollapsed && (
         <div className="mt-2.5 space-y-2 min-w-0">
-          <div className="flex items-start gap-1.5 min-w-0">
-            {/* 左侧周几弱标签列（锚定在滚动容器外，窄屏横向滚动时保持固定可见） */}
+          <div className="flex items-stretch gap-1.5 min-w-0">
+            {/* 左侧周几弱标签列（锚定在滚动容器外，窄屏横向滚动时保持固定可见，高度与 7 行方块严格对齐） */}
             <div
               aria-hidden="true"
               className="flex flex-col shrink-0 pt-[18px] select-none"
             >
-              <div className="grid grid-rows-7 gap-[3px]">
+              <div className="grid grid-rows-7 gap-[3px] flex-1">
                 {Array.from({ length: 7 }).map((_, rowIndex) => {
                   const axis = ROW_AXIS_LABELS.find(
                     (item) => item.rowIndex === rowIndex,
@@ -528,7 +534,7 @@ export function StreamActivityHeatmap({
                   return (
                     <span
                       key={rowIndex}
-                      className="h-[11px] sm:h-3 w-4 inline-flex items-center justify-end pr-0.5 text-[10px] leading-none text-ink-muted"
+                      className="w-4 inline-flex items-center justify-end pr-0.5 text-[10px] leading-none text-ink-muted"
                     >
                       {axis?.label ?? ""}
                     </span>
@@ -537,22 +543,27 @@ export function StreamActivityHeatmap({
               </div>
             </div>
 
-            {/* 右侧可横向滚动区：月份标尺 + N 周 × 7 日矩阵 */}
+            {/* 右侧自适应矩阵区：桌面端按容器宽度铺满，窄屏保留最小格子尺寸并平滑横滚 */}
             <div
               ref={scrollContainerRef}
               className="min-w-0 flex-1 overflow-x-auto ui-scrollbar-none py-1 -my-1 px-0.5 -mx-0.5"
               onMouseLeave={() => setHoveredDate(null)}
             >
-              <div className="inline-flex flex-col min-w-max">
+              <div
+                className="flex flex-col w-full mx-auto"
+                style={{ maxWidth: `${columns.length * 20}px` }}
+              >
                 {/* 月份切换标尺 */}
-                <div className="flex items-end gap-[3px] h-[18px] pb-1 select-none">
+                <div
+                  className="grid items-end gap-[3px] h-[18px] pb-1 select-none"
+                  style={{
+                    gridTemplateColumns: `repeat(${columns.length}, minmax(11px, 1fr))`,
+                  }}
+                >
                   {columns.map((_, colIndex) => {
                     const monthLabel = monthMarkerByCol.get(colIndex);
                     return (
-                      <div
-                        key={colIndex}
-                        className="relative w-[11px] sm:w-3 h-3 shrink-0"
-                      >
+                      <div key={colIndex} className="relative h-3 min-w-0">
                         {monthLabel ? (
                           <span className="absolute left-0 bottom-0 whitespace-nowrap text-[10px] leading-none text-ink-muted tabular-nums">
                             {monthLabel}
@@ -567,7 +578,10 @@ export function StreamActivityHeatmap({
                 <div
                   role="grid"
                   aria-label={`${title}按周日期矩阵（${rangeLabel}）`}
-                  className="flex items-start gap-[3px]"
+                  className="grid gap-[3px]"
+                  style={{
+                    gridTemplateColumns: `repeat(${columns.length}, minmax(11px, 1fr))`,
+                  }}
                 >
                   {columns.map((colCells, colIndex) => (
                     <div
@@ -581,7 +595,7 @@ export function StreamActivityHeatmap({
                             <span
                               key={cell.date}
                               aria-hidden="true"
-                              className="size-[11px] sm:size-3"
+                              className="w-full aspect-square"
                             />
                           );
                         }
@@ -601,7 +615,7 @@ export function StreamActivityHeatmap({
                               role="gridcell"
                               onMouseEnter={() => setHoveredDate(cell.date)}
                               className={cn(
-                                "size-[11px] sm:size-3 rounded-[3px] transition-colors duration-150",
+                                "w-full aspect-square rounded-[3px] transition-colors duration-150",
                                 LEVEL_BG_CLASSES[0],
                                 "ring-1 ring-inset ring-line/50",
                                 isSelected &&
@@ -636,7 +650,7 @@ export function StreamActivityHeatmap({
                               onSelectDate?.(isSelected ? null : cell.date)
                             }
                             className={cn(
-                              "size-[11px] sm:size-3 rounded-[3px] cursor-pointer transition-[transform,opacity,box-shadow] duration-120 hover:ring-1 hover:ring-accent/60 active:scale-90 ui-focus-ring",
+                              "w-full aspect-square rounded-[3px] cursor-pointer transition-[transform,opacity,box-shadow] duration-120 hover:ring-1 hover:ring-accent/60 active:scale-90 ui-focus-ring",
                               LEVEL_BG_CLASSES[cell.level],
                               isSelected &&
                                 "ring-2 ring-accent ring-offset-1 ring-offset-surface",

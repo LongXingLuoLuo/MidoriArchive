@@ -541,16 +541,16 @@ describe.each([
   const renderCard = (props: Partial<ComponentProps<typeof RecordingCard>> = {}) =>
     render(createElement(RecordingCard, { entry: watchlistEntry, workId: work.id, layout: layoutProp, ...props }));
 
-  it("renders the range only on the cover and combines the uploader with the source switcher", () => {
+  it("renders the range above the title and combines the uploader with the source switcher", () => {
     const source = { ...primaryVideo, uploaderUid: "12345" };
     const markup = renderCard({
       entry: { ...watchlistEntry, primaryVideo: source, videos: [source, backupVideo, brokenVideo] },
     });
 
     expect(markup).toContain(`<article data-slot="recording-card" data-layout="${layout}"`);
-    expect(markup).toMatch(/data-slot="cover-media"[^>]*>.*?<div\b[^>]*class="[^"]* top-2 left-2 [^"]*"[^>]*><span\b[^>]*data-slot="cover-badge"[^>]*><span\b[^>]*>EP17-18 滴血验亲<\/span>/);
+    expect(markup).toMatch(/<span title="EP17-18 滴血验亲"[^>]*><span class="truncate">EP17-18 滴血验亲<\/span><\/span><\/div><h3\b/);
     expect(markup.split(`>${watchlistEntry.progressNote}<`)).toHaveLength(2);
-    expect(markup).not.toContain(`title="${watchlistEntry.progressNote}"`);
+    expect(markup).not.toContain(" top-2 left-2 ");
     expect(markup).toMatch(/<h3\b[^>]*>一起看<\/h3>/);
     expect(markup).toContain(">2026-04-12</span>");
     expect(markup).toContain(">20:00</span>");
@@ -683,9 +683,9 @@ describe.each([
     expect(partLinks[2]).not.toContain("独立稿件");
   });
 
-  it("omits the episode fallback badge for games without a progress note", () => {
+  it("omits the episode fallback tag for games without a progress note", () => {
     const entry = { ...watchlistEntry, progressNote: null };
-    expect(renderCard({ entry })).toMatch(/top-2 left-2 [^>]*><span\b[^>]*data-slot="cover-badge"[^>]*><span\b[^>]*>EP18<\/span>/);
+    expect(renderCard({ entry })).toMatch(/<span title="EP18"[^>]*><span class="truncate">EP18<\/span><\/span><\/div><h3\b/);
     expect(renderCard({ entry, isGame: true })).not.toContain("EP18");
   });
 });
@@ -954,21 +954,20 @@ describe("domain components", () => {
   function expectBottomStatus(
     markup: string,
     status: string,
-    statusClass: string,
+    tone: string | null,
     label: string,
+    text: string,
   ) {
     expect(markup).toContain('data-slot="cover-bottom-bar"');
+    if (tone === null) {
+      expect(markup).not.toContain('data-slot="work-card-status"');
+      return;
+    }
+
     const match = markup.match(
-      /<span data-slot="work-card-status" data-status="([^"]+)" title="([^"]+)" aria-label="([^"]+)" class="([^"]+)">(<svg\b.*?<\/svg>)<span class="sr-only">([^<]+)<\/span><\/span>/,
+      /<span data-slot="work-card-status" data-status="([^"]+)" title="([^"]+)" aria-label="([^"]+)"[^>]*><span data-slot="cover-badge" data-tone="([^"]+)"[^>]*><svg\b.*?<\/svg>([^<]+)<\/span><\/span>/,
     );
-    expect(match?.[1]).toBe(status);
-    expect(match?.[2]).toBe(label);
-    expect(match?.[3]).toBe(label);
-    expect(match?.[4].split(" ")).toEqual(expect.arrayContaining([
-      "ui-cover-meta-status",
-      statusClass,
-    ]));
-    expect(match?.[6]).toBe(label);
+    expect(match?.slice(1)).toEqual([status, label, label, tone, text]);
   }
 
   function expectBottomDetail(
@@ -994,7 +993,7 @@ describe("domain components", () => {
     expect(match?.[2].replace(/<svg\b.*?<\/svg>/g, "").replace(/<\/?span>/g, "")).toBe(label);
   }
 
-  it("renders the in-progress icon status, episode detail and hover progress without duplicating metadata", () => {
+  it("renders the in-progress badge, episode detail and hover progress without duplicating metadata", () => {
     const markup = render(createElement(WorkCard, { work: seriesWork }));
     expect(markup).toContain('href="/works/my-work"');
     expect(markup).toContain("测试作品");
@@ -1004,7 +1003,7 @@ describe("domain components", () => {
     expect(markup).toContain("tabular-nums");
     expect(markup).toMatch(/<img[^>]*referrerPolicy="no-referrer"/i);
     expect(markup).not.toContain("暂缺录播");
-    expectBottomStatus(markup, "in_progress", "ui-cover-meta-status-live", "正在看");
+    expectBottomStatus(markup, "in_progress", "live", "正在看", "在看");
     expectBottomDetail(markup, "18/76", false);
     expect(markup).not.toContain("ui-cover-badge-dot");
     expect(markup).toMatch(/class="ui-cover-progress-fill h-full" style="width:24%"/);
@@ -1012,11 +1011,11 @@ describe("domain components", () => {
     expectHoverProgress(markup);
   });
 
-  it("renders completed icon on the cover with a hover detail disclosure and no progress bar", () => {
+  it("renders completed hover details without a status badge or progress bar", () => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, status: "completed" },
     }));
-    expectBottomStatus(markup, "completed", "ui-cover-meta-status-completed", "已看完");
+    expect(markup).not.toContain('data-slot="work-card-status"');
     expectBottomDetail(markup, "剧集 · 全 76 集", true);
     expect(markup).not.toContain('data-slot="cover-progress"');
     expect(markup).not.toContain("ui-cover-progress-fill");
@@ -1029,7 +1028,7 @@ describe("domain components", () => {
       work: { ...seriesWork, status: "paused" },
     }));
 
-    expectBottomStatus(markup, "paused", "ui-cover-meta-status-paused", "已搁置");
+    expectBottomStatus(markup, "paused", "muted", "已搁置", "搁置");
     expectBottomDetail(markup, "18/76", false);
     expect(markup).toMatch(/class="ui-cover-progress-fill-muted h-full" style="width:24%"/);
     expect(markup).not.toMatch(/class="ui-cover-progress-fill[^"]*" style="width:100%"/);
@@ -1037,18 +1036,18 @@ describe("domain components", () => {
   });
 
   it.each([
-    ["in_progress", "游玩中", "ui-cover-meta-status-live"],
-    ["completed", "已通关", "ui-cover-meta-status-completed"],
-    ["recurring", "常驻", "ui-cover-meta-status-recurring"],
-    ["paused", "已搁置", "ui-cover-meta-status-paused"],
-  ] as const)("renders game status %s and a summary without episode progress", (status, label, statusClass) => {
+    ["in_progress", "游玩中", "live", "在玩"],
+    ["completed", "已通关", null, ""],
+    ["recurring", "常驻", "recurring", "常驻"],
+    ["paused", "已搁置", "muted", "搁置"],
+  ] as const)("renders a game summary and the appropriate badge for %s", (status, label, tone, text) => {
     const summary = "一周目通关 · DLC 进行中";
     const markup = render(createElement(WorkCard, {
       // Legacy episode counts must not surface on a game card.
       work: { ...seriesWork, category: "game", status, progressSummary: summary },
     }));
 
-    expectBottomStatus(markup, status, statusClass, label);
+    expectBottomStatus(markup, status, tone, label, text);
     expect(markup).toContain(`>${summary}</p>`);
     expectBottomDetail(markup, "查看详情", true);
     expect(markup).not.toContain("游戏 ·");
@@ -1058,28 +1057,28 @@ describe("domain components", () => {
     expect(markup).not.toContain("ui-cover-progress-fill");
   });
 
-  it("renders a paused icon and hover category when episodes are absent", () => {
+  it("renders a paused badge and hover category when episodes are absent", () => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, status: "paused", currentEpisode: null, totalEpisodes: null },
     }));
-    expectBottomStatus(markup, "paused", "ui-cover-meta-status-paused", "已搁置");
+    expectBottomStatus(markup, "paused", "muted", "已搁置", "搁置");
     expectBottomDetail(markup, "剧集", true);
   });
 
   it.each([
-    [{}, "in_progress", "正在看", "ui-cover-meta-status-muted", "18/76", false],
-    [{ currentEpisode: 18, totalEpisodes: null }, "in_progress", "正在看", "ui-cover-meta-status-muted", "第 18 集", false],
-    [{ currentEpisode: null, totalEpisodes: null }, "in_progress", "正在看", "ui-cover-meta-status-muted", "剧集", true],
-    [{ status: "completed" as const }, "completed", "已看完", "ui-cover-meta-status-completed", "剧集 · 全 76 集", true],
-    [{ status: "paused" as const }, "paused", "已搁置", "ui-cover-meta-status-paused", "18/76", false],
-    [{ status: "paused" as const, totalEpisodes: null }, "paused", "已搁置", "ui-cover-meta-status-paused", "第 18 集", false],
-    [{ status: "paused" as const, currentEpisode: null, totalEpisodes: null }, "paused", "已搁置", "ui-cover-meta-status-paused", "剧集", true],
-  ])("shows a warning and the work status when recordings are missing %#", (changes, status, label, statusClass, detail, hoverOnly) => {
+    [{}, "in_progress", "正在看", "muted", "在看", "18/76", false],
+    [{ currentEpisode: 18, totalEpisodes: null }, "in_progress", "正在看", "muted", "在看", "第 18 集", false],
+    [{ currentEpisode: null, totalEpisodes: null }, "in_progress", "正在看", "muted", "在看", "剧集", true],
+    [{ status: "completed" as const }, "completed", "已看完", null, "", "剧集 · 全 76 集", true],
+    [{ status: "paused" as const }, "paused", "已搁置", "muted", "搁置", "18/76", false],
+    [{ status: "paused" as const, totalEpisodes: null }, "paused", "已搁置", "muted", "搁置", "第 18 集", false],
+    [{ status: "paused" as const, currentEpisode: null, totalEpisodes: null }, "paused", "已搁置", "muted", "搁置", "剧集", true],
+  ])("shows a warning and the appropriate status treatment when recordings are missing %#", (changes, status, label, tone, text, detail, hoverOnly) => {
     const markup = render(createElement(WorkCard, {
       work: { ...seriesWork, ...changes, activeVideoStreamCount: 0 },
     }));
     expect(markup).toMatch(/absolute top-2 left-2 z-20[^"<>]*"><span[^>]*class="[^"]*ui-cover-badge-warn[^"]*"[^>]*>.*暂缺录播<\/span>/);
-    expectBottomStatus(markup, status, statusClass, label);
+    expectBottomStatus(markup, status, tone, label, text);
     expectBottomDetail(markup, detail, hoverOnly);
     expect(markup).not.toContain("ui-cover-badge-dot");
     expect(markup).not.toContain("ui-cover-progress-fill");
@@ -1575,8 +1574,7 @@ describe("commentary badges and video_series category in UI and lookup helpers",
     expect(cardMarkup).toContain(`${label}${isCommentary ? " · 解说" : ""} · 全 10 集`);
     expect(cardMarkup.includes(">解说</span>")).toBe(isCommentary);
     expect(cardMarkup.includes("暂缺录播")).toBe(isCommentary);
-    expect(cardMarkup).toContain('data-status="completed"');
-    expect(cardMarkup).toContain("已看完");
+    expect(cardMarkup).not.toContain('data-slot="work-card-status"');
     expect(cardMarkup.match(hexColorRe)).toBeNull();
     expect(cardMarkup.match(tailwindPaletteRe)).toBeNull();
 

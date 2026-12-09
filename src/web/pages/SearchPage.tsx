@@ -77,7 +77,7 @@ function OverviewStreamsSkeleton({ count }: { count: number }) {
         <span aria-hidden="true" className="h-px flex-1 bg-line" />
         <Skeleton className="h-4 w-20" />
       </div>
-      <div className="space-y-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
         <StreamTimelineCardSkeleton count={count} />
       </div>
     </section>
@@ -181,15 +181,9 @@ export function SearchPage() {
     };
     window.addEventListener("midori:focus-search", handleFocusSearch);
 
-    if (!activeWorkSlug && !activeStreamId) {
-      focusSearchInput();
-    }
-
     return () => {
       window.removeEventListener("midori:focus-search", handleFocusSearch);
     };
-    // 仅在首次挂载时按当前弹窗状态决定是否自动聚焦，并绑定导航重点击聚焦事件
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSearchInput]);
 
   // 全局监听 `/` 快捷键聚焦搜索框（焦点不在输入类元素且无详情弹窗打开时）
@@ -677,7 +671,10 @@ export function SearchPage() {
             className="sticky top-12 z-20 w-full border-b border-line bg-canvas/95 backdrop-blur-md"
           >
             <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <div role="search" className="relative flex-1 min-w-0">
+              <div
+                role="search"
+                className="relative flex-1 min-w-0 rounded-control border border-line bg-surface shadow-card hover:border-line-strong focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 transition-[border-color,box-shadow] duration-150"
+              >
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-muted"
                   strokeWidth={1.75}
@@ -689,9 +686,9 @@ export function SearchPage() {
                   value={searchInput}
                   onChange={(event) => handleSearchInputChange(event.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder="搜索作品名称、别名、场次标题或标签…"
+                  placeholder="搜索作品、场次或标签…"
                   aria-label="搜索全站作品与直播记录"
-                  className="h-9 sm:h-8 w-full rounded-control border border-line bg-surface shadow-card pl-9 pr-9 text-base sm:text-[13px] text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-none transition-[border-color,box-shadow] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
+                  className="h-9 sm:h-8 w-full rounded-control bg-transparent border-0 pl-9 pr-9 text-base sm:text-[13px] text-ink placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
                 />
                 {searchInput.length > 0 ? (
                   <button
@@ -746,7 +743,10 @@ export function SearchPage() {
             </header>
 
             <div className="space-y-3.5 text-left">
-              <div role="search" className="relative min-w-0">
+              <div
+                role="search"
+                className="relative min-w-0 rounded-card border border-line bg-surface/95 shadow-card hover:border-line-strong focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 transition-[border-color,box-shadow,background-color] duration-150"
+              >
                 <Search
                   className="pointer-events-none absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 size-[18px] text-ink-muted"
                   strokeWidth={1.75}
@@ -758,9 +758,9 @@ export function SearchPage() {
                   value={searchInput}
                   onChange={(event) => handleSearchInputChange(event.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder="搜索作品名称、别名、场次标题或标签…"
+                  placeholder="搜索作品、场次或标签…"
                   aria-label="搜索全站作品与直播记录"
-                  className="h-11 sm:h-12 w-full rounded-card border border-line-strong/80 bg-surface/95 shadow-card pl-10 sm:pl-11 pr-12 text-base sm:text-sm text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-accent focus:ring-4 focus:ring-accent/15 focus:outline-none transition-[border-color,box-shadow,background-color] duration-150 [&::-webkit-search-cancel-button]:appearance-none"
+                  className="h-11 sm:h-12 w-full rounded-card bg-transparent border-0 pl-10 sm:pl-11 pr-12 text-base sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
                 />
                 {searchInput.length > 0 ? (
                   <button
@@ -832,7 +832,7 @@ export function SearchPage() {
                 <WorkGridSkeleton ariaLabel="正在搜索作品" count={4} />
               ) : null}
               {wantsSearchStreams ? (
-                <div className="space-y-2.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
                   <StreamTimelineCardSkeleton count={4} />
                 </div>
               ) : null}
@@ -965,7 +965,7 @@ export function SearchPage() {
                       </Link>
                     ) : null}
                   </header>
-                  <div className="space-y-2.5 min-w-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
                     {visibleSearchStreams.map((stream, index) =>
                       renderStreamCard(stream, index),
                     )}
@@ -1096,7 +1096,7 @@ export function SearchPage() {
                 </header>
 
                 {visibleOverviewStreams.length > 0 ? (
-                  <div className="space-y-2.5 min-w-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
                     {visibleOverviewStreams.map((stream, index) =>
                       renderStreamCard(stream, index),
                     )}

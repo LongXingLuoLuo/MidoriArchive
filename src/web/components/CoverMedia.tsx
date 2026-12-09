@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type SyntheticEvent } from "react";
+import { useCallback, useState, type ReactNode, type SyntheticEvent } from "react";
 import { Film, ImageOff } from "lucide-react";
 import { cn } from "../lib/utils";
 import { buildBilibiliImageSourceSet, buildBilibiliImageUrl, COVER_IMAGE_PRESETS, type CoverMediaSizePreset } from "@/shared/bilibiliImage";
@@ -108,10 +108,11 @@ export function CoverMedia({
   const measuredRatio =
     ratioState && ratioState.url === activeUrl ? ratioState.ratio : null;
 
-  // 横图缺失回退到竖图，或实测为竖图/近似方图（宽高比 < 1.15）时，采用同图虚化铺底 + 居中完整展示
+  // 横图缺失回退到竖图，或实测宽高比明显偏离 16:9（竖图/方图/4:3 或超宽条幅）时，采用同源虚化铺底 + 居中完整展示
   const useBlurredContain =
     orientation === "landscape" &&
-    (isUsingPosterFallback || (measuredRatio !== null && measuredRatio < 1.15));
+    (isUsingPosterFallback ||
+      (measuredRatio !== null && (measuredRatio < 1.45 || measuredRatio > 2.35)));
 
   const resolvedAlt = alt ?? (title ? `${title}封面` : "视频封面");
   const trimmedTitle = (title ?? "").trim();
@@ -122,13 +123,30 @@ export function CoverMedia({
       ? Math.min(100, Math.max(0, progressPercent))
       : null;
 
+  const updateMeasuredRatio = useCallback(
+    (img: HTMLImageElement | null) => {
+      if (!img || !activeUrl || !img.naturalWidth || !img.naturalHeight) return;
+      const ratio = img.naturalWidth / img.naturalHeight;
+      setRatioState((prev) =>
+        prev && prev.url === activeUrl && Math.abs(prev.ratio - ratio) < 0.001
+          ? prev
+          : { url: activeUrl, ratio },
+      );
+    },
+    [activeUrl],
+  );
+
+  const handleImgRef = useCallback(
+    (img: HTMLImageElement | null) => {
+      if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        updateMeasuredRatio(img);
+      }
+    },
+    [updateMeasuredRatio],
+  );
+
   const handleLoad = (event: SyntheticEvent<HTMLImageElement>) => {
-    const img = event.currentTarget;
-    if (!img.naturalWidth || !img.naturalHeight) return;
-    setRatioState({
-      url: activeUrl,
-      ratio: img.naturalWidth / img.naturalHeight,
-    });
+    updateMeasuredRatio(event.currentTarget);
   };
 
   const handleError = () => {
@@ -156,27 +174,22 @@ export function CoverMedia({
       {activeUrl ? shouldLoad && (
         <>
           {useBlurredContain && (
-            <>
-              <img
-                aria-hidden="true"
-                src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
-                alt=""
-                referrerPolicy="no-referrer"
-                loading={priority ? "eager" : "lazy"}
-                fetchPriority={priority ? "high" : "low"}
-                decoding="async"
-                className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-md"
-              />
-              <div
-                aria-hidden="true"
-                className="ui-poster-veil pointer-events-none absolute inset-0"
-              />
-            </>
+            <img
+              aria-hidden="true"
+              src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
+              alt=""
+              referrerPolicy="no-referrer"
+              loading={priority ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : "low"}
+              decoding="async"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover object-center opacity-85 blur-xl saturate-125 brightness-90"
+            />
           )}
           {optimized ? <picture key={`optimized:${activeUrl}`} className="block h-full w-full">
             <source type="image/avif" srcSet={sourceSet.avifSrcSet} sizes={sourceSet.sizes} />
             <source type="image/webp" srcSet={sourceSet.webpSrcSet} sizes={sourceSet.sizes} />
             <img
+            ref={handleImgRef}
             src={sourceSet.fallbackSrc}
             srcSet={sourceSet.fallbackSrcSet}
             sizes={sourceSet.sizes}
@@ -190,7 +203,7 @@ export function CoverMedia({
             className={cn(
               "pointer-events-none",
               useBlurredContain
-                ? "relative z-10 h-full w-full object-contain p-1"
+                ? "relative z-10 h-full w-full object-contain drop-shadow-md"
                 : "h-full w-full object-cover object-center",
               hoverZoom &&
                 "transition-transform duration-300 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100",
@@ -199,6 +212,7 @@ export function CoverMedia({
             />
           </picture> : <img
             key={`raw:${activeUrl}`}
+            ref={handleImgRef}
             src={sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
             alt={resolvedAlt}
             referrerPolicy="no-referrer"
@@ -210,7 +224,7 @@ export function CoverMedia({
             className={cn(
               "pointer-events-none",
               useBlurredContain
-                ? "relative z-10 h-full w-full object-contain p-1"
+                ? "relative z-10 h-full w-full object-contain drop-shadow-md"
                 : "h-full w-full object-cover object-center",
               hoverZoom &&
                 "transition-transform duration-300 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100",

@@ -173,7 +173,7 @@ export function StreamTimelineCard({
     <article
       data-slot="stream-timeline-card"
       className={cn(
-        "relative group overflow-hidden rounded-card border border-line bg-surface p-3 sm:p-3.5 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line-strong hover:bg-surface-elevated/45 hover:shadow-card ui-press-card min-w-0",
+        "@container relative group h-full overflow-hidden rounded-card border border-line bg-surface p-2.5 @[520px]:p-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line-strong hover:bg-surface-elevated/45 hover:shadow-card ui-press-card min-w-0",
         className,
       )}
     >
@@ -182,13 +182,13 @@ export function StreamTimelineCard({
         aria-hidden="true"
         className="pointer-events-none absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-accent opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
       />
-      <div className="flex items-start gap-3 sm:gap-4 min-w-0">
+      <div className="grid grid-cols-[112px_minmax(0,1fr)] @[420px]:grid-cols-[148px_minmax(0,1fr)] @[600px]:grid-cols-[164px_minmax(0,1fr)] @[420px]:grid-rows-[1fr_auto] gap-x-3 gap-y-2 @[420px]:gap-x-3.5 @[420px]:gap-y-1.5 items-start h-full min-w-0">
         {/* 左侧 16:9 封面区 */}
-        <div className="shrink-0 w-28 sm:w-40 md:w-44 pointer-events-none">
+        <div className="col-start-1 row-start-1 @[420px]:row-span-2 w-full pointer-events-none">
           {hasAnyArtwork ? (
             <CoverMedia
               sizePreset="thumb"
-              sizes="(min-width: 768px) 176px, (min-width: 640px) 160px, 112px"
+              sizes="(min-width: 768px) 164px, (min-width: 640px) 148px, 112px"
               framed
               priority={priority}
               coverUrl={coverUrl}
@@ -207,7 +207,7 @@ export function StreamTimelineCard({
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  <span className="font-mono text-sm sm:text-base font-semibold tracking-tight tabular-nums">
+                  <span className="font-mono text-sm @[420px]:text-base font-semibold tracking-tight tabular-nums">
                     {formatMonthDayShort(stream.streamDate)}
                   </span>
                 </div>
@@ -233,113 +233,111 @@ export function StreamTimelineCard({
           )}
         </div>
 
-        {/* 右侧正文区 */}
-        <div className="min-w-0 flex-1 flex flex-col justify-between gap-2 self-stretch">
-          <div className="space-y-1 min-w-0">
-            {/* 顶行：等宽日期星期时刻 + 极简计数 + 可选操作槽 */}
-            <div className="flex items-center justify-between gap-2 text-xs tabular-nums min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0 truncate font-mono">
-                <span className="font-medium text-ink-secondary shrink-0">
-                  {dateLabel}
-                </span>
-                {timeLabel ? (
-                  <>
-                    <span aria-hidden="true" className="text-line-strong">
-                      ·
-                    </span>
-                    <span className="text-ink-muted shrink-0">{timeLabel}</span>
-                  </>
-                ) : null}
-              </div>
-              {(metaCountText || headerAction) ? (
-                <div className="flex items-center gap-2 shrink-0">
-                  {metaCountText ? (
-                    <span className="text-ink-muted font-medium">
-                      {metaCountText}
-                    </span>
-                  ) : null}
-                  {headerAction ? (
-                    <div className="relative z-10 shrink-0">
-                      {headerAction}
-                    </div>
-                  ) : null}
-                </div>
+        {/* 右侧顶行 + 主标题区 */}
+        <div className="col-start-2 row-start-1 min-w-0 space-y-1">
+          {/* 顶行：等宽日期星期时刻 + 极简计数 + 可选操作槽 */}
+          <div className="flex items-center justify-between gap-2 text-xs tabular-nums min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 truncate font-mono">
+              <span className="font-medium text-ink-secondary shrink-0">
+                {dateLabel}
+              </span>
+              {timeLabel ? (
+                <>
+                  <span aria-hidden="true" className="text-line-strong">
+                    ·
+                  </span>
+                  <span className="text-ink-muted shrink-0">{timeLabel}</span>
+                </>
               ) : null}
             </div>
-
-            {/* 主标题：第一视觉焦点 + 无障碍整卡点击热区 */}
-            <h3 className="min-w-0">
-              <button
-                type="button"
-                onClick={() => onOpenDetail(stream.id)}
-                className="block w-full text-left text-sm sm:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent cursor-pointer rounded-control ui-focus-ring after:content-[''] after:absolute after:inset-0 after:z-0 after:rounded-card"
-              >
-                {stream.title}
-              </button>
-            </h3>
+            {(metaCountText || headerAction) ? (
+              <div className="flex items-center gap-2 shrink-0">
+                {metaCountText ? (
+                  <span className="text-[11px] text-ink-muted font-medium">
+                    {metaCountText}
+                  </span>
+                ) : null}
+                {headerAction ? (
+                  <div className="relative z-10 shrink-0">
+                    {headerAction}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
-          {/* 底行：关联作品芯片（独立跳转） + 低饱和快捷标签 */}
-          {hasBottomChips && (
-            <div className="relative z-10 flex flex-wrap items-center gap-1.5 min-w-0">
-              {stream.works.map((work) => {
-                const isGame = isGameCategory(work.category);
-                const progressText = work.progressNote?.trim() || null;
-
-                return (
-                  <Link
-                    key={work.id}
-                    to={`/works/${encodeURIComponent(work.slug)}`}
-                    title={
-                      progressText
-                        ? `${work.title} · ${progressText}`
-                        : work.title
-                    }
-                    className="inline-flex items-center gap-1 max-w-[210px] sm:max-w-[260px] h-6 px-2 rounded-control border border-line bg-surface-muted/75 text-xs text-ink-secondary hover:border-line-strong hover:bg-surface-muted hover:text-ink transition-colors duration-150 ui-press ui-focus-ring"
-                  >
-                    {isGame ? (
-                      <Gamepad2
-                        className="size-3 shrink-0 text-ink-muted"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Tv
-                        className="size-3 shrink-0 text-ink-muted"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="truncate">{work.title}</span>
-                    {progressText ? (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="text-line-strong shrink-0 select-none"
-                        >
-                          ·
-                        </span>
-                        <span className="shrink-0 text-[11px] text-ink-muted tabular-nums">
-                          {progressText}
-                        </span>
-                      </>
-                    ) : null}
-                  </Link>
-                );
-              })}
-
-              {stream.quickTags.map((tag) => (
-                <Badge
-                  key={tag}
-                  variant="default"
-                  className="h-6 px-2 py-0 text-[11px] font-normal"
-                >
-                  {tag}
-                </Badge>
-              ))}
-            </div>
-          )}
+          {/* 主标题：第一视觉焦点 + 无障碍整卡点击热区 */}
+          <h3 className="min-w-0">
+            <button
+              type="button"
+              onClick={() => onOpenDetail(stream.id)}
+              className="block w-full text-left text-sm @[520px]:text-[15px] font-semibold leading-snug text-ink line-clamp-2 transition-colors duration-150 group-hover:text-accent cursor-pointer rounded-control ui-focus-ring after:content-[''] after:absolute after:inset-0 after:z-0 after:rounded-card"
+            >
+              {stream.title}
+            </button>
+          </h3>
         </div>
+
+        {/* 底行：窄卡通栏平铺避免左图下方空洞；宽卡收归右侧底行 */}
+        {hasBottomChips && (
+          <div className="relative z-10 col-span-2 row-start-2 @[420px]:col-start-2 @[420px]:col-span-1 @[420px]:self-end flex flex-wrap items-center gap-1.5 min-w-0">
+            {stream.works.map((work) => {
+              const isGame = isGameCategory(work.category);
+              const progressText = work.progressNote?.trim() || null;
+
+              return (
+                <Link
+                  key={work.id}
+                  to={`/works/${encodeURIComponent(work.slug)}`}
+                  title={
+                    progressText
+                      ? `${work.title} · ${progressText}`
+                      : work.title
+                  }
+                  className="inline-flex items-center gap-1 max-w-[200px] @[420px]:max-w-[230px] h-6 px-2 rounded-control border border-line bg-surface-muted/75 text-xs text-ink-secondary hover:border-line-strong hover:bg-surface-muted hover:text-ink transition-colors duration-150 ui-press ui-focus-ring"
+                >
+                  {isGame ? (
+                    <Gamepad2
+                      className="size-3 shrink-0 text-ink-muted"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Tv
+                      className="size-3 shrink-0 text-ink-muted"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate">{work.title}</span>
+                  {progressText ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="text-line-strong shrink-0 select-none"
+                      >
+                        ·
+                      </span>
+                      <span className="shrink-0 text-[11px] text-ink-muted tabular-nums">
+                        {progressText}
+                      </span>
+                    </>
+                  ) : null}
+                </Link>
+              );
+            })}
+
+            {stream.quickTags.map((tag) => (
+              <Badge
+                key={tag}
+                variant="default"
+                className="h-6 px-2 py-0 text-[11px] font-normal"
+              >
+                {tag}
+              </Badge>
+            ))}
+          </div>
+        )}
       </div>
     </article>
   );
@@ -359,27 +357,25 @@ function StreamTimelineCardSkeletonItem({
     <div
       aria-hidden="true"
       className={cn(
-        "rounded-card border border-line bg-surface p-3 sm:p-3.5 min-w-0",
+        "@container rounded-card border border-line bg-surface p-2.5 @[520px]:p-3 min-w-0",
         className,
       )}
     >
-      <div className="flex items-start gap-3 sm:gap-4 min-w-0">
-        <Skeleton className="shrink-0 w-28 sm:w-40 md:w-44 aspect-video rounded-control" />
+      <div className="grid grid-cols-[112px_minmax(0,1fr)] @[420px]:grid-cols-[148px_minmax(0,1fr)] @[600px]:grid-cols-[164px_minmax(0,1fr)] @[420px]:grid-rows-[1fr_auto] gap-x-3 gap-y-2 @[420px]:gap-x-3.5 @[420px]:gap-y-1.5 items-start min-w-0">
+        <Skeleton className="col-start-1 row-start-1 @[420px]:row-span-2 w-full aspect-video rounded-control" />
 
-        <div className="min-w-0 flex-1 flex flex-col justify-between gap-2.5 py-0.5">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-3.5 w-28" />
-              <Skeleton className="h-3.5 w-14" />
-            </div>
-            <Skeleton className={cn("h-4", titleWidth)} />
-            <Skeleton className="h-4 w-1/2 hidden sm:block" />
+        <div className="col-start-2 row-start-1 min-w-0 space-y-1.5 py-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="h-3.5 w-12" />
           </div>
+          <Skeleton className={cn("h-4", titleWidth)} />
+          <Skeleton className="h-4 w-1/2 hidden @[420px]:block" />
+        </div>
 
-          <div className="flex items-center gap-1.5">
-            <Skeleton className="h-6 w-28 rounded-control" />
-            <Skeleton className="h-6 w-14 rounded-pill" />
-          </div>
+        <div className="col-span-2 row-start-2 @[420px]:col-start-2 @[420px]:col-span-1 @[420px]:self-end flex items-center gap-1.5">
+          <Skeleton className="h-6 w-24 rounded-control" />
+          <Skeleton className="h-6 w-14 rounded-pill" />
         </div>
       </div>
     </div>
