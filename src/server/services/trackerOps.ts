@@ -118,6 +118,30 @@ export interface TrackerAlertChannelsResponse {
   };
 }
 
+export type TrackerBiliCookieState = "valid" | "expired" | "none" | "error";
+
+export interface TrackerBiliAuthStatus {
+  state: TrackerBiliCookieState;
+  uname?: string;
+  mid?: number;
+  updatedAt?: string;
+  message?: string;
+}
+
+export interface TrackerBiliQrSession {
+  sessionId: string;
+  url: string;
+  qrDataUrl: string;
+  qrSvg: string;
+  expiresAt: string;
+  expiresInSec: number;
+}
+
+export type TrackerBiliQrPollResult =
+  | { status: "waiting" | "scanned"; message: string; expiresAt: string; expiresInSec: number }
+  | { status: "expired"; message: string }
+  | { status: "confirmed"; uname?: string; mid?: number; updatedAt: string };
+
 export class TrackerOpsError extends Error {
   constructor(
     public readonly status: number,
@@ -417,6 +441,57 @@ export class TrackerOpsClient {
       `/api/v1/admin/alerts/channels/${encodeURIComponent(id)}/test`,
       { method: "POST", auth: "admin", body: payload ?? {}, timeoutMs: 20_000 },
     );
+  }
+
+  async getBiliAuth(): Promise<TrackerBiliAuthStatus> {
+    const { state, uname, mid, updatedAt, message } = await this.request<TrackerBiliAuthStatus>(
+      "/api/v1/admin/bili/auth",
+      { method: "GET", auth: "admin", timeoutMs: 20_000 },
+    );
+    return {
+      state,
+      ...(uname !== undefined ? { uname } : {}),
+      ...(mid !== undefined ? { mid } : {}),
+      ...(updatedAt !== undefined ? { updatedAt } : {}),
+      ...(message !== undefined ? { message } : {}),
+    };
+  }
+
+  async generateBiliQr(): Promise<TrackerBiliQrSession> {
+    const { sessionId, url, qrDataUrl, qrSvg, expiresAt, expiresInSec } = await this.request<TrackerBiliQrSession>(
+      "/api/v1/admin/bili/qr/generate",
+      { method: "POST", auth: "admin", timeoutMs: 20_000 },
+    );
+    return { sessionId, url, qrDataUrl, qrSvg, expiresAt, expiresInSec };
+  }
+
+  async pollBiliQr(sessionId: string): Promise<TrackerBiliQrPollResult> {
+    const result = await this.request<TrackerBiliQrPollResult>(
+      `/api/v1/admin/bili/qr/${encodeURIComponent(sessionId)}/poll`,
+      { method: "POST", auth: "admin", timeoutMs: 50_000 },
+    );
+    if (result.status === "confirmed") {
+      const { status, uname, mid, updatedAt } = result;
+      return {
+        status,
+        updatedAt,
+        ...(uname !== undefined ? { uname } : {}),
+        ...(mid !== undefined ? { mid } : {}),
+      };
+    }
+    if (result.status === "expired") {
+      return { status: result.status, message: result.message };
+    }
+    const { status, message, expiresAt, expiresInSec } = result;
+    return { status, message, expiresAt, expiresInSec };
+  }
+
+  async cancelBiliQr(sessionId: string): Promise<{ deleted: boolean }> {
+    const res = await this.request<{ deleted: boolean }>(
+      `/api/v1/admin/bili/qr/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE", auth: "admin", timeoutMs: 15_000 },
+    );
+    return { deleted: Boolean(res.deleted) };
   }
 
   async fetchChannelLives(uid: string, options: Omit<TrackerSyncLivesInput, "uid"> = {}): Promise<unknown[]> {

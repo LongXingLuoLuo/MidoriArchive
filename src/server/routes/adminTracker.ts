@@ -58,6 +58,61 @@ function handleError(c: Context<AppEnv>, error: unknown) {
   return c.json({ ok: false, error: message || "Internal Server Error" }, 500);
 }
 
+adminTrackerRoutes.get("/bili/auth", async c => {
+  try {
+    const client = await buildClient(c);
+    const auth = await client.getBiliAuth();
+    return c.json({ ok: true, auth });
+  } catch (error) {
+    return handleError(c, error);
+  }
+});
+
+adminTrackerRoutes.post("/bili/qr/generate", async c => {
+  try {
+    const client = await buildClient(c);
+    const session = await client.generateBiliQr();
+    audit(c, "tracker.bili.qr_generate", session.sessionId, "发起国内节点 B 站扫码登录", {
+      expiresAt: session.expiresAt,
+    });
+    return c.json({ ok: true, session });
+  } catch (error) {
+    return handleError(c, error);
+  }
+});
+
+adminTrackerRoutes.post("/bili/qr/:sessionId/poll", async c => {
+  try {
+    const sessionId = c.req.param("sessionId").trim();
+    if (!sessionId) return c.json({ ok: false, error: "Invalid sessionId" }, 400);
+    const client = await buildClient(c);
+    const result = await client.pollBiliQr(sessionId);
+    if (result.status === "confirmed") {
+      audit(c, "tracker.bili.qr_confirmed", sessionId, "完成国内节点 B 站扫码登录", {
+        mid: result.mid ?? null,
+        uname: result.uname ?? null,
+        updatedAt: result.updatedAt,
+      });
+    }
+    return c.json({ ok: true, result });
+  } catch (error) {
+    return handleError(c, error);
+  }
+});
+
+adminTrackerRoutes.delete("/bili/qr/:sessionId", async c => {
+  try {
+    const sessionId = c.req.param("sessionId").trim();
+    if (!sessionId) return c.json({ ok: false, error: "Invalid sessionId" }, 400);
+    const client = await buildClient(c);
+    const res = await client.cancelBiliQr(sessionId);
+    audit(c, "tracker.bili.qr_cancel", sessionId, "取消国内节点 B 站扫码会话");
+    return c.json({ ok: true, deleted: res.deleted });
+  } catch (error) {
+    return handleError(c, error);
+  }
+});
+
 adminTrackerRoutes.get("/config", async c => {
   try {
     const database = getRequestDb(c);

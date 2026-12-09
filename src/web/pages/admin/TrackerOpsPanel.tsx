@@ -42,6 +42,7 @@ import { AdminConfirmDialog, AdminStateView } from "@/web/components/admin";
 import { Badge, Button, Input, Skeleton, Switch, toast } from "@/web/components/ui";
 import { extractErrorMessage, formatBeijingDateTime, isAbortError } from "@/web/pages/admin/adminUtils";
 import { TrackerAlertChannelDialog } from "./TrackerAlertChannelDialog";
+import { TrackerBiliQrCard } from "./TrackerBiliQrCard";
 
 interface RuntimeFieldMeta {
   key: string;
@@ -50,6 +51,7 @@ interface RuntimeFieldMeta {
   kind: "boolean" | "number" | "string" | "secret";
   group: "gateway" | "tracker" | "alert";
   unit?: string;
+  fullWidth?: boolean;
 }
 
 const RUNTIME_FIELDS: readonly RuntimeFieldMeta[] = [
@@ -59,8 +61,11 @@ const RUNTIME_FIELDS: readonly RuntimeFieldMeta[] = [
   { key: "biliGatewayMaxDelayMs", label: "串行最大间隔", hint: "须大于等于最小间隔", kind: "number", group: "gateway", unit: "ms" },
   { key: "biliGatewayTimeoutMs", label: "网关上游超时", hint: "单次请求 B 站超时时间", kind: "number", group: "gateway", unit: "ms" },
   { key: "biliGatewayCircuitCooldownSec", label: "风控熔断冷却", hint: "触发 412/429/-352 后冷却时长", kind: "number", group: "gateway", unit: "秒" },
+  { key: "biliUserAgent", label: "B 站请求 User-Agent", hint: "网关与直播跟踪器请求 B 站使用的 UA，不能为空", kind: "string", group: "gateway", fullWidth: true },
   { key: "pollIntervalMs", label: "直播轮询间隔", hint: "默认 45000ms", kind: "number", group: "tracker", unit: "ms" },
   { key: "sampleIntervalMs", label: "在线/观看采样间隔", hint: "开播期间采样间隔", kind: "number", group: "tracker", unit: "ms" },
+  { key: "biliHttpTimeoutMs", label: "直播跟踪 B 站超时", hint: "直播轮询请求 B 站接口的超时时间", kind: "number", group: "tracker", unit: "ms" },
+  { key: "biliBatchDelayMs", label: "直播跟踪批次间隔", hint: "多主播轮询批次间延迟", kind: "number", group: "tracker", unit: "ms" },
   { key: "mergeWindowMs", label: "断流重连合并窗口", hint: "默认 600000ms (10 分钟)", kind: "number", group: "tracker", unit: "ms" },
   { key: "offlineGraceMs", label: "下播判定宽限窗口", hint: "默认 300000ms (5 分钟)", kind: "number", group: "tracker", unit: "ms" },
   { key: "downloadCovers", label: "本地缓存直播封面", hint: "是否将封面与头像下载到国内节点本地目录", kind: "boolean", group: "tracker" },
@@ -130,6 +135,27 @@ function summarizeAlertConfig(ch: TrackerAlertChannelDto): string {
     return `${String(cfg.host ?? "")}:${String(cfg.port ?? 465)} · ${String(cfg.to || cfg.user || "")}`;
   }
   return `${String(cfg.format ?? "generic")} · ${String(cfg.url ?? "")}`;
+}
+
+function parseDraftNumber(raw: unknown): {
+  empty: boolean;
+  valid: boolean;
+  value?: number;
+} {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && Number.isInteger(raw)
+      ? { empty: false, valid: true, value: raw }
+      : { empty: false, valid: false };
+  }
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (text === "") {
+    return { empty: true, valid: false };
+  }
+  const num = Number(text);
+  if (!Number.isFinite(num) || !Number.isInteger(num)) {
+    return { empty: false, valid: false };
+  }
+  return { empty: false, valid: true, value: num };
 }
 
 export function TrackerOpsPanel() {
@@ -326,9 +352,15 @@ export function TrackerOpsPanel() {
     }
   };
 
-  const remotePatch = useMemo(() => {
-    if (!remoteSettings) return {};
+  const { remotePatch, invalidNumberFields } = useMemo(() => {
+    if (!remoteSettings) {
+      return {
+        remotePatch: {} as Record<string, unknown>,
+        invalidNumberFields: [] as Array<{ field: RuntimeFieldMeta; empty: boolean }>,
+      };
+    }
     const patch: Record<string, unknown> = {};
+    const invalidNumbers: Array<{ field: RuntimeFieldMeta; empty: boolean }> = [];
     for (const field of RUNTIME_FIELDS) {
       if (field.kind === "secret") {
         const val = (remoteSecrets[field.key] ?? "").trim();
@@ -338,20 +370,33 @@ export function TrackerOpsPanel() {
       const orig = remoteSettings.values[field.key];
       const curr = remoteDraft[field.key];
       if (field.kind === "number") {
-        const num = Number(curr);
-        if (Number.isFinite(num) && num !== orig) patch[field.key] = num;
+        const parsed = parseDraftNumber(curr);
+        if (!parsed.valid || parsed.value === undefined) {
+          invalidNumbers.push({ field, empty: parsed.empty });
+        } else if (parsed.value !== orig) {
+          patch[field.key] = parsed.value;
+        }
       } else if (curr !== orig) {
         patch[field.key] = curr;
       }
     }
-    return patch;
+    return { remotePatch: patch, invalidNumberFields: invalidNumbers };
   }, [remoteSettings, remoteDraft, remoteSecrets]);
 
-  const remoteDirty = Object.keys(remotePatch).length > 0;
+  const remoteDirty = Object.keys(remotePatch).length > 0 || invalidNumberFields.length > 0;
 
   const handleSaveRemoteSettings = async (e: FormEvent) => {
     e.preventDefault();
-    if (!remoteDirty) return;
+    if (invalidNumberFields.length > 0) {
+      const first = invalidNumberFields[0];
+      toast.error(
+        first.empty
+          ? `「${first.field.label}」不能为空，请输入有效整数`
+          : `「${first.field.label}」须为有效整数`,
+      );
+      return;
+    }
+    if (Object.keys(remotePatch).length === 0) return;
     setSavingRemote(true);
     try {
       const res = await patchTrackerRuntimeSettings(remotePatch);
@@ -368,7 +413,21 @@ export function TrackerOpsPanel() {
     setResettingKey(key);
     try {
       const res = await resetTrackerRuntimeSettings(key);
-      hydrateRemoteDraft(res.snapshot);
+      setRemoteSettings(res.snapshot);
+      const fieldMeta = RUNTIME_FIELDS.find((f) => f.key === key);
+      if (fieldMeta?.kind === "secret") {
+        setRemoteSecrets((prev) => {
+          if (!(key in prev)) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      } else {
+        setRemoteDraft((prev) => ({
+          ...prev,
+          [key]: res.snapshot.values[key],
+        }));
+      }
       toast.success(`已恢复 ${key} 为 .env 默认值`);
     } catch (err) {
       toast.error(extractErrorMessage(err));
@@ -448,6 +507,8 @@ export function TrackerOpsPanel() {
     return <AdminStateView variant="error" message={error || "无法加载节点运维配置"} onRetry={() => void loadInitial()} />;
   }
 
+  const canAccessAdmin = Boolean(config.effectiveBaseUrl && config.adminApiToken.configured);
+  const trackerConnectionKey = `${config.effectiveBaseUrl ?? ""}::${config.adminApiToken.source ?? ""}::${config.adminApiToken.masked ?? ""}`;
   const cookieMeta = healthProbe?.health?.biliGateway
     ? getCookieStateMeta(healthProbe.health.biliGateway.cookieState)
     : null;
@@ -610,7 +671,14 @@ export function TrackerOpsPanel() {
         )}
       </section>
 
-      {/* 2. 历史直播场次一键补拉 */}
+      {/* 2. 国内节点 B 站小号远程扫码登录 */}
+      <TrackerBiliQrCard
+        key={trackerConnectionKey}
+        canAccessAdmin={canAccessAdmin}
+        onAuthConfirmed={() => void handleProbeHealth()}
+      />
+
+      {/* 3. 历史直播场次一键补拉 */}
       <section className="rounded-xl border border-line bg-surface p-5">
         <div className="space-y-1">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
@@ -742,7 +810,10 @@ export function TrackerOpsPanel() {
                         const source = remoteSettings.sources[field.key] ?? "env";
                         const isOverridden = source === "db";
                         return (
-                          <div key={field.key} className="space-y-1.5 rounded-lg border border-line bg-canvas p-3">
+                          <div
+                            key={field.key}
+                            className={`space-y-1.5 rounded-lg border border-line bg-canvas p-3${field.fullWidth ? " sm:col-span-2" : ""}`}
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-medium text-ink">{field.label}</span>
                               <div className="flex items-center gap-1.5">
@@ -814,7 +885,7 @@ export function TrackerOpsPanel() {
                                     <span className="shrink-0 text-xs text-ink-muted">{field.unit}</span>
                                   )}
                                 </div>
-                                <p className="text-xs text-ink-muted">
+                                <p className="break-words text-xs text-ink-muted">
                                   {field.hint}（默认：{String(remoteSettings.defaults[field.key] ?? "")}）
                                 </p>
                               </>

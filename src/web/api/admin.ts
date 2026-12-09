@@ -1750,6 +1750,67 @@ export interface TrackerSyncLivesResponse {
   skipped: number;
 }
 
+export type TrackerBiliCookieState = "valid" | "expired" | "none" | "error";
+
+export interface TrackerBiliAuthStatusDto {
+  state: TrackerBiliCookieState;
+  uname?: string;
+  mid?: number;
+  updatedAt?: string;
+  message?: string;
+}
+
+export interface TrackerBiliAuthResponse {
+  ok: true;
+  auth: TrackerBiliAuthStatusDto;
+}
+
+export interface TrackerBiliQrSessionDto {
+  sessionId: string;
+  url: string;
+  qrDataUrl: string;
+  qrSvg: string;
+  expiresAt: string;
+  expiresInSec: number;
+}
+
+export interface TrackerBiliQrGenerateResponse {
+  ok: true;
+  session: TrackerBiliQrSessionDto;
+}
+
+export type TrackerBiliQrPollResultDto =
+  | { status: "waiting" | "scanned"; message: string; expiresAt: string; expiresInSec: number }
+  | { status: "expired"; message: string }
+  | { status: "confirmed"; uname?: string; mid?: number; updatedAt: string };
+
+export interface TrackerBiliQrPollResponse {
+  ok: true;
+  result: TrackerBiliQrPollResultDto;
+}
+
+export function getTrackerBiliAuth(signal?: AbortSignal): Promise<TrackerBiliAuthResponse> {
+  return requestJson("/api/admin/tracker/bili/auth", { method: "GET", signal });
+}
+
+export function generateTrackerBiliQr(): Promise<TrackerBiliQrGenerateResponse> {
+  return requestJson("/api/admin/tracker/bili/qr/generate", { method: "POST" });
+}
+
+export function pollTrackerBiliQr(sessionId: string, signal?: AbortSignal): Promise<TrackerBiliQrPollResponse> {
+  return requestJson(
+    `/api/admin/tracker/bili/qr/${encodeURIComponent(sessionId)}/poll`,
+    { method: "POST", signal },
+  );
+}
+
+export function cancelTrackerBiliQr(sessionId: string): Promise<{ ok: true; deleted: boolean }> {
+  return requestJson(
+    `/api/admin/tracker/bili/qr/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export async function getTrackerOpsConfig(
   signal?: AbortSignal,
 ): Promise<{ ok: true; config: TrackerOpsConfigDto }> {

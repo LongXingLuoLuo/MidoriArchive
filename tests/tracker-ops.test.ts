@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
-import { adminAuditLogs, liveSessions, siteSettings } from "../src/server/db/schema";
+import { adminAuditLogs, adminUsers, liveSessions, siteSettings } from "../src/server/db/schema";
 import { app } from "../src/server/index";
+import { createSessionCookieHeader } from "../src/server/middleware/auth";
 import { BiliGatewayClient } from "../src/server/services/archiveSync/biliGatewayClient";
 import { saveArchiveSyncSettings } from "../src/server/services/archiveSync/settings";
 import {
@@ -14,6 +15,180 @@ import { createTestDb } from "./helpers/testDb";
 
 afterEach(() => {
   setTrackerOpsFetchForTest();
+});
+
+describe("TrackerOps remote Bili QR login", () => {
+  const trackerUrl = "https://tracker.local";
+  const adminToken = "test-tracker-admin-token";
+  const sessionId = "qr-session-123";
+  const expiresAt = "2026-12-09T03:03:00.000Z";
+  const account = { uname: "扫码测试账号", mid: 123456, updatedAt: "2026-12-09T03:01:00.000Z" };
+  let db: ReturnType<typeof createTestDb>;
+  let env: {
+    db: typeof db.db;
+    sqlite: typeof db.sqlite;
+    DEV_BYPASS_ACCESS: string;
+    SESSION_SECRET: string;
+    ADMIN_OWNER_UIDS: string;
+    TRACKER_BASE_URL: string;
+    TRACKER_ADMIN_TOKEN: string;
+  };
+
+  beforeEach(() => {
+    db = createTestDb();
+    env = {
+      db: db.db,
+      sqlite: db.sqlite,
+      DEV_BYPASS_ACCESS: "false",
+      SESSION_SECRET: "test-tracker-session-secret",
+      ADMIN_OWNER_UIDS: "1",
+      TRACKER_BASE_URL: trackerUrl,
+      TRACKER_ADMIN_TOKEN: adminToken,
+    };
+  });
+
+  afterEach(() => db.close());
+
+  function request(method: string, path: string, uid: string | null = "1") {
+    const headers = new Headers();
+    if (uid !== null) {
+      const cookie = createSessionCookieHeader({ uid, authMode: "bilibili-qr" }, env).split(";")[0];
+      headers.set("Cookie", cookie);
+    }
+    return app.request(`/api/admin/tracker/bili${path}`, { method, headers }, env);
+  }
+
+  function mockUpstream(body: object, status = 200) {
+    const calls: Array<{ url: string; method: string; auth: string | null }> = [];
+    setTrackerOpsFetchForTest((async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        auth: new Headers(init?.headers).get("Authorization"),
+      });
+      return Response.json(body, { status });
+    }) as typeof fetch);
+    return calls;
+  }
+
+  it.each([
+    { state: "valid", ...account },
+    { state: "none" },
+    { state: "error", message: "Cookie verification failed" },
+  ])("returns the $state auth state using the tracker admin token", async auth => {
+    const calls = mockUpstream({ ok: true, ...auth });
+
+    const response = await request("GET", "/auth");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, auth });
+    expect(calls).toEqual([
+      { url: `${trackerUrl}/api/v1/admin/bili/auth`, method: "GET", auth: `Bearer ${adminToken}` },
+    ]);
+  });
+
+  it("returns the QR session and audits generation without QR payloads", async () => {
+    const session = {
+      sessionId,
+      url: "https://passport.bilibili.com/qr?key=test-qr-key",
+      qrDataUrl: "data:image/svg+xml;base64,PHN2Zy8+",
+      qrSvg: "<svg/>",
+      expiresAt,
+      expiresInSec: 180,
+    };
+    const calls = mockUpstream({ ok: true, ...session });
+
+    const response = await request("POST", "/qr/generate");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, session });
+    expect(calls).toEqual([
+      { url: `${trackerUrl}/api/v1/admin/bili/qr/generate`, method: "POST", auth: `Bearer ${adminToken}` },
+    ]);
+    const logs = await db.db.select().from(adminAuditLogs);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ action: "tracker.bili.qr_generate", targetId: sessionId });
+    expect(JSON.parse(logs[0].detailJson ?? "null")).toEqual({ expiresAt });
+  });
+
+  it.each([
+    { status: "waiting", message: "Waiting for scan", expiresAt, expiresInSec: 180 },
+    { status: "scanned", message: "Waiting for confirmation", expiresAt, expiresInSec: 120 },
+    { status: "expired", message: "QR code expired" },
+    { status: "confirmed", ...account },
+  ])("returns the $status poll result and audits only confirmation", async result => {
+    const calls = mockUpstream({ ok: true, ...result });
+
+    const response = await request("POST", `/qr/${sessionId}/poll`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, result });
+    expect(calls).toEqual([
+      { url: `${trackerUrl}/api/v1/admin/bili/qr/${sessionId}/poll`, method: "POST", auth: `Bearer ${adminToken}` },
+    ]);
+    const logs = await db.db.select().from(adminAuditLogs);
+    if (result.status === "confirmed") {
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({ action: "tracker.bili.qr_confirmed", targetId: sessionId });
+      expect(JSON.parse(logs[0].detailJson ?? "null")).toEqual(account);
+    } else {
+      expect(logs).toHaveLength(0);
+    }
+  });
+
+  it("cancels the QR session and audits cancellation", async () => {
+    const calls = mockUpstream({ ok: true, deleted: true });
+
+    const response = await request("DELETE", `/qr/${sessionId}`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, deleted: true });
+    expect(calls).toEqual([
+      { url: `${trackerUrl}/api/v1/admin/bili/qr/${sessionId}`, method: "DELETE", auth: `Bearer ${adminToken}` },
+    ]);
+    const logs = await db.db.select().from(adminAuditLogs);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ action: "tracker.bili.qr_cancel", targetId: sessionId });
+  });
+
+  it.each([
+    { method: "POST", path: `/qr/${sessionId}/poll`, status: 404, code: "SESSION_NOT_FOUND", error: "Session not found" },
+    { method: "POST", path: `/qr/${sessionId}/poll`, status: 502, code: "AUTH_VERIFY_FAILED", error: "Auth verification failed" },
+    { method: "DELETE", path: `/qr/${sessionId}`, status: 404, code: "SESSION_NOT_FOUND", error: "Session not found" },
+  ])("forwards $method upstream $status $code without auditing", async ({ method, path, status, code, error }) => {
+    const upstream = { ok: false, code, error };
+    const calls = mockUpstream(upstream, status);
+
+    const response = await request(method, path);
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual(upstream);
+    expect(calls).toHaveLength(1);
+    expect(await db.db.select().from(adminAuditLogs)).toHaveLength(0);
+  });
+
+  it.each([
+    { method: "GET", path: "/auth" },
+    { method: "POST", path: "/qr/generate" },
+    { method: "POST", path: `/qr/${sessionId}/poll` },
+    { method: "DELETE", path: `/qr/${sessionId}` },
+  ])("denies editors and unauthenticated users for $method $path", async ({ method, path }) => {
+    const editorUid = "2";
+    db.db.insert(adminUsers).values({
+      uid: editorUid,
+      name: "Test editor",
+      role: "editor",
+      isActive: 1,
+      createdAt: account.updatedAt,
+      updatedAt: account.updatedAt,
+    }).run();
+    const calls = mockUpstream({ ok: true });
+
+    expect((await request(method, path, editorUid)).status).toBe(403);
+    expect((await request(method, path, null)).status).toBe(401);
+    expect(calls).toHaveLength(0);
+    expect(await db.db.select().from(adminAuditLogs)).toHaveLength(0);
+  });
 });
 
 describe("Webhook eventMs & BiliGatewayClient 404 hint", () => {
