@@ -1,5 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { CLIPS_ENABLED } from "../../../shared/features";
 import { parseIngestJobSummary } from "../../../shared/ingest";
 import type { DbClient } from "../../db";
 import { ingestJobs, siteSettings } from "../../db/schema";
@@ -132,7 +133,7 @@ export async function resolveEffectiveArchiveSyncSettings(
   const { runtime: credentials } = resolveEffectiveWorkLookupSecrets(db, env);
   const runtime: ArchiveSyncConfig = {
     enabled: stored.enabled ?? base.enabled,
-    disableClips: stored.disableClips ?? base.disableClips,
+    disableClips: !CLIPS_ENABLED || (stored.disableClips ?? base.disableClips),
     intervalMs: stored.intervalMs ?? base.intervalMs,
     archiveLookbackDays: stored.archiveLookbackDays ?? base.archiveLookbackDays,
     clipLookbackDays: stored.clipLookbackDays ?? base.clipLookbackDays,

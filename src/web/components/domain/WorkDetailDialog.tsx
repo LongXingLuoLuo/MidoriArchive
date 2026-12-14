@@ -8,6 +8,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
+import { CLIPS_ENABLED } from "@/shared/features";
 import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
 import { isGameCategory, type PublicWorkDetailDto } from "@/shared/types";
 import {
@@ -241,7 +242,13 @@ export function WorkDetailDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <DialogBody className="relative z-10 space-y-6 [scrollbar-gutter:stable]">
+          <DialogBody
+            className={
+              CLIPS_ENABLED
+                ? "relative z-10 space-y-6 [scrollbar-gutter:stable]"
+                : "relative z-10 space-y-5 [scrollbar-gutter:stable]"
+            }
+          >
             {loading ? (
               <WorkDetailDialogSkeleton />
             ) : error ? (
@@ -279,7 +286,7 @@ export function WorkDetailDialog({
               <>
                 <WorkDetailHeaderSummary
                   work={activeDetail.work}
-                  clipCount={activeDetail.clips.length}
+                  clipCount={CLIPS_ENABLED ? activeDetail.clips.length : undefined}
                   variant="dialog"
                   editControls={headerSummaryActions}
                 />
@@ -287,7 +294,7 @@ export function WorkDetailDialog({
                   detail={activeDetail}
                   headingLevel="h3"
                   variant="dialog"
-                  defaultTab={defaultTab}
+                  defaultTab={CLIPS_ENABLED ? defaultTab : "streams"}
                   standaloneHref={`/works/${encodeURIComponent(activeDetail.work.slug)}`}
                   returnTo={returnTo}
                   onEditStream={onEditStream}

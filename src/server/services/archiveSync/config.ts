@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "../../../shared/features";
 import type { AppBindings } from "../../env";
 
 export const DEFAULT_LLM_MAX_TOKENS_PER_RUN = 200_000;
@@ -35,7 +36,7 @@ function flag(raw: string | undefined): boolean {
 export function loadArchiveSyncConfig(env: Partial<AppBindings> = process.env): ArchiveSyncConfig {
   return {
     enabled: flag(env.ENABLE_ARCHIVE_SYNC),
-    disableClips: flag((env as Record<string, string | undefined>).ARCHIVE_SYNC_DISABLE_CLIPS),
+    disableClips: !CLIPS_ENABLED || flag((env as Record<string, string | undefined>).ARCHIVE_SYNC_DISABLE_CLIPS),
     intervalMs: positiveInt(env.ARCHIVE_SYNC_INTERVAL_MS, 10_800_000),
     archiveLookbackDays: positiveInt(env.ARCHIVE_LOOKBACK_DAYS, 14),
     clipLookbackDays: positiveInt(env.CLIP_LOOKBACK_DAYS, 7),

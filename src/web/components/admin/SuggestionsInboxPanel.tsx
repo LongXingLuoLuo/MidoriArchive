@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
   forwardRef,
   useCallback,
@@ -260,7 +261,7 @@ function getAutoApplyMeta(item: AdminSuggestionDto): {
     case "report_broken":
       return {
         label: "自动标为失效",
-        description: "开启后将直接把对应录播或切片在档案库中标为「已失效」；关闭则仅采纳留档由人工稍后处理。",
+        description: `开启后将直接把对应${CLIPS_ENABLED ? "录播或切片" : getTargetKindLabel(item.payload.targetKind)}在档案库中标为「已失效」；关闭则仅采纳留档由人工稍后处理。`,
       };
     case "add_source":
       return {

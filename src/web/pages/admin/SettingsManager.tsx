@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
   useCallback,
   useEffect,
@@ -142,20 +143,10 @@ const SETTINGS_SECTIONS: readonly {
   { id: "tracker", label: "国内节点运维", icon: Radio },
 ];
 
+const visibleSections = SETTINGS_SECTIONS.filter(({ id }) => CLIPS_ENABLED || id !== "clip");
+
 function parseSettingsSection(raw: string | null): SettingsSection {
-  if (
-    raw === "site-profile" ||
-    raw === "clip" ||
-    raw === "lookup" ||
-    raw === "tags" ||
-    raw === "video-priority" ||
-    raw === "automation" ||
-    raw === "runtime-ops" ||
-    raw === "tracker"
-  ) {
-    return raw;
-  }
-  return "tags";
+  return visibleSections.find(({ id }) => id === raw)?.id ?? "tags";
 }
 
 function clipConfigToForm(config: ClipFilterConfig): ClipFormState {
@@ -333,13 +324,15 @@ export function SettingsManager() {
     try {
       const [tagsRes, clipRes, lookupRes] = await Promise.all([
         getStreamQuickTags(controller.signal),
-        getClipFilterSettings(controller.signal),
+        CLIPS_ENABLED ? getClipFilterSettings(controller.signal) : null,
         getWorkLookupSettings(controller.signal),
       ]);
       setQuickTagsMeta(tagsRes);
       setQuickTagsDraft(tagsRes.config);
-      setClipMeta(clipRes);
-      setClipForm(clipConfigToForm(clipRes.config));
+      if (clipRes) {
+        setClipMeta(clipRes);
+        setClipForm(clipConfigToForm(clipRes.config));
+      }
       setLookupMeta(lookupRes);
     } catch (err) {
       if (isAbortError(err)) return;
@@ -380,19 +373,19 @@ export function SettingsManager() {
   ) => {
     let nextIndex: number | null = null;
     if (e.key === "ArrowDown" || e.key === "ArrowRight") {
-      nextIndex = (index + 1) % SETTINGS_SECTIONS.length;
+      nextIndex = (index + 1) % visibleSections.length;
     } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
       nextIndex =
-        (index - 1 + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length;
+        (index - 1 + visibleSections.length) % visibleSections.length;
     } else if (e.key === "Home") {
       nextIndex = 0;
     } else if (e.key === "End") {
-      nextIndex = SETTINGS_SECTIONS.length - 1;
+      nextIndex = visibleSections.length - 1;
     }
 
     if (nextIndex !== null) {
       e.preventDefault();
-      handleSelectSection(SETTINGS_SECTIONS[nextIndex].id);
+      handleSelectSection(visibleSections[nextIndex].id);
       tabRefs.current[nextIndex]?.focus();
     }
   };
@@ -1001,7 +994,7 @@ export function SettingsManager() {
               "md:flex-col md:items-stretch md:gap-1 md:rounded-none md:border-0 md:bg-transparent md:p-0 md:overflow-visible",
             )}
           >
-            {SETTINGS_SECTIONS.map((item, index) => {
+            {visibleSections.map((item, index) => {
               const Icon = item.icon;
               const active = activeSection === item.id;
               const isDirty = dirtyBySection[item.id];
@@ -1223,7 +1216,7 @@ export function SettingsManager() {
           ) : null}
 
           {/* 分组 2：切片动态过滤规则 */}
-          {activeSection === "clip" ? (
+          {CLIPS_ENABLED && activeSection === "clip" ? (
             <section
               id="settings-panel-clip"
               role="tabpanel"

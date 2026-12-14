@@ -1,3 +1,5 @@
+import { useSearchParams } from "react-router";
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
 type DanmakusLiveDto,
 type StreamStatus
@@ -944,6 +946,14 @@ function formatMonthGroupLabel(monthKey: string): string {
 }
 
 export function InboxManager() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (CLIPS_ENABLED || searchParams.get("tab") !== "clips") return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("tab");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   const [statusTab, setStatusTab] = useState<StreamStatus>("draft");
   const [quickTagFilter, setQuickTagFilter] = useState("");
   const [dateRange, setDateRange] = useState<DateRangeValue>(EMPTY_DATE_RANGE);
@@ -2019,19 +2029,19 @@ export function InboxManager() {
                   {group.items.map((stream) => (
                     <InboxStreamRow
                       key={stream.id}
-                      stream={stream}
+                      stream={CLIPS_ENABLED ? stream : { ...stream, clips: [] }}
                       selected={selectedIds.has(stream.id)}
                       selectionActive={selectedIds.size > 0}
                       statusBusy={rowBusyStreamId === stream.id}
                       onToggleSelect={toggleSelectOne}
-                      onEdit={(target) => openEditStream(target)}
-                      onQuickAction={(target, action) =>
-                        openEditStream(target, action)
+                      onEdit={() => openEditStream(stream)}
+                      onQuickAction={(_target, action) =>
+                        openEditStream(stream, action)
                       }
-                      onChangeStatus={(target, nextStatus) =>
-                        void handleRowChangeStatus(target, nextStatus)
+                      onChangeStatus={(_target, nextStatus) =>
+                        void handleRowChangeStatus(stream, nextStatus)
                       }
-                      onRequestDelete={setDeleteStreamTarget}
+                      onRequestDelete={() => setDeleteStreamTarget(stream)}
                     />
                   ))}
                 </div>

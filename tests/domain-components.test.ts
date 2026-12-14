@@ -2,6 +2,7 @@ import { createElement, Fragment, type ComponentProps, type ReactElement } from 
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, mock } from "bun:test";
+import { CLIPS_ENABLED } from "../src/shared/features";
 import type { PublicStreamDetailDto, PublicWorkDetailDto, PublicWorkStreamEntryDto, StreamDetailDto, StreamVideoDto, WorkAnchor, WorkDto } from "../src/shared/types";
 import type { ClipCardData, RecordingSourceData, WorkCardData } from "../src/web/components/domain";
 const dialogSsr = { inlinePortal: false };
@@ -33,7 +34,7 @@ const { filterLookupCandidatesByCategory, inferEpisodeEndFromRange, resolveLooku
 const { WorksPage } = await import("../src/web/pages/WorksPage");
 const { WorkPosterThumb } = await import("../src/web/pages/admin/WorkPosterThumb");
 const { WorkDetailPage } = await import("../src/web/pages/WorkDetailPage");
-const { BrokenRecordingsDisclosure, ClipCard, ClipCollectionPanel, RecordingCard, RecordingCardSkeleton, RecordingJumpButton, RecordingMissingNotice, RecordingSourceRow, WatchlistRow, WorkCard, WorkDetailDialog, WorkCompactRow, groupWorksByFirstYear, WorkYearGrid } = await import("../src/web/components/domain");
+const { BrokenRecordingsDisclosure, ClipCard, ClipCollectionPanel, FeedbackDialog, RecordingCard, RecordingCardSkeleton, RecordingJumpButton, RecordingMissingNotice, RecordingSourceRow, WatchlistRow, WorkCard, WorkDetailDialog, WorkCompactRow, groupWorksByFirstYear, WorkYearGrid } = await import("../src/web/components/domain");
 const { UploaderAvatar } = await import("../src/web/components/UploaderAvatar");
 
 const render = (element: ReactElement) =>
@@ -254,36 +255,56 @@ function renderWorkDialog(props: Partial<ComponentProps<typeof WorkDetailDialog>
 }
 
 describe("WorkDetailDialog", () => {
-  it("renders a complete watch work with progress, recordings, clips and a standalone link", () => {
+  it("renders a complete watch work with progress, recordings and a standalone link", () => {
     const markup = renderWorkDialog();
     expect(markup).toContain(work.title);
     expect(markup).toContain("番剧");
     expect(markup).toContain("正在看");
     expect(markup).toContain("已看 3/12 集");
     expect(markup).toMatch(/role="progressbar"[^>]*aria-valuenow="25"/);
-    expect(markup).toContain('role="tablist"');
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>录播清单<\/span><\/button>/);
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
+    if (CLIPS_ENABLED) {
+      expect(markup).toContain('role="tablist"');
+      expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>录播清单<\/span><\/button>/);
+      expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
+    } else {
+      expect(markup).not.toContain('role="tablist"');
+      expect(markup).not.toContain("相关切片");
+      expect(markup).toMatch(/<h3\b[^>]*>录播清单<\/h3>/);
+      expect(markup).toContain(">1 场</span>");
+    }
     expect(markup).toMatch(/<div class="grid grid-cols-1 md:grid-cols-2 [^"]+"><article\b[^>]*data-slot="recording-card"[^>]*data-layout="horizontal"/);
     expect(markup).toContain(watchlistEntry.progressNote);
     expect(markup).not.toContain(clip.title);
     expect(markup).toContain('href="/works/my-work"');
   });
 
-  it("renders related clips in the clips tab", () => {
+  it("handles defaultTab=clips according to CLIPS_ENABLED", () => {
     const markup = renderWorkDialog({ defaultTab: "clips" });
-    expect(markup).toContain("相关切片（自动收录）");
-    expect(markup).toContain(clip.title);
-    expect(markup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
+    if (CLIPS_ENABLED) {
+      expect(markup).toContain("相关切片（自动收录）");
+      expect(markup).toContain(clip.title);
+      expect(markup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
+    } else {
+      expect(markup).not.toContain('role="tablist"');
+      expect(markup).not.toContain("相关切片");
+      expect(markup).not.toContain(clip.title);
+      expect(markup).toContain(watchlistEntry.progressNote);
+    }
   });
 
-  it("keeps the tablist and renders an empty clips state when there are no clips", () => {
+  it("handles empty clips without leaving a dangling single tab", () => {
     const markup = renderWorkDialog({ detail: { ...workDetail, clips: [] } });
-    expect(markup).toContain('role="tablist"');
     expect(markup).toContain("录播清单");
     expect(markup).not.toContain(">0</span>");
     const clipsMarkup = renderWorkDialog({ detail: { ...workDetail, clips: [] }, defaultTab: "clips" });
-    expect(clipsMarkup).toContain("暂无相关切片记录。");
+    if (CLIPS_ENABLED) {
+      expect(markup).toContain('role="tablist"');
+      expect(clipsMarkup).toContain("暂无相关切片记录。");
+    } else {
+      expect(markup).not.toContain('role="tablist"');
+      expect(clipsMarkup).not.toContain("暂无相关切片记录。");
+      expect(clipsMarkup).toContain(watchlistEntry.progressNote);
+    }
   });
 
   it("initially renders 16 recordings and links to the standalone page", () => {
@@ -302,7 +323,12 @@ describe("WorkDetailDialog", () => {
     const markup = renderWorkDialog({
       detail: { ...workDetail, work: { ...workDetail.work, category: "game", progressSummary: "探索新地图" } },
     });
-    expect(markup).toMatch(/<span>游玩记录<\/span><\/button>/);
+    if (CLIPS_ENABLED) {
+      expect(markup).toMatch(/<span>游玩记录<\/span><\/button>/);
+    } else {
+      expect(markup).toMatch(/<h3\b[^>]*>游玩记录<\/h3>/);
+      expect(markup).not.toContain('role="tablist"');
+    }
     expect(markup).toContain("探索新地图");
     expect(markup).not.toContain('role="progressbar"');
   });
@@ -427,32 +453,47 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
     }
   }
 
-  it("keeps tabs and renders an empty clips state when the stream has no clips", () => {
+  it("handles empty clips and omits the tablist when CLIPS_ENABLED is false", () => {
     const markup = renderStreamDialog();
-    expect(markup).toContain('role="tablist"');
-    const tabs = markup.match(/<button\b[^>]*\brole="tab"[^>]*>[\s\S]*?<\/button>/g) ?? [];
-    expect(tabs).toHaveLength(2);
-    expect(tabs[0]).toContain("<span>完整录播</span>");
-    expect(tabs[1]).toContain("<span>相关切片</span>");
-    expect(tabs[1]).not.toContain(">0</span>");
     expect(markup).not.toContain("条可用");
     expect(markup).not.toContain("条已失效");
     const clipsMarkup = renderStreamDialog({ defaultTab: "clips" });
-    expect(clipsMarkup).toContain("暂无相关切片记录。");
+    if (CLIPS_ENABLED) {
+      expect(markup).toContain('role="tablist"');
+      const tabs = markup.match(/<button\b[^>]*\brole="tab"[^>]*>[\s\S]*?<\/button>/g) ?? [];
+      expect(tabs).toHaveLength(2);
+      expect(tabs[0]).toContain("<span>完整录播</span>");
+      expect(tabs[1]).toContain("<span>相关切片</span>");
+      expect(tabs[1]).not.toContain(">0</span>");
+      expect(clipsMarkup).toContain("暂无相关切片记录。");
+    } else {
+      expect(markup).not.toContain('role="tablist"');
+      expect(markup).not.toContain("相关切片");
+      expect(markup).toMatch(/<section\b[^>]*\baria-label="完整录播"/);
+      expect(clipsMarkup).not.toContain("暂无相关切片记录。");
+      expect(clipsMarkup).toMatch(/<section\b[^>]*\baria-label="完整录播"/);
+    }
   });
 
-  it("shows recording and clip tabs and defaults to recordings", () => {
+  it("shows recordings directly and falls back from defaultTab=clips when CLIPS_ENABLED is false", () => {
     const detail = { ...streamDetail, clips: workDetail.clips };
     const markup = renderStreamDialog({ detail });
-    expect(markup).toContain('role="tablist"');
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>完整录播<\/span><\/button>/);
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
     expect(markup).toMatch(/<section\b[^>]*\baria-label="完整录播"/);
     expect(markup).not.toContain(clip.title);
     const clipsMarkup = renderStreamDialog({ detail, defaultTab: "clips" });
-    expect(clipsMarkup).toContain(clip.title);
-    expect(clipsMarkup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
-    expect(clipsMarkup).not.toMatch(/<section\b[^>]*\baria-label="完整录播"/);
+    if (CLIPS_ENABLED) {
+      expect(markup).toContain('role="tablist"');
+      expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>完整录播<\/span><\/button>/);
+      expect(markup).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>.*?相关切片.*?>1<\/span>/);
+      expect(clipsMarkup).toContain(clip.title);
+      expect(clipsMarkup).toContain(`href="https://www.bilibili.com/video/${clip.bvid}"`);
+      expect(clipsMarkup).not.toMatch(/<section\b[^>]*\baria-label="完整录播"/);
+    } else {
+      expect(markup).not.toContain('role="tablist"');
+      expect(markup).not.toContain("相关切片");
+      expect(clipsMarkup).not.toContain(clip.title);
+      expect(clipsMarkup).toMatch(/<section\b[^>]*\baria-label="完整录播"/);
+    }
   });
 
   it("renders one external link around the recording thumbnail, title and uploader without a duplicate heading", () => {
@@ -502,7 +543,11 @@ describe("StreamDetailDialog tabs and chapter preview", () => {
       videos: [{ ...primaryVideo, chapterNotes: { authorName: "课代表", items: chapters } }],
     };
     const markup = renderStreamDialog({ detail });
-    expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>录播与目录<\/span><\/button>/);
+    if (CLIPS_ENABLED) {
+      expect(markup).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*><span>录播与目录<\/span><\/button>/);
+    } else {
+      expect(markup).not.toContain('role="tablist"');
+    }
     expect(markup).toContain("课代表目录");
     for (let index = 0; index < 10; index++) {
       expect(markup.includes(`目录条目-${index}-结束`)).toBe(index < 8);
@@ -1607,8 +1652,8 @@ describe("commentary badges and video_series category in UI and lookup helpers",
     const dialogMarkup = renderWorkDialog({ detail: detailDto });
     expect(dialogMarkup.includes(">解说</span>")).toBe(isCommentary);
     expect(dialogMarkup).toContain("正在看");
-    expect(dialogMarkup).toContain("<span>录播清单</span>");
-    expect(dialogMarkup).not.toContain("<span>游玩记录</span>");
+    expect(dialogMarkup).toContain(CLIPS_ENABLED ? "<span>录播清单</span>" : ">录播清单</h3>");
+    expect(dialogMarkup).not.toContain("游玩记录");
     expect(dialogMarkup.match(hexColorRe)).toBeNull();
     expect(dialogMarkup.match(tailwindPaletteRe)).toBeNull();
   });
@@ -1656,5 +1701,46 @@ describe("commentary badges and video_series category in UI and lookup helpers",
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "movie", categoryFilter: "all" })).toBe("movie");
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "series", categoryFilter: "series" })).toBe("series");
     expect(resolveLookupCandidateInitialCategory({ candidateCategory: "other", categoryFilter: "all" })).toBe("other");
+  });
+});
+
+describe("FeedbackDialog clip visibility", () => {
+  function renderFeedbackDialog(props: ComponentProps<typeof FeedbackDialog>) {
+    dialogSsr.inlinePortal = true;
+    try {
+      return render(createElement(FeedbackDialog, props));
+    } finally {
+      dialogSsr.inlinePortal = false;
+    }
+  }
+
+  it("excludes clips from reportable sources and copy when CLIPS_ENABLED is false", () => {
+    const markup = renderFeedbackDialog({
+      open: true,
+      onOpenChange: () => {},
+      context: { kind: "work", detail: workDetail },
+      defaultType: "report_broken",
+    });
+    expect(markup).toContain(primaryVideo.title);
+    if (!CLIPS_ENABLED) {
+      expect(markup).not.toContain(clip.title);
+      expect(markup).not.toContain("切片");
+    }
+  });
+
+  it("omits the source kind switcher and keeps recording-only add_source when CLIPS_ENABLED is false", () => {
+    const emptyStreamsWork: PublicWorkDetailDto = { ...workDetail, streams: [] };
+    const markup = renderFeedbackDialog({
+      open: true,
+      onOpenChange: () => {},
+      context: { kind: "work", detail: emptyStreamsWork },
+      defaultType: "add_source",
+    });
+    if (!CLIPS_ENABLED) {
+      expect(markup).not.toContain("补充来源类型");
+      expect(markup).not.toContain("相关切片");
+      expect(markup).not.toContain("切片");
+      expect(markup).toContain("关联直播场次");
+    }
   });
 });

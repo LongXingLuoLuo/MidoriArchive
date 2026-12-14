@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
@@ -182,7 +183,7 @@ export function ArchiveSyncSettingsPanel() {
       toast.error("录播回溯天数须在 1 至 90 天之间");
       return;
     }
-    if (!Number.isFinite(clipLookbackDays) || clipLookbackDays < 1 || clipLookbackDays > 30) {
+    if (CLIPS_ENABLED && (!Number.isFinite(clipLookbackDays) || clipLookbackDays < 1 || clipLookbackDays > 30)) {
       toast.error("切片回溯天数须在 1 至 30 天之间");
       return;
     }
@@ -211,10 +212,12 @@ export function ArchiveSyncSettingsPanel() {
     try {
       const res = await saveArchiveSyncSettings({
         enabled: form.enabled,
-        disableClips: form.disableClips,
         intervalMs: Math.round(intervalMinutes) * 60_000,
         archiveLookbackDays: Math.round(archiveLookbackDays),
-        clipLookbackDays: Math.round(clipLookbackDays),
+        ...(CLIPS_ENABLED ? {
+          disableClips: form.disableClips,
+          clipLookbackDays: Math.round(clipLookbackDays),
+        } : {}),
         liveSettleDelayMs: Math.round(liveSettleMinutes) * 60_000,
         availabilityBatchSize: Math.round(availabilityBatchSize),
         gatewayUrl: form.gatewayUrl.trim(),
@@ -370,7 +373,7 @@ export function ArchiveSyncSettingsPanel() {
       <div className="p-5 space-y-6">
         {/* 1. 自动调度与切片开关 */}
         <div className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className={CLIPS_ENABLED ? "grid gap-3 md:grid-cols-2" : undefined}>
             <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted/40 p-3">
               <div>
                 <div className="text-xs font-semibold text-ink">启用定时自动采集</div>
@@ -382,19 +385,21 @@ export function ArchiveSyncSettingsPanel() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted/40 p-3">
-              <div>
-                <div className="text-xs font-semibold text-ink">禁止拉取切片</div>
-                <div className="text-xs text-ink-secondary">开启后定时与默认同步将跳过切片发现与切片 AI 裁决</div>
+            {CLIPS_ENABLED && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted/40 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-ink">禁止拉取切片</div>
+                  <div className="text-xs text-ink-secondary">开启后定时与默认同步将跳过切片发现与切片 AI 裁决</div>
+                </div>
+                <Switch
+                  checked={form.disableClips}
+                  onCheckedChange={checked => setForm(prev => (prev ? { ...prev, disableClips: checked } : prev))}
+                />
               </div>
-              <Switch
-                checked={form.disableClips}
-                onCheckedChange={checked => setForm(prev => (prev ? { ...prev, disableClips: checked } : prev))}
-              />
-            </div>
+            )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className={CLIPS_ENABLED ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-5" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-4"}>
             <label className="space-y-1 text-xs">
               <span className="text-ink-secondary">同步间隔（分钟）</span>
               <Input type="number" min={5} max={1440} value={form.intervalMinutes} onChange={e => setForm(prev => prev ? { ...prev, intervalMinutes: e.target.value } : prev)} />
@@ -403,10 +408,12 @@ export function ArchiveSyncSettingsPanel() {
               <span className="text-ink-secondary">录播回溯（天）</span>
               <Input type="number" min={1} max={90} value={form.archiveLookbackDays} onChange={e => setForm(prev => prev ? { ...prev, archiveLookbackDays: e.target.value } : prev)} />
             </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-ink-secondary">切片回溯（天）</span>
-              <Input type="number" min={1} max={30} disabled={form.disableClips} value={form.clipLookbackDays} onChange={e => setForm(prev => prev ? { ...prev, clipLookbackDays: e.target.value } : prev)} />
-            </label>
+            {CLIPS_ENABLED && (
+              <label className="space-y-1 text-xs">
+                <span className="text-ink-secondary">切片回溯（天）</span>
+                <Input type="number" min={1} max={30} disabled={form.disableClips} value={form.clipLookbackDays} onChange={e => setForm(prev => prev ? { ...prev, clipLookbackDays: e.target.value } : prev)} />
+              </label>
+            )}
             <label className="space-y-1 text-xs">
               <span className="text-ink-secondary">下播冷静期（分钟）</span>
               <Input type="number" min={1} max={120} value={form.liveSettleMinutes} onChange={e => setForm(prev => prev ? { ...prev, liveSettleMinutes: e.target.value } : prev)} />

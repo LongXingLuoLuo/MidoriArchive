@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 import { formatSeconds } from "@/shared/bilibili";
+import { CLIPS_ENABLED } from "@/shared/features";
 import type { PublicStreamDetailDto } from "@/shared/types";
 import {
   formatMissingPartsSummary,
@@ -102,9 +103,13 @@ function StreamDetailDialogSkeleton() {
         </div>
       </div>
 
-      {/* 双分段 Tab 与圆角录播列表骨架 */}
-      <div className="space-y-3.5">
-        <Skeleton className="h-9 w-48 rounded-lg" />
+      {/* 录播列表骨架（启用切片时额外展示双分段 Tab 骨架） */}
+      <div className={CLIPS_ENABLED ? "space-y-3.5" : "space-y-2.5"}>
+        {CLIPS_ENABLED ? (
+          <Skeleton className="h-9 w-48 rounded-lg" />
+        ) : (
+          <Skeleton className="h-3.5 w-20" />
+        )}
         <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
           {[0, 1].map((idx) => (
             <div
@@ -366,13 +371,16 @@ export function StreamDetailDialog({
 
   const activeDetail = !loading && !error ? detail : null;
   const activeStreamId = activeDetail?.id ?? null;
+  const normalizedDefaultTab: StreamDetailTab = CLIPS_ENABLED
+    ? defaultTab
+    : "recordings";
 
   const [tabState, setTabState] = useState<{
     streamId: string | null;
     tab: StreamDetailTab;
   }>({
     streamId: null,
-    tab: defaultTab,
+    tab: normalizedDefaultTab,
   });
 
   const [expandedChapters, setExpandedChapters] = useState<
@@ -384,8 +392,11 @@ export function StreamDetailDialog({
     if (!open) setFeedbackOpen(false);
   }, [open]);
 
-  const activeTab: StreamDetailTab =
-    tabState.streamId === activeStreamId ? tabState.tab : defaultTab;
+  const activeTab: StreamDetailTab = CLIPS_ENABLED
+    ? tabState.streamId === activeStreamId
+      ? tabState.tab
+      : normalizedDefaultTab
+    : "recordings";
 
   const videoGroups = useMemo(
     () =>
@@ -459,8 +470,13 @@ export function StreamDetailDialog({
 
   const recordingsAndChaptersContent = activeDetail ? (
     <div className="space-y-5">
-      {/* 完整录播（去重小标题，仅保留无障碍区域标签） */}
-      <section aria-label="完整录播" className="space-y-3">
+      {/* 完整录播（启用切片或无关联作品时由 Tab/弹窗标题承接，隐藏切片且有关联作品时展示轻量小标题） */}
+      <section aria-label="完整录播" className="space-y-2.5">
+        {!CLIPS_ENABLED && activeDetail.works.length > 0 && (
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            完整录播
+          </h3>
+        )}
         {activeGroups.length === 0 ? (
           <RecordingMissingNotice
             reason={brokenVideos.length > 0 ? "broken" : "missing"}
@@ -887,100 +903,104 @@ export function StreamDetailDialog({
                 </section>
               )}
 
-              {/* 2. 录播与目录 / 相关切片（始终保留双分段切换） */}
-              <div className="space-y-3.5">
-                <div
-                  role="tablist"
-                  aria-label="直播录播与相关切片切换"
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-muted/70 p-0.5 shrink-0"
-                >
-                  <button
-                    id={recordingsTabId}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === "recordings"}
-                    aria-controls={recordingsPanelId}
-                    onClick={() =>
-                      setTabState({
-                        streamId: activeDetail.id,
-                        tab: "recordings",
-                      })
-                    }
-                    className={cn(
-                      "inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
-                      activeTab === "recordings"
-                        ? "bg-surface text-ink shadow-card"
-                        : "text-ink-secondary hover:text-ink",
-                    )}
+              {/* 2. 录播与目录（启用切片时保留双分段切换，禁用切片时直接呈现） */}
+              {CLIPS_ENABLED ? (
+                <div className="space-y-3.5">
+                  <div
+                    role="tablist"
+                    aria-label="直播录播与相关切片切换"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-muted/70 p-0.5 shrink-0"
                   >
-                    <span>{recordingsTabLabel}</span>
-                  </button>
+                    <button
+                      id={recordingsTabId}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "recordings"}
+                      aria-controls={recordingsPanelId}
+                      onClick={() =>
+                        setTabState({
+                          streamId: activeDetail.id,
+                          tab: "recordings",
+                        })
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+                        activeTab === "recordings"
+                          ? "bg-surface text-ink shadow-card"
+                          : "text-ink-secondary hover:text-ink",
+                      )}
+                    >
+                      <span>{recordingsTabLabel}</span>
+                    </button>
 
-                  <button
-                    id={clipsTabId}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === "clips"}
-                    aria-controls={clipsPanelId}
-                    onClick={() =>
-                      setTabState({
-                        streamId: activeDetail.id,
-                        tab: "clips",
-                      })
-                    }
-                    className={cn(
-                      "inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
-                      activeTab === "clips"
-                        ? "bg-surface text-ink shadow-card"
-                        : "text-ink-secondary hover:text-ink",
-                    )}
-                  >
-                    <Scissors
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <span>相关切片</span>
-                    {activeDetail.clips.length > 0 && (
-                      <span
-                        className={cn(
-                          "text-[11px]",
-                          activeTab === "clips"
-                            ? "text-ink-secondary"
-                            : "text-ink-muted",
-                        )}
-                      >
-                        {activeDetail.clips.length}
-                      </span>
-                    )}
-                  </button>
+                    <button
+                      id={clipsTabId}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "clips"}
+                      aria-controls={clipsPanelId}
+                      onClick={() =>
+                        setTabState({
+                          streamId: activeDetail.id,
+                          tab: "clips",
+                        })
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ui-focus-ring tabular-nums",
+                        activeTab === "clips"
+                          ? "bg-surface text-ink shadow-card"
+                          : "text-ink-secondary hover:text-ink",
+                      )}
+                    >
+                      <Scissors
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>相关切片</span>
+                      {activeDetail.clips.length > 0 && (
+                        <span
+                          className={cn(
+                            "text-[11px]",
+                            activeTab === "clips"
+                              ? "text-ink-secondary"
+                              : "text-ink-muted",
+                          )}
+                        >
+                          {activeDetail.clips.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {activeTab === "recordings" ? (
+                    <div
+                      id={recordingsPanelId}
+                      role="tabpanel"
+                      aria-labelledby={recordingsTabId}
+                    >
+                      {recordingsAndChaptersContent}
+                    </div>
+                  ) : (
+                    <div
+                      id={clipsPanelId}
+                      role="tabpanel"
+                      aria-labelledby={clipsTabId}
+                    >
+                      <ClipCollectionPanel
+                        clips={activeDetail.clips}
+                        scopeKey={activeDetail.id}
+                        pageSize={12}
+                        filterThreshold={10}
+                        showPubDate={false}
+                        layout="grid"
+                      />
+                    </div>
+                  )}
                 </div>
-
-                {activeTab === "recordings" ? (
-                  <div
-                    id={recordingsPanelId}
-                    role="tabpanel"
-                    aria-labelledby={recordingsTabId}
-                  >
-                    {recordingsAndChaptersContent}
-                  </div>
-                ) : (
-                  <div
-                    id={clipsPanelId}
-                    role="tabpanel"
-                    aria-labelledby={clipsTabId}
-                  >
-                    <ClipCollectionPanel
-                      clips={activeDetail.clips}
-                      scopeKey={activeDetail.id}
-                      pageSize={12}
-                      filterThreshold={10}
-                      showPubDate={false}
-                      layout="grid"
-                    />
-                  </div>
-                )}
-              </div>
+              ) : (
+                recordingsAndChaptersContent
+              )}
             </>
           )}
         </DialogBody>

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Gamepad2, Radio, Tv, VideoOff } from "lucide-react";
 import { Link } from "react-router";
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
   isGameCategory,
   type PublicStreamSummaryDto,
@@ -161,7 +162,7 @@ export function StreamTimelineCard({
   if (stream.activeVideoCount >= 2) {
     metaCountParts.push(`${stream.activeVideoCount} 录播`);
   }
-  if (stream.clipCount > 0) {
+  if (CLIPS_ENABLED && stream.clipCount > 0) {
     metaCountParts.push(`${stream.clipCount} 切片`);
   }
   const metaCountText = metaCountParts.join(" · ");

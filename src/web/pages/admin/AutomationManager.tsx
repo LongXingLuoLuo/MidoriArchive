@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
@@ -244,7 +245,7 @@ export function AutomationManager() {
       const { report } = await runArchiveSync({
         dryRun,
         lookbackDays: days,
-        skipClips,
+        ...(CLIPS_ENABLED ? { skipClips } : {}),
         skipAvailability,
       });
       setLastReport(report);
@@ -254,10 +255,11 @@ export function AutomationManager() {
       } else if (report.status === "failed") {
         toast.error(report.errorMessage || "自动采集执行失败");
       } else {
+        const clipSummary = CLIPS_ENABLED ? `、${report.clipsPrepared.length} 条切片` : "";
         toast.success(
           dryRun
-            ? `干跑完成：拟准备 ${report.streamsPrepared.length} 场、${report.clipsPrepared.length} 条切片（未写库）`
-            : `同步完成：写入 ${report.streamsPrepared.length} 场、${report.clipsPrepared.length} 条切片`,
+            ? `干跑完成：拟准备 ${report.streamsPrepared.length} 场${clipSummary}（未写库）`
+            : `同步完成：写入 ${report.streamsPrepared.length} 场${clipSummary}`,
         );
       }
     } catch (err) {
@@ -333,7 +335,7 @@ export function AutomationManager() {
             </Badge>
             {status.inFlight ? (
               <Badge variant="accent">正在执行同步…</Badge>
-            ) : settings.disableClips ? (
+            ) : CLIPS_ENABLED && settings.disableClips ? (
               <Badge variant="warn">已禁止拉取切片</Badge>
             ) : null}
           </div>
@@ -474,10 +476,12 @@ export function AutomationManager() {
                   className="h-7 w-16 px-2 text-xs tabular-nums"
                 />
               </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <Switch checked={skipClips} onCheckedChange={setSkipClips} />
-                <span>本次跳过切片</span>
-              </label>
+              {CLIPS_ENABLED && (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <Switch checked={skipClips} onCheckedChange={setSkipClips} />
+                  <span>本次跳过切片</span>
+                </label>
+              )}
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <Switch checked={skipAvailability} onCheckedChange={setSkipAvailability} />
                 <span>跳过存活巡检</span>
@@ -505,7 +509,9 @@ export function AutomationManager() {
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-ink-secondary tabular-nums">
               <div>拟同步场次：<strong className="text-ink">{lastReport.streamsPrepared.length}</strong></div>
-              <div>拟上架切片：<strong className="text-ink">{lastReport.clipsPrepared.length}</strong></div>
+              {CLIPS_ENABLED && (
+                <div>拟上架切片：<strong className="text-ink">{lastReport.clipsPrepared.length}</strong></div>
+              )}
               <div>未匹配录播：<strong className="text-ink">{lastReport.unmatchedArchives.length}</strong></div>
             </div>
             {lastReport.errorMessage && (
@@ -630,7 +636,10 @@ export function AutomationManager() {
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary tabular-nums">
                     {parsed.serverStats && (
                       <span>
-                        场次 +{parsed.serverStats.streamsCreated ?? 0} / 更新 {parsed.serverStats.streamsUpdated ?? 0} · 录播 +{parsed.serverStats.videosInserted ?? 0} · 切片 +{parsed.serverStats.clipsInserted ?? 0}
+                        场次 +{parsed.serverStats.streamsCreated ?? 0} / 更新 {parsed.serverStats.streamsUpdated ?? 0} · 录播 +{parsed.serverStats.videosInserted ?? 0}
+                        {(CLIPS_ENABLED || (parsed.serverStats.clipsInserted ?? 0) > 0) && (
+                          <> · 切片 +{parsed.serverStats.clipsInserted ?? 0}</>
+                        )}
                       </span>
                     )}
                     {usage && (calls > 0 || promptTokens > 0 || completionTokens > 0) && (

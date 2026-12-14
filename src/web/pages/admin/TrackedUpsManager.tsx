@@ -6,6 +6,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
   Check,
   ChevronDown,
@@ -1022,73 +1023,75 @@ export function TrackedUpsManager() {
                 ) : null}
               </div>
 
-              <div className="space-y-1.5">
-                <span
-                  id="tracked-role-label"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  角色分工
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="tracked-role-label"
-                  className="grid grid-cols-2 gap-2"
-                >
-                  {ROLE_CARD_OPTIONS.map((option, index) => {
-                    const selected = roleInput === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        disabled={creating}
-                        onClick={() => setRoleInput(option.value)}
-                        onKeyDown={(e) => {
-                          if (
-                            e.key === "ArrowRight" ||
-                            e.key === "ArrowDown" ||
-                            e.key === "ArrowLeft" ||
-                            e.key === "ArrowUp"
-                          ) {
-                            e.preventDefault();
-                            const nextIndex =
-                              (index + 1) % ROLE_CARD_OPTIONS.length;
-                            setRoleInput(ROLE_CARD_OPTIONS[nextIndex].value);
-                          }
-                        }}
-                        className={cn(
-                          "relative flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-                          "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                          selected
-                            ? "border-line-strong bg-surface-muted/75 text-ink"
-                            : "border-line bg-surface text-ink-secondary hover:border-line-strong/70 hover:bg-surface-muted/40 hover:text-ink",
-                        )}
-                      >
-                        <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold leading-snug">
-                          <span>{option.label}</span>
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
-                              selected
-                                ? "border-accent bg-accent text-accent-ink"
-                                : "border-line-strong/70 bg-transparent",
-                            )}
-                          >
-                            {selected ? (
-                              <Check className="size-2.5" strokeWidth={2.5} />
-                            ) : null}
+              {CLIPS_ENABLED ? (
+                <div className="space-y-1.5">
+                  <span
+                    id="tracked-role-label"
+                    className="block text-xs font-medium text-ink-secondary"
+                  >
+                    角色分工
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="tracked-role-label"
+                    className="grid grid-cols-2 gap-2"
+                  >
+                    {ROLE_CARD_OPTIONS.map((option, index) => {
+                      const selected = roleInput === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={creating}
+                          onClick={() => setRoleInput(option.value)}
+                          onKeyDown={(e) => {
+                            if (
+                              e.key === "ArrowRight" ||
+                              e.key === "ArrowDown" ||
+                              e.key === "ArrowLeft" ||
+                              e.key === "ArrowUp"
+                            ) {
+                              e.preventDefault();
+                              const nextIndex =
+                                (index + 1) % ROLE_CARD_OPTIONS.length;
+                              setRoleInput(ROLE_CARD_OPTIONS[nextIndex].value);
+                            }
+                          }}
+                          className={cn(
+                            "relative flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                            "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                            selected
+                              ? "border-line-strong bg-surface-muted/75 text-ink"
+                              : "border-line bg-surface text-ink-secondary hover:border-line-strong/70 hover:bg-surface-muted/40 hover:text-ink",
+                          )}
+                        >
+                          <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold leading-snug">
+                            <span>{option.label}</span>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
+                                selected
+                                  ? "border-accent bg-accent text-accent-ink"
+                                  : "border-line-strong/70 bg-transparent",
+                              )}
+                            >
+                              {selected ? (
+                                <Check className="size-2.5" strokeWidth={2.5} />
+                              ) : null}
+                            </span>
                           </span>
-                        </span>
-                        <span className="text-[11px] leading-snug text-ink-muted">
-                          {option.description}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span className="text-[11px] leading-snug text-ink-muted">
+                            {option.description}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
               <div>
                 <button

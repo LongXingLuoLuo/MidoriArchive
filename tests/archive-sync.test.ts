@@ -155,7 +155,7 @@ describe("archiveSync matcher & clipScorer", () => {
 });
 
 describe("runArchiveSyncOnce end-to-end with local SQLite", () => {
-  it("runs discovery -> LLM -> local ingestSync -> availability check idempotently", async () => {
+  it("syncs recordings and checks their availability while skipping disabled clip discovery and checks", async () => {
     seedLiveSession();
     test.sqlite
       .prepare(`INSERT INTO works (id, slug, title, category, status, created_at, updated_at) VALUES ('w1', 'w1', '测试动画', 'anime', 'in_progress', ?, ?)`)
@@ -163,13 +163,22 @@ describe("runArchiveSyncOnce end-to-end with local SQLite", () => {
     test.sqlite
       .prepare(`INSERT INTO tracked_ups (uid, name, role, is_active, created_at, updated_at) VALUES ('901', '录播组', 'archiver', 1, ?, ?)`)
       .run(NOW_ISO, NOW_ISO);
+    test.sqlite
+      .prepare(`INSERT INTO tracked_ups (uid, name, role, is_active, created_at, updated_at) VALUES ('902', '切片组', 'clipper', 1, ?, ?)`)
+      .run(NOW_ISO, NOW_ISO);
+    test.sqlite
+      .prepare(`INSERT INTO clips (id, bvid, work_id, title, uploader_name, created_at, updated_at) VALUES ('c1', 'BV1clip00001', 'w1', '历史切片', '切片组', ?, ?)`)
+      .run("2026-04-14T12:00:00.000Z", NOW_ISO);
 
     const archivePub = Math.floor(Date.parse("2026-04-15T07:00:00.000Z") / 1000);
+    const gatewayPaths: string[] = [];
+    const availabilityRequests: string[][] = [];
     const gateway = new BiliGatewayClient({
       baseUrl: "https://gateway.example.com",
       token: "gw-token",
       fetchImpl: (async (input, init) => {
         const url = new URL(String(input));
+        gatewayPaths.push(url.pathname);
         if (url.pathname === "/api/bili/status") {
           return Response.json({ ok: true, cookieState: "valid", globalCircuitOpen: false, replyCircuitOpen: false, cooldownRemainingSec: 0 });
         }
@@ -203,6 +212,7 @@ describe("runArchiveSyncOnce end-to-end with local SQLite", () => {
         }
         if (url.pathname === "/api/bili/videos/availability" && init?.method === "POST") {
           const parsed = JSON.parse(String(init.body)) as { bvids: string[] };
+          availabilityRequests.push(parsed.bvids);
           return Response.json({
             ok: true,
             items: parsed.bvids.map(bvid => ({ bvid, availability: "active", checkedAt: NOW_ISO })),
@@ -234,12 +244,22 @@ describe("runArchiveSyncOnce end-to-end with local SQLite", () => {
         })) as typeof fetch,
     });
 
-    const config = loadArchiveSyncConfig({ BILI_GATEWAY_URL: "https://gateway.example.com", BILI_GATEWAY_TOKEN: "gw-token" });
-    const report = await runArchiveSyncOnce({ db: test.db, config, gateway, llmClient, nowImpl: () => NOW_MS }, { skipClips: true });
+    const config = loadArchiveSyncConfig({
+      BILI_GATEWAY_URL: "https://gateway.example.com",
+      BILI_GATEWAY_TOKEN: "gw-token",
+      AVAILABILITY_BATCH_SIZE: "1",
+    });
+    expect(config.disableClips).toBe(true);
+    const report = await runArchiveSyncOnce({ db: test.db, config, gateway, llmClient, nowImpl: () => NOW_MS }, { skipClips: false });
 
     expect(report.status).toBe("succeeded");
     expect(report.streamsPrepared).toHaveLength(1);
+    expect(report.clipsPrepared).toEqual([]);
+    expect(gatewayPaths.some(path => path.startsWith("/api/bili/up/902/"))).toBe(false);
+    expect(availabilityRequests).toEqual([["BV1arch00001"]]);
     expect(report.availability).toMatchObject({ totalTargets: 1, checked: 1, active: 1, broken: 0, reported: true });
+    expect(test.sqlite.prepare("SELECT availability, last_checked_at FROM clips WHERE id = 'c1'").get())
+      .toEqual({ availability: "active", last_checked_at: null });
 
     const streamRow = test.sqlite.prepare("SELECT * FROM streams WHERE external_live_id = 'live-20260415-1'").get() as Record<string, unknown>;
     expect(streamRow).toMatchObject({ status: "draft", title: "午间一起看测试" });

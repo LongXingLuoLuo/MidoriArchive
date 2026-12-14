@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { normalizeBilibiliUid, normalizeBvid } from "@/shared/bilibili";
+import { CLIPS_ENABLED } from "@/shared/features";
 import { parseTimelineText } from "@/shared/timelineParser";
 import {
   isGameCategory,
@@ -128,13 +129,13 @@ const CONTEXT_SCENARIOS: ReadonlyArray<{
   {
     type: "report_broken",
     label: "报失效",
-    hint: "录播或切片无法播放",
+    hint: CLIPS_ENABLED ? "录播或切片无法播放" : "录播无法播放",
     icon: AlertTriangle,
   },
   {
     type: "add_source",
-    label: "补录播 / 切片",
-    hint: "补充遗漏的 B 站视频",
+    label: CLIPS_ENABLED ? "补录播 / 切片" : "补充录播",
+    hint: CLIPS_ENABLED ? "补充遗漏的 B 站视频" : "补充遗漏的场次录播",
     icon: PlusCircle,
   },
   {
@@ -414,6 +415,9 @@ export function FeedbackDialog({
   const [addSourceKind, setAddSourceKind] = useState<"stream_video" | "clip">(
     "stream_video",
   );
+  const effectiveAddSourceKind: "stream_video" | "clip" = CLIPS_ENABLED
+    ? addSourceKind
+    : "stream_video";
   const [addSourceStreamId, setAddSourceStreamId] = useState<string>("");
   const [addSourceBvid, setAddSourceBvid] = useState("");
 
@@ -479,17 +483,19 @@ export function FeedbackDialog({
           });
         }
       }
-      for (const clip of context.detail.clips) {
-        if (clip.availability !== "active") continue;
-        items.push({
-          key: `clip:${clip.id}`,
-          targetKind: "clip",
-          bvid: clip.bvid,
-          title: clip.title,
-          uploaderName: clip.uploaderName,
-          streamId: clip.streamId,
-          meta: "相关切片",
-        });
+      if (CLIPS_ENABLED) {
+        for (const clip of context.detail.clips) {
+          if (clip.availability !== "active") continue;
+          items.push({
+            key: `clip:${clip.id}`,
+            targetKind: "clip",
+            bvid: clip.bvid,
+            title: clip.title,
+            uploaderName: clip.uploaderName,
+            streamId: clip.streamId,
+            meta: "相关切片",
+          });
+        }
       }
       return items;
     }
@@ -509,17 +515,19 @@ export function FeedbackDialog({
           meta: partLabel ? `完整录播 · ${partLabel}` : "完整录播",
         });
       }
-      for (const clip of context.detail.clips) {
-        if (clip.availability !== "active") continue;
-        items.push({
-          key: `clip:${clip.id}`,
-          targetKind: "clip",
-          bvid: clip.bvid,
-          title: clip.title,
-          uploaderName: clip.uploaderName,
-          streamId: context.detail.id,
-          meta: "相关切片",
-        });
+      if (CLIPS_ENABLED) {
+        for (const clip of context.detail.clips) {
+          if (clip.availability !== "active") continue;
+          items.push({
+            key: `clip:${clip.id}`,
+            targetKind: "clip",
+            bvid: clip.bvid,
+            title: clip.title,
+            uploaderName: clip.uploaderName,
+            streamId: context.detail.id,
+            meta: "相关切片",
+          });
+        }
       }
       return items;
     }
@@ -603,7 +611,9 @@ export function FeedbackDialog({
 
     if (context.kind === "work") {
       setAddSourceKind(
-        context.detail.streams.length > 0 ? "stream_video" : "clip",
+        !CLIPS_ENABLED || context.detail.streams.length > 0
+          ? "stream_video"
+          : "clip",
       );
       setAddSourceStreamId(context.detail.streams[0]?.streamId ?? "");
       setProgressStreamId(
@@ -864,7 +874,12 @@ export function FeedbackDialog({
         (item) => item.key === selectedSourceKey,
       );
       if (!selected) {
-        return { ok: false, error: "请选择要上报失效的录播或切片" };
+        return {
+          ok: false,
+          error: CLIPS_ENABLED
+            ? "请选择要上报失效的录播或切片"
+            : "请选择要上报失效的录播",
+        };
       }
       return {
         ok: true,
@@ -894,7 +909,7 @@ export function FeedbackDialog({
       }
       let targetStreamId: string | null = baseStreamId ?? null;
       if (context.kind === "work") {
-        if (addSourceKind === "stream_video") {
+        if (effectiveAddSourceKind === "stream_video") {
           if (!addSourceStreamId) {
             return {
               ok: false,
@@ -918,7 +933,7 @@ export function FeedbackDialog({
           payload: {
             ...baseCommon,
             bvid: normalized,
-            targetKind: addSourceKind,
+            targetKind: effectiveAddSourceKind,
           },
         },
         contextLabel: defaultContextLabel,
@@ -1522,12 +1537,16 @@ export function FeedbackDialog({
                 ) : contextType === "report_broken" ? (
                   <div className="space-y-3">
                     <span className="block text-xs font-medium text-ink-secondary">
-                      选择已失效的录播或切片
+                      {CLIPS_ENABLED
+                        ? "选择已失效的录播或切片"
+                        : "选择已失效的录播"}
                     </span>
                     {reportableSources.length === 0 ? (
                       <div className="rounded-control border border-dashed border-line bg-surface-muted/40 p-4 text-center space-y-2">
                         <p className="text-xs text-ink-secondary">
-                          当前没有可上报的可用录播或切片。
+                          {CLIPS_ENABLED
+                            ? "当前没有可上报的可用录播或切片。"
+                            : "当前没有可上报的可用录播。"}
                         </p>
                         <Button
                           type="button"
@@ -1540,7 +1559,11 @@ export function FeedbackDialog({
                             strokeWidth={1.75}
                             aria-hidden="true"
                           />
-                          <span>去补充新录播 / 切片</span>
+                          <span>
+                            {CLIPS_ENABLED
+                              ? "去补充新录播 / 切片"
+                              : "去补充新录播"}
+                          </span>
                         </Button>
                       </div>
                     ) : (
@@ -1570,18 +1593,20 @@ export function FeedbackDialog({
                             >
                               <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex items-center gap-1.5 min-w-0">
-                                  <Badge
-                                    variant={
-                                      source.targetKind === "clip"
-                                        ? "outline"
-                                        : "default"
-                                    }
-                                    className="shrink-0"
-                                  >
-                                    {source.targetKind === "clip"
-                                      ? "切片"
-                                      : "录播"}
-                                  </Badge>
+                                  {CLIPS_ENABLED && (
+                                    <Badge
+                                      variant={
+                                        source.targetKind === "clip"
+                                          ? "outline"
+                                          : "default"
+                                      }
+                                      className="shrink-0"
+                                    >
+                                      {source.targetKind === "clip"
+                                        ? "切片"
+                                        : "录播"}
+                                    </Badge>
+                                  )}
                                   <span className="text-xs font-medium text-ink truncate">
                                     {source.title}
                                   </span>
@@ -1612,37 +1637,39 @@ export function FeedbackDialog({
                   </div>
                 ) : contextType === "add_source" ? (
                   <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-medium text-ink-secondary">
-                        补充来源类型
-                      </span>
-                      <div className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-muted/70 p-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setAddSourceKind("stream_video")}
-                          className={cn(
-                            "h-7 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring",
-                            addSourceKind === "stream_video"
-                              ? "bg-surface text-ink shadow-card"
-                              : "text-ink-secondary hover:text-ink",
-                          )}
-                        >
-                          完整录播
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAddSourceKind("clip")}
-                          className={cn(
-                            "h-7 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring",
-                            addSourceKind === "clip"
-                              ? "bg-surface text-ink shadow-card"
-                              : "text-ink-secondary hover:text-ink",
-                          )}
-                        >
-                          相关切片
-                        </button>
+                    {CLIPS_ENABLED && (
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-medium text-ink-secondary">
+                          补充来源类型
+                        </span>
+                        <div className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-muted/70 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setAddSourceKind("stream_video")}
+                            className={cn(
+                              "h-7 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring",
+                              effectiveAddSourceKind === "stream_video"
+                                ? "bg-surface text-ink shadow-card"
+                                : "text-ink-secondary hover:text-ink",
+                            )}
+                          >
+                            完整录播
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAddSourceKind("clip")}
+                            className={cn(
+                              "h-7 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors duration-150 ui-focus-ring",
+                              effectiveAddSourceKind === "clip"
+                                ? "bg-surface text-ink shadow-card"
+                                : "text-ink-secondary hover:text-ink",
+                            )}
+                          >
+                            相关切片
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {context.kind === "work" && (
                       <div className="space-y-1.5">
@@ -1650,7 +1677,7 @@ export function FeedbackDialog({
                           htmlFor={`${idPrefix}-add-stream`}
                           className="block text-xs font-medium text-ink-secondary"
                         >
-                          {addSourceKind === "stream_video" ? (
+                          {effectiveAddSourceKind === "stream_video" ? (
                             <>
                               关联直播场次{" "}
                               <span className="text-status-danger">*</span>
@@ -1661,15 +1688,19 @@ export function FeedbackDialog({
                         </label>
                         {context.detail.streams.length === 0 ? (
                           <p className="text-xs text-ink-muted rounded-control border border-line bg-surface-muted/40 px-3 py-2">
-                            {addSourceKind === "stream_video"
-                              ? "该作品暂未关联直播场次，无法直接提交场次录播；可切换为「相关切片」或使用页脚「反馈与协助」提交漏场提醒。"
+                            {effectiveAddSourceKind === "stream_video"
+                              ? CLIPS_ENABLED
+                                ? "该作品暂未关联直播场次，无法直接提交场次录播；可切换为「相关切片」或使用页脚「反馈与协助」提交漏场提醒。"
+                                : "该作品暂未关联直播场次，暂无法直接提交场次录播；可使用页脚「反馈与协助」提交漏场提醒。"
                               : "该作品暂未关联直播场次，切片将直接关联到当前作品。"}
                           </p>
                         ) : (
                           <Select
                             value={
                               addSourceStreamId ||
-                              (addSourceKind === "clip" ? SENTINEL_NONE : "")
+                              (effectiveAddSourceKind === "clip"
+                                ? SENTINEL_NONE
+                                : "")
                             }
                             onValueChange={(val) =>
                               setAddSourceStreamId(
@@ -1681,7 +1712,7 @@ export function FeedbackDialog({
                               <SelectValue placeholder="请选择对应的直播场次" />
                             </SelectTrigger>
                             <SelectContent className="z-[70]">
-                              {addSourceKind === "clip" && (
+                              {effectiveAddSourceKind === "clip" && (
                                 <SelectItem value={SENTINEL_NONE}>
                                   不指定具体场次（直接关联本作品）
                                 </SelectItem>
@@ -2014,7 +2045,9 @@ export function FeedbackDialog({
                         {chapterVideos.length === 0 ? (
                           context.kind === "stream" ? (
                             <p className="text-xs text-ink-muted rounded-control border border-line bg-surface-muted/40 px-3 py-2">
-                              本场暂无录播稿件，可先切换到「补录播 / 切片」补充录播。
+                              {CLIPS_ENABLED
+                                ? "本场暂无录播稿件，可先切换到「补录播 / 切片」补充录播。"
+                                : "本场暂无录播稿件，可先切换到「补充录播」补充录播。"}
                             </p>
                           ) : null
                         ) : (

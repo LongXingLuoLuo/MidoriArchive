@@ -275,7 +275,12 @@ describe("TrackerOps config encryption, remote ops proxy & live sync", () => {
     const test = createTestDb();
     try {
       const env = { db: test.db, sqlite: test.sqlite, SESSION_SECRET: "test-session-secret-0123456789" };
-      await saveArchiveSyncSettings(test.db, { gatewayUrl: "https://gw.example.com/" }, env);
+      const archiveSync = await saveArchiveSyncSettings(test.db, {
+        gatewayUrl: "https://gw.example.com/",
+        disableClips: false,
+      }, env);
+      expect(archiveSync.runtime.disableClips).toBe(true);
+      expect(archiveSync.view.disableClips).toBe(true);
 
       const saved = await saveTrackerOpsConfig(test.db, env, {
         adminApiToken: "super-admin-token-9999",

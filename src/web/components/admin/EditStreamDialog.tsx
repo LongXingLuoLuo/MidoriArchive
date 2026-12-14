@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
 getUnresolvedWorkReasonLabel,
 parseStreamAiDraft
@@ -374,7 +375,7 @@ export function EditStreamDialog({
     window.requestAnimationFrame(() => {
       if (target === "works") {
         workSearchInputRef.current?.focus();
-      } else if (target === "videos") {
+      } else if (target === "videos" || (!CLIPS_ENABLED && target === "clips")) {
         bvidTextareaRef.current?.focus();
       } else if (target === "clips") {
         clipTextareaRef.current?.focus();
@@ -407,11 +408,7 @@ export function EditStreamDialog({
       setWorkSearchFocused(false);
       setActiveWorkSuggestionIndex(0);
       setRightTab(
-        initialBvid
-          ? "videos"
-          : initialFocus === "clips"
-            ? "clips"
-            : "videos",
+        CLIPS_ENABLED && !initialBvid && initialFocus === "clips" ? "clips" : "videos",
       );
       setBvidInput(initialBvid ?? "");
       setPartIndexInput("");
@@ -2602,27 +2599,70 @@ export function EditStreamDialog({
 
               {/* 右栏 · 顶部固定 Tab 栏 + 录播源 / 相关切片独立面板 */}
               <div className="min-w-0 border-t border-line lg:border-t-0 lg:border-l lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden">
-                {/* 顶部固定下划线 Tab 栏 */}
-                <div
-                  role="tablist"
-                  aria-label="切换录播源与相关切片"
-                  className="shrink-0 flex items-center gap-4 border-b border-line px-5 pt-3.5 sm:px-6"
-                >
-                  <button
-                    id="edit-stream-tab-videos"
-                    type="button"
-                    role="tab"
-                    aria-selected={rightTab === "videos"}
-                    aria-controls="edit-stream-panel-videos"
-                    onClick={() => setRightTab("videos")}
-                    className={cn(
-                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                      rightTab === "videos"
-                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
-                        : "text-ink-muted hover:text-ink font-normal",
-                    )}
+                {CLIPS_ENABLED ? (
+                  <div
+                    role="tablist"
+                    aria-label="切换录播源与相关切片"
+                    className="shrink-0 flex items-center gap-4 border-b border-line px-5 pt-3.5 sm:px-6"
                   >
+                    <button
+                      id="edit-stream-tab-videos"
+                      type="button"
+                      role="tab"
+                      aria-selected={rightTab === "videos"}
+                      aria-controls="edit-stream-panel-videos"
+                      onClick={() => setRightTab("videos")}
+                      className={cn(
+                        "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                        rightTab === "videos"
+                          ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                          : "text-ink-muted hover:text-ink font-normal",
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>录播源</span>
+                        <span className="text-[11px] font-mono tabular-nums text-ink-muted font-normal">
+                          {stream.videos.length}
+                        </span>
+                        {missingGroups.length > 0 ? (
+                          <span
+                            title="存在缺段录播"
+                            aria-label="存在缺段录播"
+                            className="size-1.5 rounded-full bg-status-warn shrink-0"
+                          />
+                        ) : null}
+                      </span>
+                    </button>
+
+                    <button
+                      id="edit-stream-tab-clips"
+                      type="button"
+                      role="tab"
+                      aria-selected={rightTab === "clips"}
+                      aria-controls="edit-stream-panel-clips"
+                      onClick={() => {
+                        setRightTab("clips");
+                        setBvidError(null);
+                      }}
+                      className={cn(
+                        "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
+                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                        rightTab === "clips"
+                          ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
+                          : "text-ink-muted hover:text-ink font-normal",
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>相关切片</span>
+                        <span className="text-[11px] font-mono tabular-nums text-ink-muted font-normal">
+                          {stream.clips.length}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <h2 className="shrink-0 border-b border-line px-5 py-3.5 text-[13px] font-semibold text-ink sm:px-6">
                     <span className="inline-flex items-center gap-1.5">
                       <span>录播源</span>
                       <span className="text-[11px] font-mono tabular-nums text-ink-muted font-normal">
@@ -2636,41 +2676,15 @@ export function EditStreamDialog({
                         />
                       ) : null}
                     </span>
-                  </button>
-
-                  <button
-                    id="edit-stream-tab-clips"
-                    type="button"
-                    role="tab"
-                    aria-selected={rightTab === "clips"}
-                    aria-controls="edit-stream-panel-clips"
-                    onClick={() => {
-                      setRightTab("clips");
-                      setBvidError(null);
-                    }}
-                    className={cn(
-                      "relative pb-2.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150",
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                      rightTab === "clips"
-                        ? "text-ink font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent"
-                        : "text-ink-muted hover:text-ink font-normal",
-                    )}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <span>相关切片</span>
-                      <span className="text-[11px] font-mono tabular-nums text-ink-muted font-normal">
-                        {stream.clips.length}
-                      </span>
-                    </span>
-                  </button>
-                </div>
+                  </h2>
+                )}
 
                 {/* 面板 ①：录播源（顶部表单固定 + 下方列表独立滚动） */}
-                {rightTab === "videos" ? (
+                {!CLIPS_ENABLED || rightTab === "videos" ? (
                   <div
-                    id="edit-stream-panel-videos"
-                    role="tabpanel"
-                    aria-labelledby="edit-stream-tab-videos"
+                    id={CLIPS_ENABLED ? "edit-stream-panel-videos" : undefined}
+                    role={CLIPS_ENABLED ? "tabpanel" : undefined}
+                    aria-labelledby={CLIPS_ENABLED ? "edit-stream-tab-videos" : undefined}
                     className="min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden"
                   >
                     <form

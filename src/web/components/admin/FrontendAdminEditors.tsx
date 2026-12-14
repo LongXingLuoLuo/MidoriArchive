@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import { useEffect, useState } from "react";
 import { siteConfig } from "@/config/site.config";
 import { isGameCategory, type ClipDto, type StreamDetailDto, type StreamVideoDto, type WorkDto } from "@/shared/types";
@@ -41,7 +42,7 @@ export function WorkEditorHost({ workId, mode, onClose, onWorkUpdated, onClipsCh
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!workId || !mode) return;
+    if (!workId || !mode || (!CLIPS_ENABLED && mode === "clips")) return;
     const controller = new AbortController();
     setWork(null);
     setError(null);
@@ -52,7 +53,7 @@ export function WorkEditorHost({ workId, mode, onClose, onWorkUpdated, onClipsCh
     });
     return () => controller.abort();
   }, [workId, mode, retry]);
-  if (!workId || !mode) return null;
+  if (!workId || !mode || (!CLIPS_ENABLED && mode === "clips")) return null;
   if (!work || work.id !== workId) return <LoadModal open error={error} onClose={onClose} onRetry={() => setRetry((n) => n + 1)} />;
   const updated = (value: WorkDto) => { setWork(value); onWorkUpdated(value); };
   const saved = (value: WorkDto) => { toast.success("作品已更新"); updated(value); };

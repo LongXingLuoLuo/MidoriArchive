@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Clock, Loader2, Pencil, Video, VideoOff } from "lucide-react";
 import { useSearchParams } from "react-router";
+import { CLIPS_ENABLED } from "@/shared/features";
 import type {
   PublicStreamActivityDayDto,
   PublicStreamDetailDto,
@@ -804,7 +805,11 @@ export function StreamsPage() {
                             className="pointer-events-none hidden sm:block absolute -left-5 top-5 size-[11px] rounded-full border-2 border-line-strong bg-canvas transition-colors duration-150 group-hover/timeline-item:border-accent group-hover/timeline-item:bg-accent group-focus-within/timeline-item:border-accent group-focus-within/timeline-item:bg-accent"
                           />
                           <StreamTimelineCard
-                            stream={stream}
+                            stream={
+                              CLIPS_ENABLED
+                                ? stream
+                                : { ...stream, clipCount: 0 }
+                            }
                             priority={groupIndex === 0 && itemIndex < 3}
                             onOpenDetail={openStreamDetail}
                             headerAction={
@@ -909,7 +914,9 @@ export function StreamsPage() {
                 })),
                 activeVideoCount: updated.videos.filter((video) => video.availability === "active").length,
                 totalVideoCount: updated.videos.length,
-                clipCount: updated.clips.filter((clip) => clip.availability === "active").length,
+                clipCount: CLIPS_ENABLED
+                  ? updated.clips.filter((clip) => clip.availability === "active").length
+                  : 0,
                 firstVideoCoverUrl: updated.videos[0]?.coverUrl ?? null,
               }));
               if (activeStreamId === updated.id) {

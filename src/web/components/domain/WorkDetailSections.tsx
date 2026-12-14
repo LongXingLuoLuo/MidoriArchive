@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import { ArrowUpDown, ArrowUpRight, Scissors } from "lucide-react";
 import { Link } from "react-router";
 import { getWorkStatusLabel, siteConfig } from "@/config/site.config";
+import { CLIPS_ENABLED } from "@/shared/features";
 import {
   isGameCategory,
   type PublicWorkDetailDto,
@@ -319,20 +320,28 @@ export function WorkDetailStreamsAndClips({
   const streamBatchSize = variant === "dialog" ? 16 : 32;
 
   const idBase = useId();
+  const streamsHeadingId = `${idBase}-heading-streams`;
   const streamsTabId = `${idBase}-tab-streams`;
   const clipsTabId = `${idBase}-tab-clips`;
   const streamsPanelId = `${idBase}-panel-streams`;
   const clipsPanelId = `${idBase}-panel-clips`;
+  const normalizedDefaultTab: WorkDetailTab = CLIPS_ENABLED
+    ? defaultTab
+    : "streams";
 
   const [panelState, setPanelState] = useState<WorkDetailPanelState>(() => ({
     workId: work.id,
-    tab: defaultTab,
+    tab: normalizedDefaultTab,
     sortOrder: "asc",
     visibleStreamCount: streamBatchSize,
   }));
 
   const isSameWork = panelState.workId === work.id;
-  const activeTab: WorkDetailTab = isSameWork ? panelState.tab : defaultTab;
+  const activeTab: WorkDetailTab = CLIPS_ENABLED
+    ? isSameWork
+      ? panelState.tab
+      : normalizedDefaultTab
+    : "streams";
   const sortOrder: "asc" | "desc" = isSameWork ? panelState.sortOrder : "asc";
   const visibleStreamCount = isSameWork
     ? panelState.visibleStreamCount
@@ -470,6 +479,38 @@ export function WorkDetailStreamsAndClips({
       )}
     </div>
   );
+
+  if (!CLIPS_ENABLED) {
+    return (
+      <section
+        aria-labelledby={streamsHeadingId}
+        className={cn("min-w-0 space-y-3", className)}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5 min-h-8">
+          <div className="flex items-center gap-2 min-w-0">
+            <HeadingTag
+              id={streamsHeadingId}
+              className={cn(
+                "font-semibold tracking-tight text-ink",
+                variant === "page" ? "text-[15px]" : "text-sm",
+              )}
+            >
+              {streamsLabel}
+            </HeadingTag>
+            {streams.length > 0 && (
+              <Badge variant="default" className="tabular-nums">
+                {streams.length} 场
+              </Badge>
+            )}
+          </div>
+
+          {sortButton}
+        </div>
+
+        {streamsContent}
+      </section>
+    );
+  }
 
   return (
     <div className={cn("min-w-0 space-y-3.5", className)}>

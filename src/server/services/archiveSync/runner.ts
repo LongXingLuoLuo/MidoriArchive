@@ -1,7 +1,8 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, count, desc, eq, gte } from "drizzle-orm";
+import { CLIPS_ENABLED } from "../../../shared/features";
 import type { IngestJobStatus } from "../../../shared/types";
 import type { DbClient } from "../../db";
-import { liveSessions } from "../../db/schema";
+import { clips, liveSessions } from "../../db/schema";
 import { applyAvailabilityUpdates, getAvailabilityTargets, getIngestContext, resolveIngestWorks } from "../ingestReadResolve";
 import { applyIngestSync, type IngestSyncClipInput, type IngestSyncStreamInput } from "../ingestSync";
 import { BiliGatewayClient, BiliGatewayRiskControlError } from "./biliGatewayClient";
@@ -85,7 +86,11 @@ async function runAvailabilityViaGateway(
     summary.riskControlTriggered = true;
     return summary;
   }
-  const { items } = await getAvailabilityTargets(db, { limit: options.batchSize });
+  // The shared selector limits mixed targets before filtering by kind here.
+  // Allow room for historical clips so they cannot crowd recordings out of a batch.
+  const skippedClipCount = CLIPS_ENABLED ? 0 : db.select({ total: count() }).from(clips).get()!.total;
+  const targets = await getAvailabilityTargets(db, { limit: options.batchSize + skippedClipCount });
+  const items = CLIPS_ENABLED ? targets.items : targets.items.filter(item => item.kind === "video").slice(0, options.batchSize);
   summary.totalTargets = items.length;
   if (!items.length) return summary;
 
@@ -352,7 +357,7 @@ export async function runArchiveSyncOnce(
       });
     }
 
-    const shouldSkipClips = options.skipClips ?? config.disableClips;
+    const shouldSkipClips = !CLIPS_ENABLED || (options.skipClips ?? config.disableClips);
     if (!shouldSkipClips && !gateway.isGlobalCircuitOpen()) {
       const found = await discoverClipCandidates(gateway, context, db, {
         nowMs,

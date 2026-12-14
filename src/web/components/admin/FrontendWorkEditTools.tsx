@@ -1,3 +1,4 @@
+import { CLIPS_ENABLED } from "@/shared/features";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, MoreHorizontal, Pencil } from "lucide-react";
 import { getWorkStatusLabel } from "@/config/site.config";
@@ -20,7 +21,7 @@ export function useFrontendWorkEditors(callbacks: FrontendWorkEditorCallbacks) {
   const [workEditor, setWorkEditor] = useState<{ id: string; mode: WorkEditorMode } | null>(null);
   const [streamId, setStreamId] = useState<string | null>(null);
   return {
-    openWork: (id: string, mode: WorkEditorMode) => { if (canEdit) setWorkEditor({ id, mode }); },
+    openWork: (id: string, mode: WorkEditorMode) => { if (canEdit && (CLIPS_ENABLED || mode !== "clips")) setWorkEditor({ id, mode }); },
     openStream: (id: string) => { if (canEdit) setStreamId(id); },
     hosts: canEdit ? <Suspense fallback={null}>
       {workEditor && <WorkEditorHost workId={workEditor.id} mode={workEditor.mode} onClose={() => setWorkEditor(null)} onWorkUpdated={callbacks.onWorkUpdated} onClipsChanged={() => callbacks.onStructuralChange?.()} />}
@@ -48,7 +49,7 @@ export function WorkEditMenu({ work, onOpen, compact = false }: Pick<EditProps, 
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="z-[70]">
-      {modes.map(({ mode, label }) => <DropdownMenuItem key={mode} onSelect={() => onOpen(work.id, mode)}>{label}</DropdownMenuItem>)}
+      {modes.filter(({ mode }) => CLIPS_ENABLED || mode !== "clips").map(({ mode, label }) => <DropdownMenuItem key={mode} onSelect={() => onOpen(work.id, mode)}>{label}</DropdownMenuItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, Film, MessageSquarePlus } from "lucide-react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { CLIPS_ENABLED } from "@/shared/features";
 import { isGameCategory } from "@/shared/types";
 import {
   FavoriteWorkButton,
@@ -8,6 +9,7 @@ import {
   RecordingCardSkeleton,
   WorkDetailHeaderSummary,
   WorkDetailStreamsAndClips,
+  type WorkDetailTab,
 } from "@/web/components/domain";
 import { StateView } from "@/web/components/domain/StateView";
 import { Button, Skeleton } from "@/web/components/ui";
@@ -40,11 +42,14 @@ function WorkDetailSkeleton() {
 
 export function WorkDetailPage() {
   const { slug = "" } = useParams();
+  const [searchParams] = useSearchParams();
   const location = useLocation();
   const { detail, loading, notFound, error, retry, patchWork } = usePublicWorkDetail(slug || null);
   const { canEdit, editMode } = useAdminEditMode();
   const editors = useFrontendWorkEditors({ onWorkUpdated: patchWork, onStructuralChange: retry });
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const defaultTab: WorkDetailTab =
+    CLIPS_ENABLED && searchParams.get("tab") === "clips" ? "clips" : "streams";
 
   if (loading) {
     return (
@@ -98,7 +103,7 @@ export function WorkDetailPage() {
   const backLabel = isGame ? "返回游戏库" : "返回影音库";
 
   return (
-    <><div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 space-y-7">
+    <><div className={CLIPS_ENABLED ? "max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 space-y-7" : "max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 min-w-0 space-y-6"}>
       <div className="flex items-center justify-between gap-3">
         <Link
           to={resolvedBackTo}
@@ -132,8 +137,8 @@ export function WorkDetailPage() {
           {canEdit && <WorkEditMenu work={work} onOpen={editors.openWork} />}
         </div>
       </div>
-      <WorkDetailHeaderSummary work={work} clipCount={clips.length} variant="page" editControls={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={patchWork} onOpen={editors.openWork} detail /> : undefined} />
-      <WorkDetailStreamsAndClips detail={detail} headingLevel="h2" onEditStream={canEdit && editMode ? editors.openStream : undefined} />
+      <WorkDetailHeaderSummary work={work} clipCount={CLIPS_ENABLED ? clips.length : undefined} variant="page" editControls={canEdit && editMode ? <WorkQuickControls work={work} onWorkUpdated={patchWork} onOpen={editors.openWork} detail /> : undefined} />
+      <WorkDetailStreamsAndClips detail={detail} headingLevel="h2" defaultTab={defaultTab} onEditStream={canEdit && editMode ? editors.openStream : undefined} />
     </div>
     <FeedbackDialog
       open={feedbackOpen}
