@@ -1,8 +1,45 @@
 import { expect, it } from "bun:test";
 import { createTestDb } from "./helpers/testDb";
-import { readFileSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
+import { createDb, runMigrations } from "../src/server/db";
+
+it("migrates both legacy tracked UP roles without changing other fields and runs only once", () => {
+  const directory = join(process.cwd(), "drizzle");
+  const previous = mkdtempSync(join(tmpdir(), "tracked-up-migrations-"));
+  const migration = "0011_tracked_up_roles";
+  const sqlite = new Database(":memory:");
+  try {
+    const journal = JSON.parse(readFileSync(join(directory, "meta", "_journal.json"), "utf8"));
+    const entries = journal.entries.filter((entry: { tag: string }) => entry.tag < migration);
+    mkdirSync(join(previous, "meta"));
+    writeFileSync(join(previous, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+    for (const { tag } of entries) copyFileSync(join(directory, tag + ".sql"), join(previous, tag + ".sql"));
+
+    const db = createDb(sqlite);
+    runMigrations(db, previous);
+    sqlite.exec(`
+      INSERT INTO tracked_ups (uid, name, avatar_url, role, is_active, show_in_thanks, created_at, updated_at)
+      VALUES ('101', 'Archive', 'https://example.com/a.jpg', 'archiver', 1, 0, 't1', 't2'),
+             ('102', 'Clips', NULL, 'clipper', 0, 1, 't3', 't4');
+    `);
+    const select = sqlite.query("SELECT * FROM tracked_ups ORDER BY uid");
+    const before = select.all() as Array<Record<string, unknown> & { role: string }>;
+    const expected = before.map(({ role, ...row }) => ({ ...row, roles_json: JSON.stringify([role]) }));
+    runMigrations(db, directory);
+    expect(select.all()).toEqual(expected);
+    const history = sqlite.query("SELECT * FROM __drizzle_migrations ORDER BY id").all();
+    expect(history).toHaveLength(entries.length + 1);
+    runMigrations(db, directory);
+    expect(select.all()).toEqual(expected);
+    expect(sqlite.query("SELECT * FROM __drizzle_migrations ORDER BY id").all()).toEqual(history);
+  } finally {
+    sqlite.close();
+    rmSync(previous, { recursive: true, force: true });
+  }
+});
 
 it("maps historical work statuses and preserves valid statuses", () => {
   const sqlite = new Database(":memory:");

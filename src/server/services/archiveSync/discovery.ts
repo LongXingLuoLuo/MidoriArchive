@@ -9,6 +9,28 @@ import { extractChapterNotesCandidate } from "./timeline";
 import type { BiliSeasonSeriesItem, BiliVideoCandidate, BiliVideoDetail, ChapterNotesRawPayload } from "./types";
 
 export type IngestContextData = Awaited<ReturnType<typeof getIngestContext>>;
+
+export interface DiscoveryGatewayCache {
+  upCollections: Map<string, BiliSeasonSeriesItem[]>;
+  collectionVideos: Map<string, BiliVideoCandidate[]>;
+  upVideos: Map<string, BiliVideoCandidate[]>;
+}
+
+export function createDiscoveryGatewayCache(): DiscoveryGatewayCache {
+  return { upCollections: new Map(), collectionVideos: new Map(), upVideos: new Map() };
+}
+
+async function fetchCached<T>(cache: Map<string, T[]> | undefined, key: string, fetch: () => Promise<T[]>): Promise<T[]> {
+  const cached = cache?.get(key);
+  if (cached) return cached;
+  const items = await fetch();
+  cache?.set(key, items);
+  return items;
+}
+
+const archiveCollectionPattern = /录播|回放|一起看/i;
+const clipCollectionPattern = /切片|精华|名场面|歌切|clip/i;
+
 export interface DiscoveredArchive {
   candidate: BiliVideoCandidate;
   detail: BiliVideoDetail;
@@ -96,23 +118,37 @@ async function collections(
   uid: string,
   filter: (item: BiliSeasonSeriesItem) => boolean,
   since: number,
+  cache?: DiscoveryGatewayCache,
 ): Promise<{ relevant: number; items: BiliVideoCandidate[] }> {
-  const list = (await gateway.getUpCollections(uid)).filter(filter);
+  const list = (await fetchCached(cache?.upCollections, uid, () => gateway.getUpCollections(uid))).filter(filter);
   const items: BiliVideoCandidate[] = [];
   for (const item of list) {
-    items.push(...(await pages(page => gateway.getCollectionVideos(uid, item.kind, item.id, page), 2, since, false)));
+    const videos = await pages(
+      page => fetchCached(cache?.collectionVideos, `${uid}:${item.kind}:${item.id}:${page}`, () => gateway.getCollectionVideos(uid, item.kind, item.id, page)),
+      2,
+      since,
+      false,
+    );
+    items.push(...videos);
   }
   return { relevant: list.length, items };
 }
 
-async function space(gateway: BiliGatewayClient, uid: string, since: number) {
-  return pages(page => gateway.getUpVideos(uid, page), 2, since, false);
+async function space(gateway: BiliGatewayClient, uid: string, since: number, cache?: DiscoveryGatewayCache) {
+  return pages(page => fetchCached(cache?.upVideos, `${uid}:${page}`, () => gateway.getUpVideos(uid, page)), 2, since, false);
 }
 
 export async function discoverArchiveCandidates(
   gateway: BiliGatewayClient,
   context: IngestContextData,
-  options: { nowMs: number; lookbackDays: number; hasValidCookie: boolean; streamerAliases?: string[]; skipDetailBvids?: Set<string> },
+  options: {
+    nowMs: number;
+    lookbackDays: number;
+    hasValidCookie: boolean;
+    streamerAliases?: string[];
+    skipDetailBvids?: Set<string>;
+    cache?: DiscoveryGatewayCache;
+  },
 ): Promise<{ archives: DiscoveredArchive[]; warnings: string[] }> {
   const warnings: string[] = [];
   const candidates = new Map<string, BiliVideoCandidate>();
@@ -124,12 +160,18 @@ export async function discoverArchiveCandidates(
   );
   const hasName = (title: string) => names.some(name => title.toLowerCase().includes(name));
 
-  for (const up of context.trackedUps.filter(up => up.role === "archiver" && !blockUids.has(up.uid))) {
+  for (const up of context.trackedUps.filter(up => up.roles.includes("archiver") && !blockUids.has(up.uid))) {
     try {
-      const found = await collections(gateway, up.uid, item => hasName(item.name) || /录播|回放|直播|一起看/i.test(item.name), since);
-      const items = [...found.items];
+      const found = await collections(
+        gateway,
+        up.uid,
+        item => /录播|回放|直播|一起看/i.test(item.name) || (hasName(item.name) && !clipCollectionPattern.test(item.name)),
+        since,
+        options.cache,
+      );
+      const items = found.items.filter(item => item.durationSec === 0 || item.durationSec >= 600);
       if (!found.relevant || (options.hasValidCookie && !items.length)) {
-        const fallback = await space(gateway, up.uid, since);
+        const fallback = await space(gateway, up.uid, since, options.cache);
         items.push(
           ...fallback.filter(
             item =>
@@ -201,6 +243,7 @@ export async function discoverClipCandidates(
     streamerAliases?: string[];
     maxBackfillWorks?: number;
     skipDetailBvids?: Set<string>;
+    cache?: DiscoveryGatewayCache;
   },
 ): Promise<{ clips: DiscoveredClip[]; scannedBackfillWorks: Array<{ workId: string; clipsFound: number }>; warnings: string[] }> {
   const warnings: string[] = [];
@@ -215,18 +258,24 @@ export async function discoverClipCandidates(
 
   if (!blockUids.has(context.streamer.uid)) {
     try {
-      const found = await collections(gateway, context.streamer.uid, item => /切片|精华|名场面|歌切|clip/i.test(item.name), since);
+      const found = await collections(gateway, context.streamer.uid, item => clipCollectionPattern.test(item.name), since, options.cache);
       add(found.items.map(item => ({ ...item, isOfficial: true })));
     } catch (error) {
       warning(warnings, "official collections", error);
     }
   }
 
-  for (const up of context.trackedUps.filter(up => up.role === "clipper" && !blockUids.has(up.uid))) {
+  for (const up of context.trackedUps.filter(up => up.roles.includes("clipper") && !blockUids.has(up.uid))) {
     try {
-      const found = await collections(gateway, up.uid, () => true, since);
+      const found = await collections(
+        gateway,
+        up.uid,
+        item => !archiveCollectionPattern.test(item.name) || clipCollectionPattern.test(item.name),
+        since,
+        options.cache,
+      );
       const items = [...found.items];
-      if (!found.relevant || options.hasValidCookie) items.push(...(await space(gateway, up.uid, since)));
+      if (!found.relevant || options.hasValidCookie) items.push(...(await space(gateway, up.uid, since, options.cache)));
       add(items.map(item => ({ ...item, isTrackedClipper: true })));
     } catch (error) {
       warning(warnings, `clipper ${up.uid}`, error);

@@ -177,11 +177,11 @@ describe("GET /api/ingest/context", () => {
     insertVideo.run("v1", "valid-draft", bv(31), "active", now, now);
     insertVideo.run("v2", "valid-draft", bv(32), "active", now, now);
     insertVideo.run("v3", "empty-draft", bv(33), "broken", now, now);
-    const insertUp = test.sqlite.prepare("INSERT INTO tracked_ups (uid, name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
-    insertUp.run("201", "Active clipper", "clipper", 1, now, now);
-    insertUp.run("202", "Inactive clipper", "clipper", 0, now, now);
-    insertUp.run("203", "Blocked archiver", "archiver", 1, now, now);
-    insertUp.run("204", "Active archiver", "archiver", 1, now, now);
+    const insertUp = test.sqlite.prepare("INSERT INTO tracked_ups (uid, name, roles_json, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
+    insertUp.run("201", "Active clipper", JSON.stringify(["clipper"]), 1, now, now);
+    insertUp.run("202", "Inactive clipper", JSON.stringify(["clipper"]), 0, now, now);
+    insertUp.run("203", "Blocked archiver", JSON.stringify(["archiver"]), 1, now, now);
+    insertUp.run("204", "Active dual-role UP", JSON.stringify(["archiver", "clipper"]), 1, now, now);
     block("uid", "203");
     block("bvid", bv(39));
     const insertClip = test.sqlite.prepare(`INSERT INTO clips
@@ -202,8 +202,8 @@ describe("GET /api/ingest/context", () => {
     expect(snapshot.clipperHistoryCounts).toEqual({ "201": 2 });
     expect(snapshot.trackedUps).toHaveLength(2);
     expect(snapshot.trackedUps).toEqual(expect.arrayContaining([
-      { uid: "201", name: "Active clipper", role: "clipper" },
-      { uid: "204", name: "Active archiver", role: "archiver" },
+      { uid: "201", name: "Active clipper", roles: ["clipper"] },
+      { uid: "204", name: "Active dual-role UP", roles: ["archiver", "clipper"] },
     ]));
     expect(snapshot.works).toHaveLength(3);
     expect(snapshot.works).toEqual(expect.arrayContaining([

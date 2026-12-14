@@ -28,13 +28,14 @@ import {
 import { Link } from "react-router";
 import { DEFAULT_ABOUT_PAGE_CONFIG } from "@/config/site.config";
 import { normalizeBilibiliUid } from "@/shared/bilibili";
-import type {
-  AboutFaqItem,
-  AboutOpenDataCreditItem,
-  AboutPageConfig,
-  ContributorDto,
-  PublicAboutDto,
-  TrackedUpDto,
+import {
+  normalizeTrackedUpRoles,
+  type AboutFaqItem,
+  type AboutOpenDataCreditItem,
+  type AboutPageConfig,
+  type ContributorDto,
+  type PublicAboutDto,
+  type TrackedUpDto,
 } from "@/shared/types";
 import {
   getAboutPageSettings,
@@ -221,11 +222,14 @@ export function AboutEditorManager() {
       });
     }
     for (const up of trackedUps) {
+      const roleLabel = normalizeTrackedUpRoles(up.roles)
+        .map((role) => TRACKED_UP_ROLE_META[role].label)
+        .join(" / ");
       pushMember({
         name: up.name,
         uid: up.uid,
         avatarUrl: up.avatarUrl,
-        roleLabel: TRACKED_UP_ROLE_META[up.role].label,
+        roleLabel: roleLabel || "未配置角色",
       });
     }
     for (const c of contributors) {

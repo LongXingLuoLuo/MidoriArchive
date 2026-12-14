@@ -211,14 +211,14 @@ export interface UpdateAdminClipInput {
 
 export interface CreateTrackedUpInput {
   uid: string;
-  role: TrackedUpRole;
+  roles: TrackedUpRole[];
   name?: string;
   isActive?: boolean;
   showInThanks?: boolean;
 }
 
 export interface UpdateTrackedUpInput {
-  role?: TrackedUpRole;
+  roles?: TrackedUpRole[];
   name?: string;
   isActive?: boolean;
   showInThanks?: boolean;

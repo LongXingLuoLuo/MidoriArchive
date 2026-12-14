@@ -17,7 +17,7 @@ it("creates, synchronizes, switches and deletes tracked UPs", async () => {
   try {
     let name = "First";
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { card: { name, face: "http://example.com/a.jpg" } } })) as typeof fetch);
-    expect((await req("POST", "/tracked-ups", { uid: "123", role: "archiver" }, 201)).item).toMatchObject({ name, avatarUrl: "https://example.com/a.jpg", isActive: true, showInThanks: true });
+    expect((await req("POST", "/tracked-ups", { uid: "123", roles: ["archiver"] }, 201)).item).toMatchObject({ name, avatarUrl: "https://example.com/a.jpg", isActive: true, showInThanks: true });
     name = "Updated";
     expect((await req("POST", "/tracked-ups/123/sync")).item.name).toBe(name);
     expect((await req("PATCH", "/tracked-ups/123", { isActive: false })).item).toMatchObject({ isActive: false, showInThanks: true });
@@ -27,13 +27,30 @@ it("creates, synchronizes, switches and deletes tracked UPs", async () => {
     expect((await req("GET", "/tracked-ups")).items).toHaveLength(0);
   } finally { db.close(); }
 });
+it("creates and updates normalized roles and filters by each role", async () => {
+  const { db, req } = setup();
+  try {
+    setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { card: { name: "Up" } } })) as typeof fetch);
+    const roles = ["archiver", "clipper"];
+    await req("POST", "/tracked-ups", { uid: "123", roles: [] }, 400);
+    expect((await req("POST", "/tracked-ups", { uid: "123", roles: ["clipper", ...roles] }, 201)).item.roles).toEqual(roles);
+    await req("POST", "/tracked-ups", { uid: "124", roles: ["archiver"] }, 201);
+    expect((await req("GET", "/tracked-ups?role=archiver")).items.map((item: { uid: string }) => item.uid).sort()).toEqual(["123", "124"]);
+    expect((await req("GET", "/tracked-ups?role=clipper")).items.map((item: { uid: string }) => item.uid)).toEqual(["123"]);
+    await req("PATCH", "/tracked-ups/123", { roles: [] }, 400);
+    expect((await req("PATCH", "/tracked-ups/123", { roles: ["clipper"] })).item.roles).toEqual(["clipper"]);
+    expect((await req("GET", "/tracked-ups?role=archiver")).items.map((item: { uid: string }) => item.uid)).toEqual(["124"]);
+    expect((await req("PATCH", "/tracked-ups/123", { roles: ["clipper", "archiver", "archiver"] })).item.roles).toEqual(roles);
+    expect((await req("GET", "/tracked-ups?role=clipper")).items).toMatchObject([{ uid: "123", roles }]);
+  } finally { db.close(); }
+});
 it("blocking a UID cleans linked content but preserves works and streams", async () => {
   const { db, req } = setup();
   try {
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { title: "V", pubdate: 1, owner: { name: "Up", mid: 123 }, card: { name: "Up" }, pages: [] } })) as typeof fetch);
     const w = (await req("POST", "/works", { title: "W", category: "game" }, 201)).item;
     const s = (await req("POST", "/streams", { title: "S", streamDate: "2026-01-01", works: [{ workId: w.id }] }, 201)).item;
-    await req("POST", "/tracked-ups", { uid: "123", role: "archiver" }, 201);
+    await req("POST", "/tracked-ups", { uid: "123", roles: ["archiver"] }, 201);
     await req("POST", "/contributors", { uid: "123" }, 201);
     await req("POST", `/streams/${s.id}/videos`, { bvid: "BV1234567890" }, 201);
     db.sqlite.prepare("INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_uid,uploader_name,chapter_notes_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
@@ -48,7 +65,7 @@ it("blocking a UID cleans linked content but preserves works and streams", async
     const detail = (await req("GET", `/streams/${s.id}`)).item;
     expect(detail).toMatchObject({ id: s.id, works: [{ workId: w.id }], videos: [{ id: "other", chapterNotes: null }], clips: [] });
     expect((await req("GET", `/works/${w.id}`)).item.id).toBe(w.id);
-    await req("POST", "/tracked-ups", { uid: "123", role: "archiver" }, 409);
+    await req("POST", "/tracked-ups", { uid: "123", roles: ["archiver"] }, 409);
     await req("POST", `/streams/${s.id}/videos`, { bvid: "BV1234567893" }, 409);
   } finally { db.close(); }
 });
@@ -78,7 +95,7 @@ it("uses local UID names without fetching and preserves existing snapshots", asy
   try {
     const fetcher = mock(async () => { throw new Error("unexpected network"); });
     setBilibiliFetcherForTest(fetcher as typeof fetch);
-    db.sqlite.exec("INSERT INTO tracked_ups(uid,name,role,is_active,show_in_thanks,created_at,updated_at) VALUES ('123','Local','archiver',1,1,'t','t')");
+    db.sqlite.exec("INSERT INTO tracked_ups(uid,name,roles_json,is_active,show_in_thanks,created_at,updated_at) VALUES ('123','Local',json_array('archiver'),1,1,'t','t')");
     expect((await req("POST", "/blocklist", { targetType: "uid", targetValue: "123" })).item.targetName).toBe("Local");
     db.sqlite.exec("DELETE FROM tracked_ups WHERE uid='123'");
     expect((await req("POST", "/blocklist", { targetType: "uid", targetValue: "123" })).item.targetName).toBe("Local");
@@ -125,7 +142,7 @@ it("updates and clears blocklist reasons without repeating cleanup", async () =>
     setBilibiliFetcherForTest((async () => Response.json({ code: -404 })) as typeof fetch);
     const entry = (await req("POST", "/blocklist", { targetType: "uid", targetValue: "123", reason: "old" })).item;
     const s = (await req("POST", "/streams", { title: "S", streamDate: "2026-01-01" }, 201)).item;
-    db.sqlite.exec("INSERT INTO tracked_ups(uid,name,role,is_active,show_in_thanks,created_at,updated_at) VALUES ('123','Up','archiver',1,1,'t','t')");
+    db.sqlite.exec("INSERT INTO tracked_ups(uid,name,roles_json,is_active,show_in_thanks,created_at,updated_at) VALUES ('123','Up',json_array('archiver'),1,1,'t','t')");
     db.sqlite.exec("INSERT INTO contributors(id,uid,name,role,created_at,updated_at) VALUES ('p','123','Up','author','t','t')");
     db.sqlite.prepare("INSERT INTO stream_videos(id,stream_id,bvid,title,uploader_uid,uploader_name,chapter_notes_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
       .run("v", s.id, "BV1234567890", "V", "123", "Up", JSON.stringify({ authorName: "Up", authorUid: "123", items: [] }), "t", "t");

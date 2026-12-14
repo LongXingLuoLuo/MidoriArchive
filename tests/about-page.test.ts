@@ -140,12 +140,13 @@ it("computes published, active and blocklist-filtered public totals", async () =
       { id: "c3", bvid: "BV0000000006", title: "c", uploaderName: "c", ...stamp },
     ]).run();
     testDb.db.insert(blocklist).values([{ targetType: "uid", targetValue: "99", createdAt: stamp.createdAt }, { targetType: "bvid", targetValue: "BV0000000006", createdAt: stamp.createdAt }]).run();
-    testDb.db.insert(trackedUps).values([{ uid: "99", name: "hidden", role: "archiver", ...stamp }, { uid: "88", name: "visible", role: "archiver", ...stamp }]).run();
+    testDb.db.insert(trackedUps).values([{ uid: "99", name: "hidden", rolesJson: JSON.stringify(["archiver"]), ...stamp }, { uid: "88", name: "visible", rolesJson: JSON.stringify(["archiver", "clipper"]), ...stamp }]).run();
     testDb.db.insert(contributors).values([{ id: "a", uid: "99", name: "hidden", ...stamp }, { id: "b", uid: "88", name: "visible", ...stamp }]).run();
     const data = await (await app.request("/api/public/about", {}, env)).json() as any;
     expect(data.stats).toEqual({ watchWorkCount: 1, gameWorkCount: 1, completedWorkCount: 1, publishedStreamCount: 1,
       activeVideoCount: 1, activeClipCount: 1, earliestStreamDate: "2026-01-02", latestStreamDate: "2026-01-02" });
-    expect(data.trackedUps.map((x: any) => x.uid)).toEqual(["88"]);
+    expect(data.trackedUps).toMatchObject([{ uid: "88", roles: ["archiver", "clipper"] }]);
+    expect(data.trackedUps[0]).not.toHaveProperty("role");
     expect(data.contributors.map((x: any) => x.uid)).toEqual(["88"]);
   } finally { testDb.close(); }
 });

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { normalizeBvid } from "../../shared/bilibili";
 import { parseIngestJobSummary } from "../../shared/ingest";
 import { buildStreamSearchText, buildWorkSearchText, normalizeSearchText } from "../../shared/searchText";
-import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, type WorkCategory } from "../../shared/types";
+import { TRACKED_UP_ROLE_VALUES, WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, isWorkStatusAllowed, normalizeTrackedUpRoles, type TrackedUpRole, type WorkCategory } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus, WorkDto } from "../../shared/types";
@@ -1014,23 +1014,35 @@ adminRoutes.delete("/streams/:streamId/videos/:videoId", async c => {
   await database.delete(streamVideos).where(eq(streamVideos.id, id)); audit(c, "video.delete", "video", id, old.title || old.bvid, { bvid: old.bvid }); return c.json({ ok: true, id });
 });
 
-const trackedSchema = z.object({ uid, role: z.enum(["archiver", "clipper"]), name: nonempty.optional(), isActive: z.boolean().optional(), showInThanks: z.boolean().optional() }).strict();
+const trackedSchema = z.object({
+  uid,
+  roles: z.array(z.enum(TRACKED_UP_ROLE_VALUES)).min(1, "至少选择一个角色").transform(normalizeTrackedUpRoles),
+  name: nonempty.optional(),
+  isActive: z.boolean().optional(),
+  showInThanks: z.boolean().optional(),
+}).strict();
 adminRoutes.get("/tracked-ups", async c => {
   const { role, isActive } = c.req.query(); const rows = await db(c).select().from(trackedUps);
-  return c.json({ ok: true, items: rows.map(toTrackedUpDto).filter(x => (!role || x.role === role) && (isActive === undefined || String(Number(x.isActive)) === isActive)) });
+  return c.json({ ok: true, items: rows.map(toTrackedUpDto).filter(x => (!role || x.roles.includes(role as TrackedUpRole)) && (isActive === undefined || String(Number(x.isActive)) === isActive)) });
 });
 adminRoutes.post("/tracked-ups", async c => {
   const data = await body(c, trackedSchema); const database = db(c); await checkBlocked(database, { uid: data.uid });
   let profile; try { profile = await fetchBilibiliUserProfile(data.uid); } catch (error) { if (!data.name) throw error; profile = { name: data.name, avatarUrl: null }; }
-  const timestamp = now(); await database.insert(trackedUps).values({ ...profile, uid: data.uid, role: data.role, isActive: Number(data.isActive ?? true), showInThanks: Number(data.showInThanks ?? true), createdAt: timestamp, updatedAt: timestamp });
-  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, data.uid)); audit(c, "tracked_up.create", "tracked_up", data.uid, row.name, { role: data.role }); return c.json({ ok: true, item: toTrackedUpDto(row) }, 201);
+  const timestamp = now(); await database.insert(trackedUps).values({ ...profile, uid: data.uid, rolesJson: JSON.stringify(data.roles), isActive: Number(data.isActive ?? true), showInThanks: Number(data.showInThanks ?? true), createdAt: timestamp, updatedAt: timestamp });
+  const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, data.uid)); audit(c, "tracked_up.create", "tracked_up", data.uid, row.name, { roles: data.roles }); return c.json({ ok: true, item: toTrackedUpDto(row) }, 201);
 });
 adminRoutes.patch("/tracked-ups/:uid", async c => {
   const data = await body(c, trackedSchema.omit({ uid: true }).partial()); const database = db(c), id = c.req.param("uid");
   const [old] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); if (!old) missing();
   if (data.isActive || data.showInThanks) await checkBlocked(database, { uid: id });
-  const { isActive, showInThanks, ...rest } = data;
-  await database.update(trackedUps).set({ ...rest, ...(isActive === undefined ? {} : { isActive: Number(isActive) }), ...(showInThanks === undefined ? {} : { showInThanks: Number(showInThanks) }), updatedAt: now() }).where(eq(trackedUps.uid, id));
+  const { isActive, showInThanks, roles, name } = data;
+  await database.update(trackedUps).set({
+    name,
+    rolesJson: roles === undefined ? undefined : JSON.stringify(roles),
+    isActive: isActive === undefined ? undefined : Number(isActive),
+    showInThanks: showInThanks === undefined ? undefined : Number(showInThanks),
+    updatedAt: now(),
+  }).where(eq(trackedUps.uid, id));
   const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, id)); audit(c, "tracked_up.update", "tracked_up", id, row.name, { ...data }); return c.json({ ok: true, item: toTrackedUpDto(row) });
 });
 adminRoutes.post("/tracked-ups/:uid/sync", async c => {

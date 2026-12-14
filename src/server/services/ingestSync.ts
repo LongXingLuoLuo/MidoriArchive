@@ -361,12 +361,13 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
     } else {
       if (workCapped || streamCapped) { stats.clipsCapped++; continue; }
       const id = crypto.randomUUID();
+      const archiveGuard = sql`NOT EXISTS (SELECT 1 FROM stream_videos WHERE bvid = ${bvid})`;
       const inserted = await db.all<{ id: string }>(sql`
         INSERT INTO clips (id, bvid, work_id, stream_id, title, uploader_uid, uploader_name, cover_url,
           duration_sec, pub_date, availability, last_checked_at, created_at, updated_at)
         SELECT ${id}, ${bvid}, ${workId}, ${streamId}, ${c.title.trim()}, ${uploaderUid}, ${c.uploaderName.trim()},
           ${coverUrl}, ${durationSec}, ${pubDate}, 'active', ${now}, ${now}, ${now}
-        WHERE ${workGuard} AND ${streamGuard} AND ${blockGuard}
+        WHERE ${workGuard} AND ${streamGuard} AND ${blockGuard} AND ${archiveGuard}
         ON CONFLICT(bvid) DO NOTHING RETURNING id
       `);
       if (inserted.length) {
@@ -381,7 +382,7 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
         else {
           const blockedNow = await db.all<{ blocked: number }>(sql`SELECT 1 AS blocked WHERE NOT ${blockGuard}`);
           if (blockedNow.length) stats.clipsSkippedBlocked++;
-          else stats.clipsCapped++;
+          else if ((await db.all(sql`SELECT 1 WHERE ${archiveGuard}`)).length) stats.clipsCapped++;
         }
       }
     }

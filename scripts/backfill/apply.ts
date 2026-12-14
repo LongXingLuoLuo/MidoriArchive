@@ -153,7 +153,7 @@ export async function applyBackfillLocal(options: Options = {}) {
       const ups = await rows(() => db!.select().from(trackedUps)), people = await rows(() => db!.select().from(contributors)), blocked = await rows(() => db!.select().from(blocklist));
       for (const u of data.manifest.trackedUps) {
         if (ups.some(x => x.uid === u.uid) || blocked.some(x => x.targetType === "uid" && x.targetValue === u.uid)) continue;
-        if (!isDry) { const now = new Date().toISOString(); await db!.insert(trackedUps).values({ ...u, role: "archiver", isActive: 1, showInThanks: 1, createdAt: now, updatedAt: now }).onConflictDoNothing(); }
+        if (!isDry) { const now = new Date().toISOString(); await db!.insert(trackedUps).values({ ...u, rolesJson: JSON.stringify(["archiver"]), isActive: 1, showInThanks: 1, createdAt: now, updatedAt: now }).onConflictDoNothing(); }
         out.trackedUpsInserted++; ups.push({ uid: u.uid } as typeof ups[number]);
       }
       for (const u of data.manifest.contributors) {
@@ -230,7 +230,7 @@ export async function pushBackfillRemote(options: RemoteOptions) {
     const people = await request<{ items: Array<{ uid: string | null }> }>("/api/admin/contributors");
     const blocked = new Set(context.blocklist.uids);
     for (const person of data.manifest.trackedUps) if (!blocked.has(person.uid) && !ups.items.some(x => x.uid === person.uid)) {
-      await request("/api/admin/tracked-ups", "POST", { ...person, role: "archiver", isActive: true, showInThanks: true }); ups.items.push(person); out.trackedUpsInserted++;
+      await request("/api/admin/tracked-ups", "POST", { ...person, roles: ["archiver"], isActive: true, showInThanks: true }); ups.items.push(person); out.trackedUpsInserted++;
     }
     for (const person of data.manifest.contributors) if (!blocked.has(person.uid) && !people.items.some(x => x.uid === person.uid)) {
       await request("/api/admin/contributors", "POST", { ...person, role: "专栏整理" }); people.items.push(person); out.contributorsInserted++;

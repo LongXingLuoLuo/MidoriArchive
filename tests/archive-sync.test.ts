@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { app } from "../src/server/index";
+import { createDiscoveryGatewayCache, discoverArchiveCandidates, discoverClipCandidates } from "../src/server/services/archiveSync/discovery";
+import { getIngestContext } from "../src/server/services/ingestReadResolve";
 import {
   ArchiveSyncScheduler,
   BiliGatewayClient,
@@ -154,6 +156,96 @@ describe("archiveSync matcher & clipScorer", () => {
   });
 });
 
+it("shares dual-role discovery requests and excludes pure archive collections and stored recordings from clips", async () => {
+  const uid = "901";
+  const archive = "BV1arch00001";
+  const storedArchive = "BV1arch00002";
+  const pureArchiveDecoy = "BV1clip00001";
+  const mixedClip = "BV1clip00002";
+  const dedicatedClip = "BV1clip00003";
+  test.sqlite.prepare("INSERT INTO tracked_ups (uid, name, roles_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+    .run(uid, "双角色 UP", JSON.stringify(["archiver", "clipper"]), NOW_ISO, NOW_ISO);
+  test.sqlite.exec(`
+    INSERT INTO streams (id, stream_date, title, status, created_at, updated_at)
+    VALUES ('old', '2025-01-01', '旧录播', 'archived', '${NOW_ISO}', '${NOW_ISO}');
+    INSERT INTO stream_videos (id, stream_id, bvid, title, uploader_name, created_at, updated_at)
+    VALUES ('old-video', 'old', '${storedArchive}', '存量录播', '双角色 UP', '${NOW_ISO}', '${NOW_ISO}');
+  `);
+  const context = await getIngestContext(test.db, { recentDays: 30, nowMs: NOW_MS });
+  expect(context.recentStreams).toEqual([]);
+  expect(context.existingVideoBvids).toEqual([storedArchive]);
+  const item = (bvid: string, durationSec: number, ageDays: number) => ({
+    bvid, title: `${context.streamer.name} ${bvid}`, desc: "", uploaderUid: uid, uploaderName: "双角色 UP",
+    durationSec, pubdate: NOW_MS / 1000 - ageDays * 86_400,
+  });
+  const archiveItem = item(archive, 3600, 0.25);
+  const collectionVideos = {
+    "1": [item(pureArchiveDecoy, 120, 2)],
+    "2": [item(mixedClip, 120, 2)],
+    "3": [item(dedicatedClip, 120, 2)],
+  };
+  const details = new Map([archiveItem, ...Object.values(collectionVideos).flat(), item(storedArchive, 120, 0.25)]
+    .map(video => [video.bvid, video]));
+  const paths: string[] = [];
+  const up = `/api/bili/up/${uid}`;
+  const gateway = new BiliGatewayClient({
+    baseUrl: "https://gateway.example.com",
+    token: "gw-token",
+    fetchImpl: (async input => {
+      const url = new URL(String(input));
+      const { pathname, searchParams } = url;
+      paths.push(pathname + url.search);
+      if (pathname === `${up}/collections`) {
+        return Response.json({ ok: true, items: [
+          { kind: "season", id: 1, name: "完整录播", total: 1 },
+          { kind: "season", id: 2, name: "录播与切片", total: 1 },
+          { kind: "season", id: 3, name: "精华切片", total: 1 },
+        ] });
+      }
+      if (pathname === `${up}/videos` && searchParams.get("page") === "1") {
+        return Response.json({ ok: true, items: [archiveItem, details.get(storedArchive)] });
+      }
+      const collectionId = pathname.match(/\/collections\/season\/([123])\/videos$/)?.[1] as keyof typeof collectionVideos | undefined;
+      if (collectionId && searchParams.get("page") === "1") {
+        return Response.json({ ok: true, items: collectionVideos[collectionId] });
+      }
+      if (pathname.startsWith("/api/bili/video/")) {
+        const detail = details.get(pathname.split("/").pop()!);
+        return Response.json({ ok: true, status: "ok", detail });
+      }
+      return Response.json({ ok: true, items: [] });
+    }) as typeof fetch,
+  });
+
+  // The runner currently disables clips globally. Exercise both discovery stages with one round's cache.
+  const cache = createDiscoveryGatewayCache();
+  const options = { cache, nowMs: NOW_MS, hasValidCookie: true };
+  const recordingResult = await discoverArchiveCandidates(gateway, context, { ...options, lookbackDays: 1 });
+  expect(recordingResult.warnings).toEqual([]);
+  expect(recordingResult.archives.map(({ candidate }) => [candidate.bvid, candidate.isTrackedArchiver])).toEqual([[archive, true]]);
+  const archivePaths = paths.slice();
+  const clipResult = await discoverClipCandidates(gateway, context, test.db, {
+    ...options,
+    clipLookbackDays: 7,
+    skipDetailBvids: new Set([...recordingResult.archives.map(({ detail }) => detail.bvid), ...context.existingVideoBvids]),
+  });
+  expect(clipResult.warnings).toEqual([]);
+  expect(clipResult.clips.map(({ candidate }) => [candidate.bvid, candidate.isTrackedClipper])).toEqual([
+    [mixedClip, true], [dedicatedClip, true],
+  ]);
+  for (const path of [`${up}/collections`, `${up}/videos`, `${up}/collections/season/2/videos`]) {
+    const firstPage = `${path}?page=1&`;
+    expect(archivePaths.filter(request => request.startsWith(firstPage))).toHaveLength(1);
+    expect(paths.filter(request => request.startsWith(firstPage))).toHaveLength(1);
+  }
+  const clipPaths = paths.slice(archivePaths.length);
+  expect(archivePaths.some(path => path.startsWith(`${up}/collections/season/1/videos?`))).toBe(true);
+  expect(clipPaths.some(path => path.startsWith(`${up}/collections/season/1/videos?`))).toBe(false);
+  expect(clipPaths.filter(path => path.startsWith("/api/bili/video/")).map(path => new URL(path, "https://gateway.example.com").pathname)).toEqual([
+    `/api/bili/video/${mixedClip}`, `/api/bili/video/${dedicatedClip}`,
+  ]);
+});
+
 describe("runArchiveSyncOnce end-to-end with local SQLite", () => {
   it("syncs recordings and checks their availability while skipping disabled clip discovery and checks", async () => {
     seedLiveSession();
@@ -161,10 +253,10 @@ describe("runArchiveSyncOnce end-to-end with local SQLite", () => {
       .prepare(`INSERT INTO works (id, slug, title, category, status, created_at, updated_at) VALUES ('w1', 'w1', '测试动画', 'anime', 'in_progress', ?, ?)`)
       .run(NOW_ISO, NOW_ISO);
     test.sqlite
-      .prepare(`INSERT INTO tracked_ups (uid, name, role, is_active, created_at, updated_at) VALUES ('901', '录播组', 'archiver', 1, ?, ?)`)
+      .prepare(`INSERT INTO tracked_ups (uid, name, roles_json, is_active, created_at, updated_at) VALUES ('901', '录播组', json_array('archiver'), 1, ?, ?)`)
       .run(NOW_ISO, NOW_ISO);
     test.sqlite
-      .prepare(`INSERT INTO tracked_ups (uid, name, role, is_active, created_at, updated_at) VALUES ('902', '切片组', 'clipper', 1, ?, ?)`)
+      .prepare(`INSERT INTO tracked_ups (uid, name, roles_json, is_active, created_at, updated_at) VALUES ('902', '切片组', json_array('clipper'), 1, ?, ?)`)
       .run(NOW_ISO, NOW_ISO);
     test.sqlite
       .prepare(`INSERT INTO clips (id, bvid, work_id, title, uploader_name, created_at, updated_at) VALUES ('c1', 'BV1clip00001', 'w1', '历史切片', '切片组', ?, ?)`)

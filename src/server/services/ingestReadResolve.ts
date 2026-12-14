@@ -6,7 +6,7 @@ import { buildWorkSearchText } from "../../shared/searchText";
 import { getWorkDomain, type WorkCategory, type WorkLookupCandidate } from "../../shared/types";
 import type { DbClient } from "../db";
 import { blocklist, clips, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
-import { attachWorkStats, ensureUniqueSlug, isUniqueConstraintError } from "./admin";
+import { attachWorkStats, ensureUniqueSlug, isUniqueConstraintError, parseTrackedUpRoles } from "./admin";
 import { getClipFilterConfig, getStreamQuickTags, getWorkLookupConfig, resolveEffectiveClipFilterConfig } from "./siteSettings";
 import { lookupExternalWorks } from "./workLookup";
 
@@ -41,8 +41,10 @@ export async function getIngestContext(db: DbClient, options: { recentDays: numb
   const cutoffDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" })
     .format(new Date((options.nowMs ?? Date.now()) - options.recentDays * 86_400_000));
   const { uids, bvids, blockedUids } = await getBlocked(db);
-  const ups = (await db.select().from(trackedUps)).filter(row => row.isActive === 1 && !blockedUids.has(row.uid) && (row.role === "archiver" || row.role === "clipper"))
-    .map(row => ({ uid: row.uid, name: row.name, role: row.role }));
+  const ups = (await db.select().from(trackedUps))
+    .filter(row => row.isActive === 1 && !blockedUids.has(row.uid))
+    .map(row => ({ uid: row.uid, name: row.name, roles: parseTrackedUpRoles(row.rolesJson) }))
+    .filter(row => row.roles.length > 0);
   const workSummaries = (await attachWorkStats(db, await db.select().from(works))).map(({ id, title, aliases, category, isCommentary, status, currentEpisode, totalEpisodes, externalRef, activeVideoStreamCount }) =>
     ({ id, title, aliases, category, isCommentary, status, currentEpisode, totalEpisodes, externalRef, activeVideoStreamCount }));
   const recentCondition = and(gte(streams.streamDate, cutoffDate), isNotNull(streams.externalLiveId), or(eq(streams.status, "draft"), eq(streams.status, "published")));
@@ -71,12 +73,14 @@ export async function getIngestContext(db: DbClient, options: { recentDays: numb
     videoBvids: videoBvidsByStream.get(row.id) ?? [],
   }));
   const clipRows = await db.select().from(clips);
+  const existingVideos = await db.selectDistinct({ bvid: streamVideos.bvid }).from(streamVideos);
   const clipperHistoryCounts: Record<string, number> = {};
   for (const row of clipRows) if (row.availability === "active" && row.uploaderUid && !blockedUids.has(row.uploaderUid))
     clipperHistoryCounts[row.uploaderUid] = (clipperHistoryCounts[row.uploaderUid] ?? 0) + 1;
   return {
     streamer: { uid: profile.streamerUid, roomId: profile.streamerRoomId, name: profile.streamerName },
     trackedUps: ups, blocklist: { uids, bvids }, works: workSummaries, recentStreams,
+    existingVideoBvids: existingVideos.map(row => row.bvid),
     existingClipBvids: clipRows.map(row => row.bvid), clipperHistoryCounts,
     settings: { streamQuickTags: (await getStreamQuickTags(db)).config, clipFilterConfig: resolveEffectiveClipFilterConfig((await getClipFilterConfig(db)).config) },
   };

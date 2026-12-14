@@ -27,16 +27,91 @@ import {
   type AboutMentionDirectoryEntry,
 } from "@/shared/aboutRichText";
 import { resolveArtworkDisplayUrl } from "@/shared/mediaProxy";
-import type { PublicAboutDto } from "@/shared/types";
+import {
+  normalizeTrackedUpRoles,
+  type PublicAboutDto,
+  type TrackedUpDto,
+  type TrackedUpRole,
+} from "@/shared/types";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
-import { Button, Skeleton, toast } from "@/web/components/ui";
+import { Badge, Button, Skeleton, toast } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import { AboutRichText } from "./AboutRichText";
-import { BiliUserCard } from "./BiliUser";
+import { BiliUserCard, resolveUserProfileUrl } from "./BiliUser";
 
 export type AboutSectionTab = "about" | "credits" | "faq";
 
-const ROLE_LABEL = { archiver: "录播员", clipper: "切片同好" } as const;
+const ROLE_LABEL: Record<TrackedUpRole, string> = {
+  archiver: "录播员",
+  clipper: "切片同好",
+};
+
+function TrackedUpCreditCard({ up }: { up: TrackedUpDto }) {
+  const href = resolveUserProfileUrl({ uid: up.uid });
+  const roles = normalizeTrackedUpRoles(up.roles);
+
+  const content = (
+    <>
+      <UploaderAvatar url={up.avatarUrl} name={up.name} size="md" />
+
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <span
+            title={up.name}
+            className={cn(
+              "min-w-0 truncate text-sm font-medium leading-snug text-ink",
+              href &&
+                "transition-colors duration-150 motion-reduce:transition-none group-hover:text-accent",
+            )}
+          >
+            {up.name}
+          </span>
+
+          {href ? (
+            <ArrowUpRight
+              className="size-4 shrink-0 text-ink-muted transition-[transform,color] duration-150 ease-out motion-reduce:transition-none group-hover:text-accent group-hover:translate-x-[1.5px] group-hover:-translate-y-[1.5px] motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          ) : null}
+        </div>
+
+        {roles.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
+            {roles.map((role) => (
+              <Badge
+                key={role}
+                variant={role === "archiver" ? "accent" : "default"}
+                className="shrink-0"
+              >
+                {ROLE_LABEL[role]}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="group ui-card-interactive p-3.5 flex items-center gap-3 min-w-0 ui-focus-ring"
+      >
+        {content}
+      </a>
+    );
+  }
+
+  return (
+    <div className="p-3.5 rounded-control border border-line bg-surface flex items-center gap-3 min-w-0">
+      {content}
+    </div>
+  );
+}
 
 export function buildAboutMentionDirectory(
   data: Pick<PublicAboutDto, "config" | "trackedUps" | "contributors">,
@@ -682,6 +757,24 @@ export function CreditsOverviewView({
   previewMode = false,
 }: CreditsOverviewViewProps) {
   const { config, trackedUps, contributors } = data;
+  const dedupedTrackedUps = useMemo(() => {
+    const map = new Map<string, TrackedUpDto>();
+    for (const up of trackedUps) {
+      const existing = map.get(up.uid);
+      if (existing) {
+        map.set(up.uid, {
+          ...existing,
+          roles: normalizeTrackedUpRoles([...existing.roles, ...up.roles]),
+        });
+      } else {
+        map.set(up.uid, {
+          ...up,
+          roles: normalizeTrackedUpRoles(up.roles),
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [trackedUps]);
   const resolvedDirectory = useMemo(
     () => directory ?? buildAboutMentionDirectory(data),
     [data, directory],
@@ -690,7 +783,7 @@ export function CreditsOverviewView({
     (item) => item.name.trim() || item.desc.trim(),
   );
 
-  const showTrackedUpsSection = loading || loadFailed || trackedUps.length > 0;
+  const showTrackedUpsSection = loading || loadFailed || dedupedTrackedUps.length > 0;
   const showContributorsSection = loading || loadFailed || contributors.length > 0;
 
   return (
@@ -760,17 +853,8 @@ export function CreditsOverviewView({
                 !previewMode && "lg:grid-cols-3",
               )}
             >
-              {trackedUps.map((up) => (
-                <BiliUserCard
-                  key={up.uid}
-                  user={{
-                    name: up.name,
-                    uid: up.uid,
-                    avatarUrl: up.avatarUrl,
-                    roleLabel: ROLE_LABEL[up.role],
-                  }}
-                  avatarSize="md"
-                />
+              {dedupedTrackedUps.map((up) => (
+                <TrackedUpCreditCard key={up.uid} up={up} />
               ))}
             </div>
           )}

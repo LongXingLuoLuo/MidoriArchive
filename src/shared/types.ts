@@ -24,7 +24,12 @@ export function isWorkStatusAllowed(categoryOrDomain: WorkCategory | WorkDomain,
 export type StreamStatus = "draft" | "published" | "archived";
 export type AdminStreamStatusCounts = Record<StreamStatus, number>;
 export type VideoAvailability = "active" | "broken";
-export type TrackedUpRole = "archiver" | "clipper";
+export const TRACKED_UP_ROLE_VALUES = ["archiver", "clipper"] as const;
+export type TrackedUpRole = (typeof TRACKED_UP_ROLE_VALUES)[number];
+export function normalizeTrackedUpRoles(roles: readonly string[]): TrackedUpRole[] {
+  const set = new Set(roles);
+  return TRACKED_UP_ROLE_VALUES.filter(role => set.has(role));
+}
 export type BlocklistTargetType = "uid" | "bvid";
 export const SUGGESTION_TYPE_VALUES = ["report_broken", "add_source", "progress_update", "correction", "site_feedback"] as const;
 export type SuggestionType = (typeof SUGGESTION_TYPE_VALUES)[number];
@@ -151,7 +156,7 @@ export interface PublicCalendarDayDto { date: string; streamCount: number; hasAc
 export interface PublicStreamActivityDayDto { date: string; streamCount: number; totalDurationSec: number; hasActiveVideo: boolean; topTitle: string; streamIds: string[] }
 export interface PublicStreamListResponse { ok: true; items: PublicStreamSummaryDto[]; total: number; availableQuickTags: string[]; calendarMonth: string | null; calendarDays: PublicCalendarDayDto[]; activityDays: PublicStreamActivityDayDto[] }
 export type PublicStreamDetailDto = Omit<StreamDetailDto, "aiDraftJson">;
-export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; role: TrackedUpRole; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
+export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; roles: TrackedUpRole[]; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
 export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }
 export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; targetName: string | null; reason: string | null; createdAt: string }
 export interface AboutOpenDataCreditItem { id: string; name: string; url: string; desc: string }

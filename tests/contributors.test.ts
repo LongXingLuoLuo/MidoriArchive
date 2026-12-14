@@ -29,8 +29,8 @@ it("manages contributors, profile sync, fallback, and public about", async () =>
     expect((await request("POST", `/contributors/${user.json.item.id}/sync`)).json.item.name).toBe("新昵称");
     expect((await request("GET", "/contributors?q=感谢")).json.items).toHaveLength(1);
     expect((await request("PATCH", `/contributors/${manual.json.item.id}`, { name: "" })).status).toBe(400);
-    await request("POST", "/tracked-ups", { uid: "789", role: "archiver" });
-    await request("POST", "/tracked-ups", { uid: "790", role: "clipper", showInThanks: false });
+    await request("POST", "/tracked-ups", { uid: "789", roles: ["archiver"] });
+    await request("POST", "/tracked-ups", { uid: "790", roles: ["clipper"], showInThanks: false });
     const publicResponse = await app.request("/api/public/about", {}, { db: database.db, sqlite: database.sqlite });
     const about = await publicResponse.json() as any;
     expect(publicResponse.status).toBe(200); expect(about.site.purpose).toBeTruthy();

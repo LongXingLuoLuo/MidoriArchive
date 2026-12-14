@@ -66,6 +66,9 @@ describe("backfill local apply", () => {
       ]));
       expect(get("select availability from stream_videos").every(x => x.availability === "broken")).toBe(true);
       expect(get("select * from stream_works")).toHaveLength(6);
+      expect(get("select uid, roles_json from tracked_ups")).toEqual([
+        { uid: "123", roles_json: JSON.stringify(["archiver"]) },
+      ]);
     } finally { c.close(); }
   });
   test("preserves manually published stream and links", async () => {

@@ -8,7 +8,14 @@ import { applyIngestSync, type IngestSyncClipInput, type IngestSyncStreamInput }
 import { BiliGatewayClient, BiliGatewayRiskControlError } from "./biliGatewayClient";
 import { hardFilterClip, mergeClipFilterConfig, scoreClipRules, selectClipsToPublish } from "./clipScorer";
 import type { ArchiveSyncConfig } from "./config";
-import { deriveStreamerAliases, discoverArchiveCandidates, discoverClipCandidates, saveWorkBackfillState, type DiscoveredArchive } from "./discovery";
+import {
+  createDiscoveryGatewayCache,
+  deriveStreamerAliases,
+  discoverArchiveCandidates,
+  discoverClipCandidates,
+  saveWorkBackfillState,
+  type DiscoveredArchive,
+} from "./discovery";
 import { CLIP_JUDGE_BATCH_SIZE, LlmBudgetExceededError, OpenAiLlmClient, type ClipBatchJudgeItem, type StreamAnalysisResult } from "./llm";
 import { matchArchiveToSessions, parseTitleHistory, selectEligibleSessions } from "./matcher";
 import type { ClipScoreSample, CookieState, LlmUsageStats, UnmatchedArchiveRecord } from "./types";
@@ -219,11 +226,13 @@ export async function runArchiveSyncOnce(
     const workMap = new Map(context.works.map(w => [w.id, w]));
     const publishedBvids = new Set(context.recentStreams.filter(s => s.status === "published").flatMap(s => s.videoBvids));
 
+    const discoveryCache = createDiscoveryGatewayCache();
     const discovery = await discoverArchiveCandidates(gateway, context, {
       nowMs,
       lookbackDays,
       hasValidCookie: gatewayStatus.cookieState === "valid",
       skipDetailBvids: publishedBvids,
+      cache: discoveryCache,
     });
     report.warnings.push(...discovery.warnings);
 
@@ -363,7 +372,12 @@ export async function runArchiveSyncOnce(
         nowMs,
         clipLookbackDays: options.clipLookbackDays ?? config.clipLookbackDays,
         hasValidCookie: gatewayStatus.cookieState === "valid",
-        skipDetailBvids: new Set(discovery.archives.map(a => a.detail.bvid)),
+        skipDetailBvids: new Set([
+          ...[...grouped.values()].flatMap(matches => matches.map(({ archive }) => archive.detail.bvid)),
+          ...(context.existingVideoBvids ?? []),
+          ...publishedBvids,
+        ]),
+        cache: discoveryCache,
       });
       scannedBackfillWorks = found.scannedBackfillWorks;
       report.warnings.push(...found.warnings);

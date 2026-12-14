@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { normalizeBvid } from "../../shared/bilibili";
 import { formatMissingPartsSummary, getVideoUploaderGroupKey, groupStreamVideos } from "../../shared/videoSources";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
+import { normalizeTrackedUpRoles } from "../../shared/types";
 import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, IncompleteVideoScanResponse, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
@@ -77,8 +78,12 @@ export function isUniqueConstraintError(error: unknown): boolean {
   }
   return false;
 }
-export const toTrackedUpDto = (row: typeof trackedUps.$inferSelect): TrackedUpDto =>
-  ({ ...row, role: row.role as TrackedUpDto["role"], isActive: !!row.isActive, showInThanks: !!row.showInThanks });
+export function parseTrackedUpRoles(rolesJson: string): TrackedUpDto["roles"] {
+  const roles = parse<unknown>(rolesJson, []);
+  return Array.isArray(roles) ? normalizeTrackedUpRoles(roles) : [];
+}
+export const toTrackedUpDto = ({ rolesJson, ...row }: typeof trackedUps.$inferSelect): TrackedUpDto =>
+  ({ ...row, roles: parseTrackedUpRoles(rolesJson), isActive: !!row.isActive, showInThanks: !!row.showInThanks });
 export const toContributorDto = (row: typeof contributors.$inferSelect): ContributorDto => ({ ...row });
 export const toBlocklistEntryDto = (row: typeof blocklist.$inferSelect): BlocklistEntryDto =>
   ({ ...row, targetName: row.targetName ?? null, targetType: row.targetType as BlocklistTargetType });

@@ -6,10 +6,8 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { CLIPS_ENABLED } from "@/shared/features";
 import {
   Check,
-  ChevronDown,
   Copy,
   ExternalLink,
   Eye,
@@ -26,7 +24,11 @@ import {
 } from "lucide-react";
 import { siteConfig } from "@/config/site.config";
 import { normalizeBilibiliUid } from "@/shared/bilibili";
-import type { TrackedUpDto, TrackedUpRole } from "@/shared/types";
+import {
+  normalizeTrackedUpRoles,
+  type TrackedUpDto,
+  type TrackedUpRole,
+} from "@/shared/types";
 import {
   AdminApiError,
   addBlocklistEntry,
@@ -107,8 +109,17 @@ const ROLE_CARD_OPTIONS: readonly {
   },
 ];
 
+function formatRolesLabel(roles: readonly TrackedUpRole[]): string {
+  const normalized = normalizeTrackedUpRoles(roles);
+  return normalized
+    .map((role) => siteConfig.trackedUpRoles[role].label)
+    .join(" · ");
+}
+
 export function TrackedUpsManager() {
   const [roleFilter, setRoleFilter] = useState<TrackedUpRole | "">("");
+  const roleFilterRef = useRef<TrackedUpRole | "">(roleFilter);
+  roleFilterRef.current = roleFilter;
   const [activeFilter, setActiveFilter] = useState<"" | "1" | "0">("");
   const [searchInput, setSearchInput] = useState("");
 
@@ -122,7 +133,7 @@ export function TrackedUpsManager() {
   // 添加跟踪 UP 弹窗
   const [createOpen, setCreateOpen] = useState(false);
   const [uidInput, setUidInput] = useState("");
-  const [roleInput, setRoleInput] = useState<TrackedUpRole>("archiver");
+  const [rolesInput, setRolesInput] = useState<TrackedUpRole[]>(["archiver"]);
   const [fallbackName, setFallbackName] = useState("");
   const [showFallbackName, setShowFallbackName] = useState(false);
   const [uidError, setUidError] = useState<string | null>(null);
@@ -130,6 +141,9 @@ export function TrackedUpsManager() {
 
   // 行内操作态与 UID 复制反馈
   const [syncingUid, setSyncingUid] = useState<string | null>(null);
+  const [savingRolesUids, setSavingRolesUids] = useState<Set<string>>(
+    () => new Set(),
+  );
   const pendingMutationsRef = useRef<Set<string>>(new Set());
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
@@ -213,11 +227,24 @@ export function TrackedUpsManager() {
 
   const openCreateDialog = () => {
     setUidInput("");
-    setRoleInput(roleFilter || "archiver");
+    setRolesInput(roleFilter ? [roleFilter] : ["archiver"]);
     setFallbackName("");
     setShowFallbackName(false);
     setUidError(null);
     setCreateOpen(true);
+  };
+
+  const handleToggleCreateRole = (role: TrackedUpRole) => {
+    setRolesInput((prev) => {
+      if (prev.includes(role)) {
+        if (prev.length <= 1) {
+          toast.info("至少保留一个角色");
+          return prev;
+        }
+        return prev.filter((r) => r !== role);
+      }
+      return normalizeTrackedUpRoles([...prev, role]);
+    });
   };
 
   const handleCopyUid = async (uid: string) => {
@@ -271,12 +298,18 @@ export function TrackedUpsManager() {
       return;
     }
 
+    const normalizedRoles = normalizeTrackedUpRoles(rolesInput);
+    if (normalizedRoles.length === 0) {
+      toast.info("至少保留一个角色");
+      return;
+    }
+
     setUidError(null);
     setCreating(true);
     try {
       const created = await createTrackedUp({
         uid: normalizedUid,
-        role: roleInput,
+        roles: normalizedRoles,
         ...(fallbackName.trim() ? { name: fallbackName.trim() } : {}),
         isActive: true,
         showInThanks: true,
@@ -286,7 +319,7 @@ export function TrackedUpsManager() {
       setFallbackName("");
       setShowFallbackName(false);
       toast.success(
-        `已添加${siteConfig.trackedUpRoles[created.role].label}「${created.name}」（UID ${created.uid}）`,
+        `已添加${formatRolesLabel(created.roles)}「${created.name}」（UID ${created.uid}）`,
       );
       await loadTrackedUps();
     } catch (err) {
@@ -345,41 +378,61 @@ export function TrackedUpsManager() {
     }
   };
 
-  const handleRoleChange = async (up: TrackedUpDto, nextRole: TrackedUpRole) => {
-    if (up.role === nextRole) return;
-    const lockKey = `${up.uid}:role`;
+  const handleToggleRole = async (up: TrackedUpDto, role: TrackedUpRole) => {
+    const prevRoles = normalizeTrackedUpRoles(up.roles);
+    const hasRole = prevRoles.includes(role);
+    if (hasRole && prevRoles.length <= 1) {
+      toast.info("至少保留一个角色");
+      return;
+    }
+    const nextRoles = hasRole
+      ? prevRoles.filter((r) => r !== role)
+      : normalizeTrackedUpRoles([...prevRoles, role]);
+
+    const lockKey = `${up.uid}:roles`;
     if (pendingMutationsRef.current.has(lockKey)) return;
     pendingMutationsRef.current.add(lockKey);
-    const prevRole = up.role;
+    setSavingRolesUids((prev) => {
+      const next = new Set(prev);
+      next.add(up.uid);
+      return next;
+    });
+
     setItems((prev) =>
       prev.map((row) =>
-        row.uid === up.uid ? { ...row, role: nextRole } : row,
+        row.uid === up.uid ? { ...row, roles: nextRoles } : row,
       ),
     );
     try {
-      const updated = await updateTrackedUp(up.uid, { role: nextRole });
-      setItems((prev) =>
-        prev.map((row) =>
-          row.uid === up.uid
-            ? { ...row, role: updated.role, updatedAt: updated.updatedAt }
-            : row,
-        ),
-      );
+      const updated = await updateTrackedUp(up.uid, { roles: nextRoles });
+      const updatedRoles = normalizeTrackedUpRoles(updated.roles);
+      const currentRoleFilter = roleFilterRef.current;
+      setItems((prev) => {
+        if (currentRoleFilter && !updatedRoles.includes(currentRoleFilter)) {
+          return prev.filter((row) => row.uid !== up.uid);
+        }
+        return prev.map((row) =>
+          row.uid === up.uid ? { ...updated, roles: updatedRoles } : row,
+        );
+      });
       toast.success(
-        `已将「${updated.name}」切换为${siteConfig.trackedUpRoles[nextRole].label}`,
+        `已更新「${updated.name}」角色为${formatRolesLabel(updatedRoles)}`,
       );
-      if (roleFilter && roleFilter !== nextRole) {
-        await loadTrackedUps();
-      }
     } catch (err) {
       setItems((prev) =>
         prev.map((row) =>
-          row.uid === up.uid ? { ...row, role: prevRole } : row,
+          row.uid === up.uid ? { ...row, roles: prevRoles } : row,
         ),
       );
       toast.error(extractErrorMessage(err));
     } finally {
       pendingMutationsRef.current.delete(lockKey);
+      setSavingRolesUids((prev) => {
+        if (!prev.has(up.uid)) return prev;
+        const next = new Set(prev);
+        next.delete(up.uid);
+        return next;
+      });
     }
   };
 
@@ -593,7 +646,8 @@ export function TrackedUpsManager() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between @[620px]:flex-nowrap @[620px]:justify-end gap-1.5 @[620px]:gap-2 pt-2 border-t border-line/60 @[620px]:pt-0 @[620px]:border-t-0 shrink-0">
                   <div className="flex flex-wrap items-center gap-1 @[620px]:flex-nowrap @[620px]:gap-2">
-                    <div className="@[620px]:w-[88px] flex items-center shrink-0">
+                    <div className="@[620px]:w-[148px] flex items-center gap-1 shrink-0">
+                      <Skeleton className="h-7 w-16 rounded-md" />
                       <Skeleton className="h-7 w-16 rounded-md" />
                     </div>
                     <div className="@[620px]:w-[92px] flex items-center shrink-0">
@@ -654,6 +708,7 @@ export function TrackedUpsManager() {
           <div className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
             {filteredItems.map((up) => {
               const isSyncing = syncingUid === up.uid;
+              const isSavingRoles = savingRolesUids.has(up.uid);
               const isCopied = copiedUid === up.uid;
               const profileUrl = resolveUserProfileUrl({ uid: up.uid });
 
@@ -734,49 +789,65 @@ export function TrackedUpsManager() {
                     </div>
                   </div>
 
-                  {/* 右侧列对齐控制区：角色无框下拉 + 巡检状态圆点切换 + 致谢可见切换 + 快捷刷新与更多菜单 */}
+                  {/* 右侧列对齐控制区：行内角色多选胶囊组 + 巡检状态圆点切换 + 致谢可见切换 + 快捷刷新与更多菜单 */}
                   <div className="flex flex-wrap items-center justify-between @[620px]:flex-nowrap @[620px]:justify-end gap-1.5 @[620px]:gap-2 pt-2 border-t border-line/60 @[620px]:pt-0 @[620px]:border-t-0 shrink-0 min-w-0">
                     <div className="flex flex-wrap items-center gap-1 @[620px]:flex-nowrap @[620px]:gap-2 min-w-0">
-                      {/* 角色切换槽（不放圆点，严守单行圆点唯一） */}
-                      <div className="@[620px]:w-[88px] flex items-center shrink-0">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
+                      {/* 角色多选开关胶囊组（不放圆点，严守单行圆点唯一） */}
+                      <div
+                        role="group"
+                        aria-label={`设置「${up.name}」角色`}
+                        aria-busy={isSavingRoles}
+                        className="@[620px]:w-[148px] flex items-center gap-1 shrink-0"
+                      >
+                        {TRACKED_UP_ROLES.map((role) => {
+                          const activeRoles = normalizeTrackedUpRoles(up.roles);
+                          const active = activeRoles.includes(role);
+                          const label = siteConfig.trackedUpRoles[role].label;
+                          return (
                             <button
+                              key={role}
                               type="button"
-                              disabled={isSyncing}
-                              aria-label={`切换「${up.name}」角色`}
-                              className="inline-flex h-7 items-center justify-start gap-1 rounded-md px-2 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                              aria-pressed={active}
+                              aria-label={label}
+                              disabled={isSyncing || isSavingRoles}
+                              onClick={() => void handleToggleRole(up, role)}
+                              title={
+                                isSavingRoles
+                                  ? "正在保存角色..."
+                                  : active
+                                    ? activeRoles.length <= 1
+                                      ? `当前为${label}（至少保留一个角色）`
+                                      : `点击取消「${label}」角色`
+                                    : `点击同时勾选「${label}」角色`
+                              }
+                              className={cn(
+                                "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-[background-color,border-color,color] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                                active
+                                  ? role === "archiver"
+                                    ? "border-line bg-accent-soft text-accent-soft-text font-medium"
+                                    : "border-line-strong/80 bg-surface-muted text-ink font-medium"
+                                  : "border-dashed border-line/70 bg-transparent text-ink-muted/70 font-normal hover:border-line-strong hover:bg-surface-muted/50 hover:text-ink-secondary",
+                              )}
                             >
-                              <span>
-                                {siteConfig.trackedUpRoles[up.role].label}
-                              </span>
-                              <ChevronDown
-                                className="size-3 shrink-0 text-ink-muted"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="start" className="w-32">
-                            {TRACKED_UP_ROLES.map((r) => (
-                              <DropdownMenuItem
-                                key={r}
-                                onSelect={() => void handleRoleChange(up, r)}
-                              >
-                                <span className="flex-1">
-                                  {siteConfig.trackedUpRoles[r].label}
-                                </span>
-                                {up.role === r ? (
-                                  <Check
-                                    className="size-3.5 text-ink"
-                                    strokeWidth={1.75}
+                              {active ? (
+                                isSavingRoles ? (
+                                  <Loader2
+                                    className="size-3 shrink-0 animate-spin"
+                                    strokeWidth={2}
                                     aria-hidden="true"
                                   />
-                                ) : null}
-                              </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                                ) : (
+                                  <Check
+                                    className="size-3 shrink-0"
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                  />
+                                )
+                              ) : null}
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
                       </div>
 
                       {/* 定时巡检切换槽（单行唯一语义状态圆点） */}
@@ -1023,75 +1094,65 @@ export function TrackedUpsManager() {
                 ) : null}
               </div>
 
-              {CLIPS_ENABLED ? (
-                <div className="space-y-1.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
                   <span
                     id="tracked-role-label"
                     className="block text-xs font-medium text-ink-secondary"
                   >
                     角色分工
                   </span>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="tracked-role-label"
-                    className="grid grid-cols-2 gap-2"
-                  >
-                    {ROLE_CARD_OPTIONS.map((option, index) => {
-                      const selected = roleInput === option.value;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          disabled={creating}
-                          onClick={() => setRoleInput(option.value)}
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === "ArrowRight" ||
-                              e.key === "ArrowDown" ||
-                              e.key === "ArrowLeft" ||
-                              e.key === "ArrowUp"
-                            ) {
-                              e.preventDefault();
-                              const nextIndex =
-                                (index + 1) % ROLE_CARD_OPTIONS.length;
-                              setRoleInput(ROLE_CARD_OPTIONS[nextIndex].value);
-                            }
-                          }}
-                          className={cn(
-                            "relative flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-                            "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                            selected
-                              ? "border-line-strong bg-surface-muted/75 text-ink"
-                              : "border-line bg-surface text-ink-secondary hover:border-line-strong/70 hover:bg-surface-muted/40 hover:text-ink",
-                          )}
-                        >
-                          <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold leading-snug">
-                            <span>{option.label}</span>
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
-                                selected
-                                  ? "border-accent bg-accent text-accent-ink"
-                                  : "border-line-strong/70 bg-transparent",
-                              )}
-                            >
-                              {selected ? (
-                                <Check className="size-2.5" strokeWidth={2.5} />
-                              ) : null}
-                            </span>
-                          </span>
-                          <span className="text-[11px] leading-snug text-ink-muted">
-                            {option.description}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <span className="text-[11px] text-ink-muted">
+                    可多选，至少保留 1 项
+                  </span>
                 </div>
-              ) : null}
+                <div
+                  role="group"
+                  aria-labelledby="tracked-role-label"
+                  className="grid grid-cols-2 gap-2"
+                >
+                  {ROLE_CARD_OPTIONS.map((option) => {
+                    const selected = rolesInput.includes(option.value);
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={selected}
+                        disabled={creating}
+                        onClick={() => handleToggleCreateRole(option.value)}
+                        className={cn(
+                          "relative flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                          "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                          selected
+                            ? "border-line-strong bg-surface-muted/75 text-ink"
+                            : "border-line bg-surface text-ink-secondary hover:border-line-strong/70 hover:bg-surface-muted/40 hover:text-ink",
+                        )}
+                      >
+                        <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold leading-snug">
+                          <span>{option.label}</span>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "inline-flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border transition-colors duration-150",
+                              selected
+                                ? "border-accent bg-accent text-accent-ink"
+                                : "border-line-strong/70 bg-transparent",
+                            )}
+                          >
+                            {selected ? (
+                              <Check className="size-2.5" strokeWidth={2.5} />
+                            ) : null}
+                          </span>
+                        </span>
+                        <span className="text-[11px] leading-snug text-ink-muted">
+                          {option.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div>
                 <button
