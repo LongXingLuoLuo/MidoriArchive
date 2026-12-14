@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   Bot,
   CalendarDays,
   ChevronDown,
@@ -13,7 +14,6 @@ import {
   Info,
   Loader2,
   LogOut,
-  Menu,
   MessageSquarePlus,
   MessageSquareText,
   Moon,
@@ -36,15 +36,12 @@ import { AmbientBackdrop } from "@/web/components/AmbientBackdrop";
 import { FeedbackDialog } from "@/web/components/domain";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import {
-  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Switch,
   Toaster,
 } from "@/web/components/ui";
 import {
@@ -103,15 +100,6 @@ const ADMIN_AUTH_MODE_LABEL: Record<AdminAuthMode, string> = {
   "dev-bypass": "本地开发免登",
 };
 
-const ADMIN_AUTH_MODE_SHORT: Record<
-  Exclude<AdminAuthMode, "bilibili-qr">,
-  { label: string; variant: "outline" | "warn" }
-> = {
-  "one-time-code": { label: "一次性码", variant: "outline" },
-  "emergency-password": { label: "应急模式", variant: "warn" },
-  "dev-bypass": { label: "开发免登", variant: "warn" },
-};
-
 function ThemeIcon({ theme }: { theme: "light" | "dark" }) {
   if (theme === "dark") {
     return <Moon className="size-4" strokeWidth={1.75} aria-hidden="true" />;
@@ -119,46 +107,249 @@ function ThemeIcon({ theme }: { theme: "light" | "dark" }) {
   return <Sun className="size-4" strokeWidth={1.75} aria-hidden="true" />;
 }
 
-function AdminIdentityCard({ adminUser }: { adminUser: AdminUser }) {
+interface AdminAvatarMenuProps {
+  adminUser: AdminUser;
+  isAdminRoute: boolean;
+  canEdit: boolean;
+  editMode: boolean;
+  loggingOut: boolean;
+  pathname: string;
+  onToggleEditMode: () => void;
+  onLogout: () => void;
+}
+
+function AdminAvatarMenu({
+  adminUser,
+  isAdminRoute,
+  canEdit,
+  editMode,
+  loggingOut,
+  pathname,
+  onToggleEditMode,
+  onLogout,
+}: AdminAvatarMenuProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const openedByHoverAtRef = useRef(0);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const handlePointerEnter = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse") return;
+    clearCloseTimer();
+    if (!open) {
+      openedByHoverAtRef.current = Date.now();
+      setOpen(true);
+    }
+  };
+
+  const handlePointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse") return;
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setOpen(false);
+    }, 140);
+  };
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
+
   const adminRoleLabel = adminUser.role === "owner" ? "主管理" : "协管";
-  const adminAuthModeShort =
-    adminUser.authMode !== "bilibili-qr"
-      ? ADMIN_AUTH_MODE_SHORT[adminUser.authMode]
-      : null;
+  const identityTooltip = [
+    adminUser.name,
+    adminRoleLabel,
+    ADMIN_AUTH_MODE_LABEL[adminUser.authMode],
+    adminUser.uid ? `UID ${adminUser.uid}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const showMobileEditDot = !isAdminRoute && canEdit && editMode;
 
   return (
-    <div className="px-2.5 py-2 flex items-center gap-2.5 min-w-0">
-      <UploaderAvatar
-        url={adminUser.avatarUrl}
-        name={adminUser.name}
-        size="sm"
-        className="size-8 shrink-0"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="truncate text-[13px] font-medium text-ink">
-            {adminUser.name}
-          </span>
-          <Badge
-            variant={adminUser.role === "owner" ? "accent" : "default"}
-            className="shrink-0"
-          >
-            {adminRoleLabel}
-          </Badge>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 min-w-0">
-          <span className="truncate text-[11px] text-ink-muted leading-tight">
-            {ADMIN_AUTH_MODE_LABEL[adminUser.authMode]}
-            {adminUser.uid ? ` · UID ${adminUser.uid}` : ""}
-          </span>
-          {adminAuthModeShort ? (
-            <Badge
-              variant={adminAuthModeShort.variant}
-              className="h-4 px-1 py-0 text-[10px] leading-none shrink-0"
+    <div
+      ref={containerRef}
+      className="relative inline-flex items-center"
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          clearCloseTimer();
+          if (open && Date.now() - openedByHoverAtRef.current < 300) {
+            return;
+          }
+          setOpen((prev) => !prev);
+        }}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={`管理员菜单：${adminUser.name}`}
+        title={identityTooltip}
+        className={cn(
+          "relative z-50 inline-flex size-7 items-center justify-center rounded-full cursor-pointer transition-all duration-200 ease-out motion-reduce:transition-none ui-focus-ring",
+          open
+            ? "-translate-x-2 translate-y-[22px] scale-[1.8] ring-2 ring-surface shadow-md"
+            : "translate-x-0 translate-y-0 scale-100 hover:ring-2 hover:ring-line",
+        )}
+      >
+        <UploaderAvatar
+          url={adminUser.avatarUrl}
+          name={adminUser.name}
+          size="xs"
+          className="size-7 text-[11px]"
+        />
+        {showMobileEditDot && !open ? (
+          <span
+            aria-hidden="true"
+            className="sm:hidden pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-status-ok ring-2 ring-surface"
+          />
+        ) : null}
+      </button>
+
+      {/* 隐形顶部桥接区（pt-3）防止鼠标从头像移向卡片时断开 hover */}
+      <div
+        role="menu"
+        aria-hidden={!open}
+        className={cn(
+          "absolute top-full right-0 z-40 pt-3 origin-top-right transition-all duration-200 ease-out motion-reduce:transition-none",
+          open
+            ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
+            : "opacity-0 scale-95 -translate-y-1.5 pointer-events-none",
+        )}
+      >
+        <div className="w-52 rounded-2xl border border-line bg-surface shadow-card overflow-hidden">
+          {/* 顶部左侧昵称，右侧预留给骑框放大头像 */}
+          <div className="px-4 pt-3.5 pb-3 pr-16 min-w-0">
+            <p className="truncate text-[15px] font-semibold tracking-tight text-ink">
+              {adminUser.name}
+            </p>
+          </div>
+
+          <div className="border-t border-line p-1.5 space-y-0.5">
+            {!isAdminRoute && canEdit ? (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={editMode}
+                onClick={onToggleEditMode}
+                className={cn(
+                  "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[13px] transition-colors duration-150 cursor-pointer ui-press ui-focus-ring",
+                  editMode
+                    ? "bg-accent-soft text-accent-soft-text font-medium"
+                    : "text-ink hover:bg-surface-muted",
+                )}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Pencil
+                    className={cn(
+                      "size-4",
+                      editMode ? "text-accent-soft-text" : "text-ink-secondary",
+                    )}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>编辑模式</span>
+                </span>
+                {editMode ? (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-status-ok"
+                  />
+                ) : null}
+              </button>
+            ) : null}
+
+            <Link
+              to={isAdminRoute ? "/" : "/admin"}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[13px] text-ink hover:bg-surface-muted transition-colors duration-150 ui-press ui-focus-ring"
             >
-              {adminAuthModeShort.label}
-            </Badge>
-          ) : null}
+              <span className="inline-flex items-center gap-2.5">
+                {isAdminRoute ? (
+                  <ArrowLeft
+                    className="size-4 text-ink-secondary"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Shield
+                    className="size-4 text-ink-secondary"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{isAdminRoute ? "前台" : "后台"}</span>
+              </span>
+              <ArrowRight
+                className="size-3.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </Link>
+
+            <div className="my-1 border-t border-line" />
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={loggingOut}
+              onClick={() => {
+                setOpen(false);
+                onLogout();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-status-danger hover:bg-status-danger-soft disabled:opacity-50 transition-colors duration-150 cursor-pointer ui-press ui-focus-ring"
+            >
+              {loggingOut ? (
+                <Loader2
+                  className="size-4 animate-spin"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              ) : (
+                <LogOut
+                  className="size-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              )}
+              <span>{loggingOut ? "正在退出…" : "退出登录"}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -180,17 +371,13 @@ function LayoutShellInner() {
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
 
   useEffect(() => {
-    if (isAdminRoute) {
-      setIsScrolled(false);
-      return;
-    }
     const updateScrolled = () => {
       setIsScrolled(window.scrollY > 8);
     };
     updateScrolled();
     window.addEventListener("scroll", updateScrolled, { passive: true });
     return () => window.removeEventListener("scroll", updateScrolled);
-  }, [isAdminRoute]);
+  }, []);
 
   const effectiveLogout = adminLogout ?? sessionLogout;
 
@@ -218,411 +405,64 @@ function LayoutShellInner() {
         )
       : [];
 
+  const adminMoreGeneralItems = adminMoreItems.filter((item) => !item.ownerOnly);
+  const adminMoreOwnerItems = adminMoreItems.filter((item) => item.ownerOnly);
+
   const activeAdminMoreItem = isAdminRoute
     ? (adminMoreItems.find((item) => isNavItemActive(pathname, item)) ?? null)
     : null;
-  const activeAdminNavItem = isAdminRoute
-    ? ([...adminPrimaryItems, ...adminMoreItems].find((item) =>
-        isNavItemActive(pathname, item),
-      ) ?? null)
-    : null;
-  const currentAdminPageTitle = adminUser
-    ? (activeAdminNavItem?.label ?? "管理后台")
-    : "管理后台";
 
   const isAboutActive = pathname === "/about" || pathname.startsWith("/about/");
   const isCreditsActive = pathname === "/credits" || pathname.startsWith("/credits/");
   const isFaqActive = pathname === "/faq" || pathname.startsWith("/faq/");
   const isPublicMoreActive = isAboutActive || isCreditsActive || isFaqActive;
   const isAdminMoreActive = Boolean(activeAdminMoreItem);
-  const adminRoleLabel = adminUser?.role === "owner" ? "主管理" : "协管";
-  const showForegroundEditingIndicator = !isAdminRoute && canEdit && editMode;
-  const ActiveAdminMoreIcon = activeAdminMoreItem?.icon ?? MoreHorizontal;
+
+  const primaryNavItems = isAdminRoute ? adminPrimaryItems : PUBLIC_NAV_ITEMS;
+  const isMoreActive = isAdminRoute ? isAdminMoreActive : isPublicMoreActive;
+  const showNav = !isAdminRoute || Boolean(adminUser);
+
+  const renderAdminMoreMenuItem = (item: NavItem) => {
+    const Icon = item.icon;
+    const itemActive = isNavItemActive(pathname, item);
+    return (
+      <DropdownMenuItem
+        key={item.to}
+        asChild
+        className={cn(
+          itemActive &&
+            "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
+        )}
+      >
+        <Link to={item.to} aria-current={itemActive ? "page" : undefined}>
+          <Icon
+            className={cn(
+              "size-4",
+              itemActive ? "text-accent-soft-text" : "text-ink-secondary",
+            )}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <span>{item.label}</span>
+        </Link>
+      </DropdownMenuItem>
+    );
+  };
 
   return (
     <div className="relative isolate min-h-screen flex flex-col bg-canvas text-ink overflow-x-clip">
-      {!isAdminRoute ? <AmbientBackdrop /> : null}
+      <AmbientBackdrop />
       <header
         className={cn(
           "sticky top-0 z-30 h-12 w-full border-b transition-[background-color,border-color,backdrop-filter] duration-150",
-          isAdminRoute
-            ? "border-line bg-surface"
-            : isScrolled
-              ? "border-line bg-canvas/85 backdrop-blur-md"
-              : "border-transparent bg-transparent",
+          isScrolled
+            ? "border-line bg-canvas/85 backdrop-blur-md"
+            : "border-transparent bg-transparent",
         )}
       >
-        {isAdminRoute ? (
-          <div className="flex md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center justify-between gap-2 h-full w-full px-3 sm:px-5">
-            {/* 后台左槽：桌面端品牌，移动端品牌 + 当前页标题 */}
-            <div className="flex items-center justify-start gap-2 min-w-0">
-              <Link
-                to="/"
-                aria-label={siteMeta.name}
-                className="group inline-flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 rounded-md py-1 ui-press ui-focus-ring"
-              >
-                <img
-                  src="/favicon.svg"
-                  alt=""
-                  aria-hidden="true"
-                  className="size-5 shrink-0"
-                />
-                <span className="hidden md:inline truncate text-sm font-semibold tracking-tight ui-display-heading">
-                  {siteMeta.name}
-                </span>
-              </Link>
-              <span
-                aria-hidden="true"
-                className="md:hidden text-xs text-line-strong select-none shrink-0"
-              >
-                /
-              </span>
-              <span className="md:hidden truncate text-[13px] font-semibold tracking-tight text-ink min-w-0">
-                {currentAdminPageTitle}
-              </span>
-            </div>
-
-            {/* 后台中槽：桌面端高频 4 项 + 更多（子页激活时直显子页名） */}
-            <div className="hidden md:flex h-full items-center justify-center gap-1 min-w-0">
-              {adminUser ? (
-                <nav
-                  aria-label="后台模块导航"
-                  className="h-full flex items-center gap-1 min-w-0"
-                >
-                  {adminPrimaryItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = isNavItemActive(pathname, item);
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.end}
-                        aria-label={item.label}
-                        title={item.label}
-                        className={cn(
-                          "h-full inline-flex items-center justify-center whitespace-nowrap relative transition-colors duration-150 ui-press ui-focus-ring gap-1.5 px-2.5 text-[13px]",
-                          isActive
-                            ? "text-ink font-medium"
-                            : "text-ink-secondary hover:text-ink",
-                        )}
-                      >
-                        <Icon
-                          className="size-4 shrink-0"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>{item.label}</span>
-                        {isActive ? (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute bottom-0 inset-x-2 h-0.5 rounded-full bg-accent"
-                          />
-                        ) : null}
-                      </NavLink>
-                    );
-                  })}
-
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={
-                          activeAdminMoreItem
-                            ? `更多（当前：${activeAdminMoreItem.label}）`
-                            : "更多"
-                        }
-                        title={activeAdminMoreItem?.label ?? "更多"}
-                        className={cn(
-                          "h-full inline-flex items-center justify-center whitespace-nowrap relative transition-colors duration-150 ui-press ui-focus-ring gap-1.5 px-2.5 text-[13px] cursor-pointer",
-                          isAdminMoreActive
-                            ? "text-ink font-medium"
-                            : "text-ink-secondary hover:text-ink data-[state=open]:text-ink",
-                        )}
-                      >
-                        <ActiveAdminMoreIcon
-                          className="size-4 shrink-0"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>{activeAdminMoreItem?.label ?? "更多"}</span>
-                        <ChevronDown
-                          className="size-3.5 text-ink-muted shrink-0"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        {isAdminMoreActive ? (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute bottom-0 inset-x-2 h-0.5 rounded-full bg-accent"
-                          />
-                        ) : null}
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      {adminMoreItems.map((item) => {
-                        const Icon = item.icon;
-                        const itemActive = isNavItemActive(pathname, item);
-                        return (
-                          <DropdownMenuItem
-                            key={item.to}
-                            asChild
-                            className={cn(
-                              itemActive &&
-                                "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
-                            )}
-                          >
-                            <Link
-                              to={item.to}
-                              aria-current={itemActive ? "page" : undefined}
-                            >
-                              <Icon
-                                className={cn(
-                                  "size-4",
-                                  itemActive
-                                    ? "text-accent-soft-text"
-                                    : "text-ink-secondary",
-                                )}
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                              <span>{item.label}</span>
-                            </Link>
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </nav>
-              ) : null}
-            </div>
-
-            {/* 后台右槽：主题切换恒靠右 + 桌面账号菜单 / 移动端完整导航汉堡菜单 */}
-            <div className="flex items-center justify-end gap-1.5 shrink-0 min-w-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 text-ink-secondary hover:text-ink shrink-0 ui-press"
-                onClick={toggleTheme}
-                aria-label={
-                  theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"
-                }
-                aria-pressed={theme === "dark"}
-                title={theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
-              >
-                <ThemeIcon theme={theme} />
-              </Button>
-
-              {adminUser ? (
-                <>
-                  {/* 桌面端管理员账号下拉 */}
-                  <div className="hidden md:flex items-center">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={`管理员菜单：${adminUser.name}（${adminRoleLabel}）`}
-                          title={`${adminUser.name} · ${adminRoleLabel}`}
-                          className="inline-flex items-center gap-1.5 h-8 pl-1 pr-1.5 xl:pr-2 rounded-md border border-transparent text-xs text-ink-secondary hover:text-ink hover:bg-surface-muted/70 data-[state=open]:bg-surface-muted data-[state=open]:text-ink cursor-pointer transition-colors duration-150 shrink-0 min-w-0 ui-press ui-focus-ring"
-                        >
-                          <UploaderAvatar
-                            url={adminUser.avatarUrl}
-                            name={adminUser.name}
-                            size="xs"
-                            className="size-6 text-[11px] shrink-0"
-                          />
-                          <span className="hidden xl:inline truncate max-w-[6.5rem] font-medium text-ink">
-                            {adminUser.name}
-                          </span>
-                          <ChevronDown
-                            className="size-3.5 text-ink-muted shrink-0"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-64">
-                        <AdminIdentityCard adminUser={adminUser} />
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem asChild>
-                          <Link to="/">
-                            <ArrowLeft
-                              className="size-4 text-ink-secondary"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            <span>返回前台浏览</span>
-                          </Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          disabled={loggingOut}
-                          onSelect={() => {
-                            void handleAdminLogoutClick();
-                          }}
-                        >
-                          {loggingOut ? (
-                            <Loader2
-                              className="size-4 animate-spin"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <LogOut
-                              className="size-4"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>{loggingOut ? "正在退出…" : "退出登录"}</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-
-                  {/* 移动端汉堡导航菜单（完整后台入口 + 退出登录） */}
-                  <div className="md:hidden flex items-center">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="打开后台导航菜单"
-                          title="导航菜单"
-                          className="size-8 text-ink-secondary hover:text-ink shrink-0 ui-press"
-                        >
-                          <Menu
-                            className="size-4"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="end"
-                        className="w-64 max-h-[calc(100vh-4rem)] overflow-y-auto"
-                      >
-                        <AdminIdentityCard adminUser={adminUser} />
-                        <DropdownMenuSeparator />
-                        <DropdownMenuLabel className="text-[11px] font-medium text-ink-muted">
-                          工作台
-                        </DropdownMenuLabel>
-                        {adminPrimaryItems.map((item) => {
-                          const Icon = item.icon;
-                          const itemActive = isNavItemActive(pathname, item);
-                          return (
-                            <DropdownMenuItem
-                              key={item.to}
-                              asChild
-                              className={cn(
-                                itemActive &&
-                                  "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
-                              )}
-                            >
-                              <Link
-                                to={item.to}
-                                aria-current={itemActive ? "page" : undefined}
-                              >
-                                <Icon
-                                  className={cn(
-                                    "size-4",
-                                    itemActive
-                                      ? "text-accent-soft-text"
-                                      : "text-ink-secondary",
-                                  )}
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
-                                <span>{item.label}</span>
-                              </Link>
-                            </DropdownMenuItem>
-                          );
-                        })}
-                        {adminMoreItems.length > 0 ? (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuLabel className="text-[11px] font-medium text-ink-muted">
-                              更多管理
-                            </DropdownMenuLabel>
-                            {adminMoreItems.map((item) => {
-                              const Icon = item.icon;
-                              const itemActive = isNavItemActive(pathname, item);
-                              return (
-                                <DropdownMenuItem
-                                  key={item.to}
-                                  asChild
-                                  className={cn(
-                                    itemActive &&
-                                      "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
-                                  )}
-                                >
-                                  <Link
-                                    to={item.to}
-                                    aria-current={itemActive ? "page" : undefined}
-                                  >
-                                    <Icon
-                                      className={cn(
-                                        "size-4",
-                                        itemActive
-                                          ? "text-accent-soft-text"
-                                          : "text-ink-secondary",
-                                      )}
-                                      strokeWidth={1.75}
-                                      aria-hidden="true"
-                                    />
-                                    <span>{item.label}</span>
-                                  </Link>
-                                </DropdownMenuItem>
-                              );
-                            })}
-                          </>
-                        ) : null}
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem asChild>
-                          <Link to="/">
-                            <ArrowLeft
-                              className="size-4 text-ink-secondary"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            <span>返回前台浏览</span>
-                          </Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          variant="destructive"
-                          disabled={loggingOut}
-                          onSelect={() => {
-                            void handleAdminLogoutClick();
-                          }}
-                        >
-                          {loggingOut ? (
-                            <Loader2
-                              className="size-4 animate-spin"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <LogOut
-                              className="size-4"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>{loggingOut ? "正在退出…" : "退出登录"}</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </>
-              ) : null}
-            </div>
-          </div>
-        ) : (
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2 h-full w-full px-3 sm:px-5">
-          {/* 左槽：前后台统一品牌标识 */}
-          <div className="flex items-center justify-start min-w-0">
+          {/* 左槽：前后台统一品牌标识（后台附轻量胶囊） */}
+          <div className="flex items-center justify-start gap-1.5 min-w-0">
             <Link
               to="/"
               aria-label={siteMeta.name}
@@ -638,15 +478,21 @@ function LayoutShellInner() {
                 {siteMeta.name}
               </span>
             </Link>
+            {isAdminRoute ? (
+              <span className="inline-flex items-center rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent-soft-text shrink-0 select-none">
+                后台
+              </span>
+            ) : null}
           </div>
 
-          {/* 中槽：核心导航 + 「更多」 + 主题切换 */}
+          {/* 中槽：前后台统一核心导航 + 「更多」 + 主题切换 */}
           <div className="h-full flex items-center justify-center gap-0.5 sm:gap-1 min-w-0">
+            {showNav ? (
               <nav
-                aria-label="主导航"
+                aria-label={isAdminRoute ? "后台模块导航" : "主导航"}
                 className="h-full flex items-center gap-0.5 sm:gap-1 min-w-0"
               >
-                {PUBLIC_NAV_ITEMS.map((item) => {
+                {primaryNavItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = isNavItemActive(pathname, item);
                   return (
@@ -657,7 +503,7 @@ function LayoutShellInner() {
                       aria-label={item.label}
                       title={item.label}
                       onClick={
-                        item.to === "/"
+                        !isAdminRoute && item.to === "/"
                           ? (event) => {
                               if (
                                 event.defaultPrevented ||
@@ -708,7 +554,7 @@ function LayoutShellInner() {
                       title="更多"
                       className={cn(
                         "h-full inline-flex items-center justify-center min-w-8 whitespace-nowrap relative transition-colors duration-150 ui-press ui-focus-ring gap-1.5 px-1.5 sm:px-2.5 text-[13px] cursor-pointer",
-                        isPublicMoreActive
+                        isMoreActive
                           ? "text-ink font-medium"
                           : "text-ink-secondary hover:text-ink data-[state=open]:text-ink",
                       )}
@@ -724,7 +570,7 @@ function LayoutShellInner() {
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />
-                      {isPublicMoreActive ? (
+                      {isMoreActive ? (
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
@@ -732,91 +578,109 @@ function LayoutShellInner() {
                       ) : null}
                     </button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
-                    <DropdownMenuItem
-                      asChild
-                      className={cn(
-                        isAboutActive &&
-                          "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
-                      )}
-                    >
-                      <Link
-                        to="/about"
-                        aria-current={isAboutActive ? "page" : undefined}
-                      >
-                        <Info
+                  <DropdownMenuContent
+                    align="center"
+                    className={isAdminRoute ? "w-36" : "w-44"}
+                  >
+                    {isAdminRoute ? (
+                      <>
+                        {adminMoreGeneralItems.map(renderAdminMoreMenuItem)}
+                        {adminMoreOwnerItems.length > 0 ? (
+                          <>
+                            <DropdownMenuSeparator />
+                            {adminMoreOwnerItems.map(renderAdminMoreMenuItem)}
+                          </>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <DropdownMenuItem
+                          asChild
                           className={cn(
-                            "size-4",
-                            isAboutActive
-                              ? "text-accent-soft-text"
-                              : "text-ink-secondary",
+                            isAboutActive &&
+                              "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
                           )}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>关于本站</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      asChild
-                      className={cn(
-                        isCreditsActive &&
-                          "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
-                      )}
-                    >
-                      <Link
-                        to="/credits"
-                        aria-current={isCreditsActive ? "page" : undefined}
-                      >
-                        <HeartHandshake
+                        >
+                          <Link
+                            to="/about"
+                            aria-current={isAboutActive ? "page" : undefined}
+                          >
+                            <Info
+                              className={cn(
+                                "size-4",
+                                isAboutActive
+                                  ? "text-accent-soft-text"
+                                  : "text-ink-secondary",
+                              )}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>关于本站</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          asChild
                           className={cn(
-                            "size-4",
-                            isCreditsActive
-                              ? "text-accent-soft-text"
-                              : "text-ink-secondary",
+                            isCreditsActive &&
+                              "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
                           )}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>致谢名单</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      asChild
-                      className={cn(
-                        isFaqActive &&
-                          "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
-                      )}
-                    >
-                      <Link
-                        to="/faq"
-                        aria-current={isFaqActive ? "page" : undefined}
-                      >
-                        <CircleHelp
+                        >
+                          <Link
+                            to="/credits"
+                            aria-current={isCreditsActive ? "page" : undefined}
+                          >
+                            <HeartHandshake
+                              className={cn(
+                                "size-4",
+                                isCreditsActive
+                                  ? "text-accent-soft-text"
+                                  : "text-ink-secondary",
+                              )}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>致谢名单</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          asChild
                           className={cn(
-                            "size-4",
-                            isFaqActive
-                              ? "text-accent-soft-text"
-                              : "text-ink-secondary",
+                            isFaqActive &&
+                              "bg-accent-soft text-accent-soft-text font-medium focus:bg-accent-soft focus:text-accent-soft-text",
                           )}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>常见问题与声明</span>
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setFeedbackOpen(true)}>
-                      <MessageSquarePlus
-                        className="size-4 text-ink-secondary"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      <span>反馈与协助</span>
-                    </DropdownMenuItem>
+                        >
+                          <Link
+                            to="/faq"
+                            aria-current={isFaqActive ? "page" : undefined}
+                          >
+                            <CircleHelp
+                              className={cn(
+                                "size-4",
+                                isFaqActive
+                                  ? "text-accent-soft-text"
+                                  : "text-ink-secondary",
+                              )}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>常见问题与声明</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => setFeedbackOpen(true)}>
+                          <MessageSquarePlus
+                            className="size-4 text-ink-secondary"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span>反馈与协助</span>
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </nav>
+            ) : null}
 
             <Button
               type="button"
@@ -834,115 +698,69 @@ function LayoutShellInner() {
             </Button>
           </div>
 
-          {/* 右槽：管理员控制区（未登录保留空占位以维持三栏居中） */}
-          <div className="flex items-center justify-end min-w-0">
+          {/* 右槽：管理员快捷图标 + 悬浮放大骑框头像（未登录保留空占位维持三栏居中） */}
+          <div className="flex items-center justify-end gap-2 min-w-0">
             {adminUser ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+              <>
+                {!isAdminRoute && canEdit ? (
                   <button
                     type="button"
-                    aria-label={`管理员菜单：${adminUser.name}（${adminRoleLabel}${showForegroundEditingIndicator ? "，前台编辑模式已开启" : ""}）`}
-                    title={`${adminUser.name} · ${adminRoleLabel}${showForegroundEditingIndicator ? " · 编辑中" : ""}`}
-                    className="inline-flex items-center gap-1.5 h-8 w-8 justify-center sm:w-auto sm:pl-1 sm:pr-1.5 xl:pr-2 rounded-md border border-transparent text-xs text-ink-secondary hover:text-ink hover:bg-surface-muted/70 data-[state=open]:bg-surface-muted data-[state=open]:text-ink cursor-pointer transition-colors duration-150 shrink-0 min-w-0 ui-press ui-focus-ring"
+                    onClick={toggleEditMode}
+                    aria-pressed={editMode}
+                    aria-label={editMode ? "关闭前台编辑模式" : "开启前台编辑模式"}
+                    title={editMode ? "关闭前台编辑模式" : "开启前台编辑模式"}
+                    className={cn(
+                      "hidden sm:inline-flex size-8 items-center justify-center rounded-full transition-colors duration-150 cursor-pointer shrink-0 ui-press ui-focus-ring",
+                      editMode
+                        ? "bg-accent-soft text-accent-soft-text"
+                        : "text-ink-secondary hover:bg-surface-muted hover:text-ink",
+                    )}
                   >
-                    <span className="relative inline-flex shrink-0">
-                      <UploaderAvatar
-                        url={adminUser.avatarUrl}
-                        name={adminUser.name}
-                        size="xs"
-                        className="size-6 text-[11px]"
-                      />
-                      {showForegroundEditingIndicator ? (
-                        <span
-                          aria-hidden="true"
-                          className="sm:hidden pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-status-ok ring-2 ring-surface"
-                        />
-                      ) : null}
-                    </span>
-                    <span className="hidden xl:inline truncate max-w-[6.5rem] font-medium text-ink">
-                      {adminUser.name}
-                    </span>
-                    {showForegroundEditingIndicator ? (
-                      <span className="hidden sm:inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent-soft-text shrink-0">
-                        <span
-                          aria-hidden="true"
-                          className="size-1.5 rounded-full bg-status-ok"
-                        />
-                        <span>编辑中</span>
-                      </span>
-                    ) : null}
-                    <ChevronDown
-                      className="hidden sm:block size-3.5 text-ink-muted shrink-0"
+                    <Pencil
+                      className="size-4"
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
                   </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <AdminIdentityCard adminUser={adminUser} />
-                  <DropdownMenuSeparator />
-                  {canEdit ? (
-                    <DropdownMenuItem
-                      role="menuitemcheckbox"
-                      aria-checked={editMode}
-                      onSelect={(event) => {
-                        event.preventDefault();
-                        toggleEditMode();
-                      }}
-                    >
-                      <Pencil
-                        className="size-4 text-ink-secondary"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      <span>前台编辑模式</span>
-                      <Switch
-                        checked={editMode}
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        className="pointer-events-none ml-auto scale-90"
-                      />
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem asChild>
-                    <Link to="/admin">
-                      <Shield
-                        className="size-4 text-ink-secondary"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      <span>进入管理后台</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={loggingOut}
-                    onSelect={() => {
-                      void handleAdminLogoutClick();
-                    }}
-                  >
-                    {loggingOut ? (
-                      <Loader2
-                        className="size-4 animate-spin"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <LogOut
-                        className="size-4"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>{loggingOut ? "正在退出…" : "退出登录"}</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                ) : null}
+
+                <Link
+                  to={isAdminRoute ? "/" : "/admin"}
+                  aria-label={isAdminRoute ? "返回前台" : "进入后台"}
+                  title={isAdminRoute ? "返回前台" : "进入后台"}
+                  className="hidden sm:inline-flex size-8 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors duration-150 shrink-0 ui-press ui-focus-ring"
+                >
+                  {isAdminRoute ? (
+                    <ArrowLeft
+                      className="size-4"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Shield
+                      className="size-4"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  )}
+                </Link>
+
+                <AdminAvatarMenu
+                  adminUser={adminUser}
+                  isAdminRoute={isAdminRoute}
+                  canEdit={canEdit}
+                  editMode={editMode}
+                  loggingOut={loggingOut}
+                  pathname={pathname}
+                  onToggleEditMode={toggleEditMode}
+                  onLogout={() => {
+                    void handleAdminLogoutClick();
+                  }}
+                />
+              </>
             ) : null}
           </div>
         </div>
-        )}
       </header>
 
       {isAdminRoute ? (
