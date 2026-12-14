@@ -79,7 +79,7 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
     group: "媒体与作品",
     title: "录播视频",
     description:
-      "16:9 纵向与左图右文横向录播卡片、骨架占位、追更清单多源切换、L1–L4 落点跳转按钮、录播源条目与失效源留档校验。",
+      "16:9 纵向与左图右文横向录播卡片、骨架占位、追更清单多源切换、精准时间点 / 观看跳转按钮、录播源条目与失效源留档校验。",
     icon: Video,
     items: [
       {
@@ -101,7 +101,7 @@ export const SHOWCASE_SECTIONS: ShowcaseSectionEntry[] = [
       {
         id: "recording-jump-button",
         name: "RecordingJumpButton",
-        label: "4 级落点按钮",
+        label: "精准时间点 / 观看按钮",
       },
       {
         id: "recording-source-row",

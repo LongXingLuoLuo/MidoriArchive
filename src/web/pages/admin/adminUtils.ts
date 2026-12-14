@@ -781,20 +781,324 @@ export function formatStreamWorkProgress(
 
 export const formatStreamWorkBadge = formatStreamWorkProgress;
 
-export function formatWorkAnchorSummary(anchor?: WorkAnchor | null): string {
-  if (!anchor) return "L4 · 原稿开头（未设定落点）";
-  if (anchor.level === 0) return "不含 · 本段未播此作品";
-  if (anchor.level === 1) return "L1 · 独立稿件直达";
+export interface SmartAnchorParseResult {
+  ok: boolean;
+  anchor: WorkAnchor | null;
+  /** 面向用户的实时回显文案，例如 `将跳至 P2 · 14:20` / `将跳至 14:20` / `默认从头播放` */
+  preview: string;
+  /** 轻量提醒（不阻断保存），如链接 BV 与当前录播不一致、或分 P 超出 totalPages */
+  warning?: string;
+  /** 无法解析时的错误提示 */
+  error?: string;
+}
+
+function parseFlexibleTimeToSeconds(raw: string): number | null {
+  const value = raw.trim().replace(/：/g, ":");
+  if (!value) return null;
+
+  // 1. 纯秒数或带 s/sec/秒 后缀（允许小数时外部已处理，此处仅接受非负整数）
+  const pureSecMatch = value.match(/^(\d+)(?:\s*(?:s|sec|秒))?$/i);
+  if (pureSecMatch) {
+    const sec = Number(pureSecMatch[1]);
+    return Number.isSafeInteger(sec) && sec >= 0 ? sec : null;
+  }
+
+  // 2. 冒号写法：MM:SS（允许 MM >= 60，如 65:00）或 HH:MM:SS
+  if (value.includes(":")) {
+    const parts = value.split(":").map((part) => part.trim());
+    if (parts.length !== 2 && parts.length !== 3) return null;
+    if (parts.some((part) => !/^\d+$/.test(part))) return null;
+    const nums = parts.map(Number);
+    if (nums.some((n) => !Number.isSafeInteger(n) || n < 0)) return null;
+    if (nums[nums.length - 1] >= 60) return null;
+    if (nums.length === 3 && nums[1] >= 60) return null;
+    return nums.length === 3
+      ? nums[0] * 3600 + nums[1] * 60 + nums[2]
+      : nums[0] * 60 + nums[1];
+  }
+
+  // 3. 单位组合写法：1h2m3s / 14m20s / 2h / 30m
+  const hmsMatch = value.match(
+    /^(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?$/i,
+  );
+  if (hmsMatch && (hmsMatch[1] || hmsMatch[2] || hmsMatch[3])) {
+    const h = hmsMatch[1] ? Number(hmsMatch[1]) : 0;
+    const m = hmsMatch[2] ? Number(hmsMatch[2]) : 0;
+    const s = hmsMatch[3] ? Number(hmsMatch[3]) : 0;
+    if (
+      !Number.isSafeInteger(h) ||
+      !Number.isSafeInteger(m) ||
+      !Number.isSafeInteger(s)
+    ) {
+      return null;
+    }
+    return h * 3600 + m * 60 + s;
+  }
+
+  return null;
+}
+
+function parseUrlTimeParamToSeconds(raw: string): number | null {
+  const value = raw.trim();
+  if (!value) return 0;
+  // B 站 t 参数可能是整数或小数秒（如 860.6），向下取整避免跳过目标瞬间
+  if (/^\d+(?:\.\d+)?$/.test(value)) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 0) return null;
+    return Math.floor(num);
+  }
+  return parseFlexibleTimeToSeconds(value);
+}
+
+function buildSmartAnchorResult(
+  page: number,
+  startSec: number,
+  options?: {
+    totalPages?: number;
+    existingLevel?: WorkAnchor["level"];
+  },
+  extraWarnings: string[] = [],
+): SmartAnchorParseResult {
+  const defaultLevel: 1 | 4 = options?.existingLevel === 1 ? 1 : 4;
+  const warnings = [...extraWarnings];
+
+  if (
+    options?.totalPages !== undefined &&
+    options.totalPages >= 1 &&
+    page > options.totalPages
+  ) {
+    warnings.push(`该稿件共 ${options.totalPages}P，请核对分 P`);
+  }
+
+  const warning = warnings.length > 0 ? warnings.join("；") : undefined;
+  const isMultiPage = (options?.totalPages ?? 1) > 1;
+
+  if (startSec > 0) {
+    const timeText = formatSeconds(startSec);
+    const preview =
+      !isMultiPage && page === 1
+        ? `将跳至 ${timeText}`
+        : `将跳至 P${page} · ${timeText}`;
+    return {
+      ok: true,
+      anchor: { level: 3, page, startSec },
+      preview,
+      ...(warning ? { warning } : {}),
+    };
+  }
+
+  if (page > 1) {
+    return {
+      ok: true,
+      anchor: { level: 2, page },
+      preview: `将跳至 P${page} 开头`,
+      ...(warning ? { warning } : {}),
+    };
+  }
+
+  return {
+    ok: true,
+    anchor: { level: defaultLevel },
+    preview: "默认从头播放",
+    ...(warning ? { warning } : {}),
+  };
+}
+
+export function parseSmartAnchorInput(
+  raw: string,
+  options?: {
+    currentBvid?: string;
+    totalPages?: number;
+    existingLevel?: WorkAnchor["level"];
+  },
+): SmartAnchorParseResult {
+  const trimmed = raw.trim();
+  const defaultLevel: 1 | 4 = options?.existingLevel === 1 ? 1 : 4;
+
+  if (!trimmed) {
+    return {
+      ok: true,
+      anchor: { level: defaultLevel },
+      preview: "默认从头播放",
+    };
+  }
+
+  // 1. B 站链接（支持带协议或无协议 bilibili.com/video/BV...）
+  if (
+    /^(?:https?:\/\/)?(?:www\.|m\.)?bilibili\.com\/video\//i.test(trimmed)
+  ) {
+    const urlStr = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(urlStr);
+    } catch {
+      return {
+        ok: false,
+        anchor: null,
+        preview: "",
+        error: "B 站链接格式无效，请检查后重试",
+      };
+    }
+
+    const bvMatch = parsedUrl.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})/i);
+    if (!bvMatch) {
+      return {
+        ok: false,
+        anchor: null,
+        preview: "",
+        error: "无法从该 B 站链接中识别 BV 号",
+      };
+    }
+
+    const extractedBvid = `BV${bvMatch[1].slice(2)}`;
+    const warnings: string[] = [];
+    if (
+      options?.currentBvid &&
+      extractedBvid.toLowerCase() !== options.currentBvid.trim().toLowerCase()
+    ) {
+      warnings.push("链接 BV 与当前录播不一致，请核对");
+    }
+
+    const pParam = parsedUrl.searchParams.get("p");
+    let page = 1;
+    if (pParam !== null && pParam.trim() !== "") {
+      if (!/^\d+$/.test(pParam.trim()) || Number(pParam.trim()) < 1) {
+        return {
+          ok: false,
+          anchor: null,
+          preview: "",
+          error: "链接中的分 P 参数无效",
+        };
+      }
+      page = Number(pParam.trim());
+    }
+
+    let tParam = parsedUrl.searchParams.get("t");
+    if (tParam === null && parsedUrl.hash) {
+      const hashMatch = parsedUrl.hash.match(/(?:^|[#&?])t=([^&]+)/i);
+      if (hashMatch) {
+        tParam = decodeURIComponent(hashMatch[1]);
+      }
+    }
+
+    let startSec = 0;
+    if (tParam !== null && tParam.trim() !== "") {
+      const parsedSec = parseUrlTimeParamToSeconds(tParam);
+      if (parsedSec === null) {
+        return {
+          ok: false,
+          anchor: null,
+          preview: "",
+          error: "链接中的时间参数无效",
+        };
+      }
+      startSec = parsedSec;
+    }
+
+    return buildSmartAnchorResult(page, startSec, options, warnings);
+  }
+
+  // 2. 自由文本写法（兼容中文冒号）
+  const normalized = trimmed.replace(/：/g, ":");
+
+  // 2a. 带分 P 前缀：P2 / P2 14:20 / p2 1:02:30 / P2 860s
+  const pagePrefixMatch = normalized.match(
+    /^p\s*(\d+)(?:[\s·,，/-]+(.*))?$/i,
+  );
+  if (pagePrefixMatch) {
+    const page = Number(pagePrefixMatch[1]);
+    if (!Number.isSafeInteger(page) || page < 1) {
+      return {
+        ok: false,
+        anchor: null,
+        preview: "",
+        error: "分 P 需为正整数",
+      };
+    }
+
+    const timeRest = (pagePrefixMatch[2] ?? "").trim();
+    if (!timeRest) {
+      return buildSmartAnchorResult(page, 0, options);
+    }
+
+    const parsedSec = parseFlexibleTimeToSeconds(timeRest);
+    if (parsedSec === null) {
+      return {
+        ok: false,
+        anchor: null,
+        preview: "",
+        error: "时间格式无效，请输入如 P2 14:20 或 P2 1:02:30",
+      };
+    }
+
+    return buildSmartAnchorResult(page, parsedSec, options);
+  }
+
+  // 2b. 纯时间写法
+  const parsedSec = parseFlexibleTimeToSeconds(normalized);
+  if (parsedSec === null) {
+    return {
+      ok: false,
+      anchor: null,
+      preview: "",
+      error: "格式无法识别，请输入如 14:20、P2 14:20 或粘贴 B 站链接",
+    };
+  }
+
+  return buildSmartAnchorResult(1, parsedSec, options);
+}
+
+export function formatAnchorInputValue(
+  anchor?: WorkAnchor | null,
+  totalPages?: number,
+): string {
+  if (!anchor) return "";
+  if (anchor.level === 3) {
+    const page = anchor.page ?? 1;
+    const startSec = anchor.startSec ?? 0;
+    if (startSec <= 0) {
+      return page > 1 ? `P${page}` : "";
+    }
+    const timeText = formatSeconds(startSec);
+    if ((totalPages ?? 1) <= 1 && page === 1) {
+      return timeText;
+    }
+    return `P${page} ${timeText}`;
+  }
   if (anchor.level === 2) {
-    return anchor.page ? `L2 · P${anchor.page} 直达` : "L2 · 分 P 定位";
+    const page = anchor.page ?? 1;
+    if ((totalPages ?? 1) <= 1 && page === 1) {
+      return "";
+    }
+    return `P${page}`;
+  }
+  return "";
+}
+
+export function formatWorkAnchorSummary(
+  anchor?: WorkAnchor | null,
+  totalPages?: number,
+): string {
+  if (!anchor || anchor.level === 1 || anchor.level === 4) return "从头播放";
+  if (anchor.level === 0) return "不含";
+  if (anchor.level === 2) {
+    const page = anchor.page ?? 1;
+    return (totalPages ?? 1) <= 1 && page === 1 ? "从头播放" : `P${page}`;
   }
   if (anchor.level === 3) {
-    const p = anchor.page ? `P${anchor.page} ` : "";
-    const t =
-      anchor.startSec !== undefined ? formatSeconds(anchor.startSec) : "00:00";
-    return `L3 · 空降 ${p}${t}`;
+    const page = anchor.page ?? 1;
+    const startSec = anchor.startSec ?? 0;
+    if (startSec <= 0) {
+      return page > 1 ? `P${page}` : "从头播放";
+    }
+    const timeText = formatSeconds(startSec);
+    return (totalPages ?? 1) <= 1 && page === 1
+      ? timeText
+      : `P${page} ${timeText}`;
   }
-  return "L4 · 原稿开头兜底";
+  return "从头播放";
 }
 
 export function buildWorkAnchorUrl(

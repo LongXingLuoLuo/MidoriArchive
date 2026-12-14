@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, Pencil, User, VideoOff } from "lucide-react";
+import { AlertTriangle, ChevronDown, Layers, Pencil, User, VideoOff } from "lucide-react";
 import type {
   PublicWorkStreamEntryDto,
   StreamVideoDto,
@@ -22,7 +22,6 @@ import { cn } from "@/web/lib/utils";
 import { BiliUserChip } from "./BiliUser";
 import { CoverBadge } from "./CoverBadge";
 import {
-  formatCompactAnchorLabel,
   useWatchlistEntry,
   WatchlistSourcePanel,
 } from "./watchlistShared";
@@ -67,12 +66,17 @@ function RecordingPartPills({
         className,
       )}
     >
+      <Layers
+        className="size-3 shrink-0 text-ink-muted"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
       {slots.map((slot) => {
         if (slot.kind === "missing" || slot.kind === "missing-range") {
           const label =
             slot.kind === "missing"
-              ? `缺第 ${slot.partIndex} 段`
-              : `缺第 ${slot.fromPart}–${slot.toPart} 段`;
+              ? `缺 #${slot.partIndex}`
+              : `缺 #${slot.fromPart}–${slot.toPart}`;
           const key =
             slot.kind === "missing"
               ? `missing-${slot.partIndex}`
@@ -82,7 +86,7 @@ function RecordingPartPills({
             <span
               key={key}
               aria-label={label}
-              className="inline-flex items-center rounded-control border border-dashed border-status-warn-border bg-status-warn-soft/60 px-2 py-0.5 text-[11px] leading-snug font-medium text-status-warn tabular-nums"
+              className="inline-flex items-center rounded-control border border-dashed border-status-warn-border bg-status-warn-soft/60 px-2 py-0.5 text-[11px] leading-snug font-medium text-status-warn font-mono tabular-nums"
             >
               {label}
             </span>
@@ -90,6 +94,8 @@ function RecordingPartPills({
         }
 
         const { video } = slot;
+        const partCode =
+          slot.partIndex != null ? `#${slot.partIndex}` : "分段";
         const partNumLabel =
           slot.partIndex != null ? `第 ${slot.partIndex} 段` : "分段";
 
@@ -102,20 +108,16 @@ function RecordingPartPills({
               rel="noopener noreferrer"
               title={`${partNumLabel}（已失效）：${video.title}`}
               aria-label={`${partNumLabel} 已失效，查看原稿链接`}
-              className="inline-flex items-center rounded-control border border-line bg-surface-muted/50 px-2 py-0.5 text-[11px] leading-snug text-ink-muted line-through hover:text-ink-secondary hover:border-line-strong tabular-nums transition-colors duration-150 ui-press ui-focus-ring"
+              className="inline-flex items-center rounded-control border border-line bg-surface-muted/50 px-2 py-0.5 text-[11px] leading-snug text-ink-muted line-through hover:text-ink-secondary hover:border-line-strong font-mono tabular-nums transition-colors duration-150 ui-press ui-focus-ring"
             >
-              {partNumLabel}
+              {partCode}
             </a>
           );
         }
 
         const action = resolveAnchor(video);
-        const showAnchorSuffix = action.level === 2 || action.level === 3;
-        const compactAnchor = showAnchorSuffix
-          ? formatCompactAnchorLabel(action)
-          : null;
-        const fullLabel = showAnchorSuffix
-          ? `${partNumLabel}（${action.label}）`
+        const fullLabel = action.badgeLabel
+          ? `${partNumLabel}（${action.badgeLabel}）`
           : partNumLabel;
 
         return (
@@ -126,20 +128,9 @@ function RecordingPartPills({
             rel="noopener noreferrer"
             title={`${fullLabel} — ${video.title}`}
             aria-label={`前往 B 站观看 ${fullLabel}`}
-            className="inline-flex items-center gap-1 rounded-control border border-line bg-surface-muted/65 hover:bg-accent-soft hover:border-line-accent hover:text-ink px-2 py-0.5 text-[11px] leading-snug font-medium text-ink-secondary tabular-nums transition-colors duration-150 ui-press ui-focus-ring"
+            className="inline-flex items-center gap-1 rounded-control border border-line bg-surface-muted/65 hover:bg-accent-soft hover:border-line-accent hover:text-ink px-2 py-0.5 text-[11px] leading-snug font-medium text-ink-secondary font-mono tabular-nums transition-colors duration-150 ui-press ui-focus-ring"
           >
-            <span>{partNumLabel}</span>
-            {compactAnchor && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="text-line-strong select-none"
-                >
-                  ·
-                </span>
-                <span>{compactAnchor}</span>
-              </>
-            )}
+            <span>{partCode}</span>
           </a>
         );
       })}
@@ -187,7 +178,7 @@ export function RecordingCard({
     isMultipartSelected &&
     !showMultipartStrip &&
     selectedVideo?.partIndex != null
-      ? `第 ${selectedVideo.partIndex} 段`
+      ? `#${selectedVideo.partIndex}`
       : null;
 
   const rangeTagNode = rangeLabel ? (
@@ -397,7 +388,7 @@ export function RecordingCard({
           <span aria-hidden="true" className="text-line-strong select-none">
             ·
           </span>
-          <span className="shrink-0">{singlePartNumberNote}</span>
+          <span className="shrink-0 font-mono">{singlePartNumberNote}</span>
         </>
       )}
       {hasPlayableVideo && isSelectedIncomplete && selectedIncompleteNote && (

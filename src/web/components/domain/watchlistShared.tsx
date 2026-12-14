@@ -11,16 +11,7 @@ import { cn } from "@/web/lib/utils";
 import { BrokenRecordingsDisclosure } from "./RecordingItem";
 
 export function formatCompactAnchorLabel(action: AnchorActionMeta): string {
-  if (action.level === 3) {
-    return action.label.replace(/^空降\s*/, "");
-  }
-  if (action.level === 2) {
-    return action.label.replace(/\s*直达$/, "");
-  }
-  if (action.level === 1) {
-    return "独立";
-  }
-  return "开头";
+  return action.badgeLabel ?? action.label;
 }
 
 export function MultipartPartPill({
@@ -33,13 +24,13 @@ export function MultipartPartPill({
   if (slot.kind === "missing" || slot.kind === "missing-range") {
     const label =
       slot.kind === "missing"
-        ? `第 ${slot.partIndex} 段 缺失`
-        : `第 ${slot.fromPart}–${slot.toPart} 段 缺失`;
+        ? `缺 #${slot.partIndex}`
+        : `缺 #${slot.fromPart}–${slot.toPart}`;
 
     return (
       <span
         aria-label={label}
-        className="inline-flex items-center gap-1 max-w-full rounded-control border border-dashed border-status-warn-border bg-status-warn-soft/75 px-2 py-1 text-xs leading-none font-medium text-status-warn tabular-nums"
+        className="inline-flex items-center gap-1 max-w-full rounded-control border border-dashed border-status-warn-border bg-status-warn-soft/75 px-2 py-1 text-xs leading-none font-medium text-status-warn font-mono tabular-nums"
       >
         <AlertTriangle
           className="size-3 shrink-0"
@@ -52,6 +43,8 @@ export function MultipartPartPill({
   }
 
   const { video } = slot;
+  const partCode =
+    slot.partIndex != null ? `#${slot.partIndex}` : "分段";
   const partNumLabel =
     slot.partIndex != null ? `第 ${slot.partIndex} 段` : "分段";
   const partNote = video.partLabel?.trim() || null;
@@ -67,7 +60,7 @@ export function MultipartPartPill({
         aria-label={`${partNumLabel} 已失效，查看原稿链接`}
         className="inline-flex items-center gap-1.5 max-w-full rounded-control border border-line bg-surface-muted/60 px-2 py-1 text-xs leading-none text-ink-muted hover:text-ink-secondary hover:border-line-strong tabular-nums transition-colors duration-150 ui-focus-ring"
       >
-        <span className="line-through shrink-0">{partNumLabel}</span>
+        <span className="line-through shrink-0 font-mono tabular-nums">{partCode}</span>
         <span className="shrink-0">已失效</span>
         <ExternalLink
           className="size-3 shrink-0 opacity-65"
@@ -79,13 +72,10 @@ export function MultipartPartPill({
   }
 
   const action = resolveAnchor(video);
-  const showAnchorSuffix = action.level === 2 || action.level === 3;
-  const compactAnchor = showAnchorSuffix
-    ? formatCompactAnchorLabel(action)
-    : null;
-  const isPrecise = action.level !== 4;
-  const fullLabel = showAnchorSuffix
-    ? `${partNumLabel}${partNote ? ` · ${partNote}` : ""}（${action.label}）`
+  const badgeLabel = action.badgeLabel;
+  const isPrecise = action.isPrecise;
+  const fullLabel = badgeLabel
+    ? `${partNumLabel}${partNote ? ` · ${partNote}` : ""}（${badgeLabel}）`
     : `${partNumLabel}${partNote ? ` · ${partNote}` : ""}`;
 
   return (
@@ -102,13 +92,13 @@ export function MultipartPartPill({
           : "border-line bg-surface text-ink hover:bg-surface-elevated hover:border-line-strong",
       )}
     >
-      <span className="font-semibold shrink-0">{partNumLabel}</span>
+      <span className="font-semibold font-mono tabular-nums shrink-0">{partCode}</span>
       {partNote && (
         <span className="text-ink-secondary truncate max-w-[6.5rem]">
           {partNote}
         </span>
       )}
-      {compactAnchor && (
+      {badgeLabel && (
         <>
           <span
             aria-hidden="true"
@@ -116,8 +106,8 @@ export function MultipartPartPill({
           >
             ·
           </span>
-          <span className="shrink-0 text-ink-secondary font-medium">
-            {compactAnchor}
+          <span className="shrink-0 font-mono text-ink-secondary font-medium">
+            {badgeLabel}
           </span>
         </>
       )}
@@ -220,7 +210,9 @@ export function useWatchlistEntry(
     const anchor =
       video.workAnchors[workId] ??
       (video.id === entry.primaryVideo?.id ? entry.primaryAnchor : null);
-    return resolveWorkAnchorAction(video.bvid, anchor);
+    return resolveWorkAnchorAction(video.bvid, anchor, {
+      totalPages: video.pages.length,
+    });
   };
 
   const selectedAction = selectedVideo
@@ -237,9 +229,12 @@ export function useWatchlistEntry(
   const primaryButtonAction = useMemo(() => {
     if (!selectedAction || !selectedVideo) return null;
     if (isMultipartSelected && selectedVideo.partIndex != null) {
+      if (selectedAction.isPrecise) {
+        return selectedAction;
+      }
       return {
         ...selectedAction,
-        label: `第 ${selectedVideo.partIndex} 段 · ${selectedAction.label}`,
+        label: `#${selectedVideo.partIndex}`,
       };
     }
     return selectedAction;
@@ -376,16 +371,11 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                                       <span>录播不全</span>
                                     </span>
                                   )}
-                                  {isSelected && (
-                                    <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-control border border-line-accent bg-surface text-[11px] leading-none font-medium text-status-ok">
-                                      当前
-                                    </span>
-                                  )}
                                 </span>
                                 <span
                                   title={sublineWithNote || primaryVideo.title}
                                   className={cn(
-                                    "block truncate text-xs tabular-nums",
+                                    "block line-clamp-2 text-xs tabular-nums",
                                     group.hasGaps || group.isIncomplete
                                       ? "text-status-warn"
                                       : "text-ink-muted",
@@ -395,20 +385,15 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                                 </span>
                               </span>
 
-                              <span
-                                className={cn(
-                                  "self-start sm:self-center shrink-0 inline-flex items-center px-2 py-0.5 rounded-control border text-[11px] font-medium tabular-nums",
-                                  missingSummary
-                                    ? "border-status-warn-border bg-status-warn-soft text-status-warn"
-                                    : action.level === 4
-                                      ? "border-line bg-surface-muted/70 text-ink-secondary"
-                                      : isSelected
-                                        ? "border-line-accent bg-surface text-ink"
-                                        : "border-line bg-surface-muted text-ink-secondary",
-                                )}
-                              >
-                                {missingSummary ?? action.label}
-                              </span>
+                              {missingSummary ? (
+                                <span className="self-start sm:self-center shrink-0 inline-flex items-center px-2 py-0.5 rounded-control border border-status-warn-border bg-status-warn-soft text-[11px] font-medium text-status-warn tabular-nums">
+                                  {missingSummary}
+                                </span>
+                              ) : action.badgeLabel ? (
+                                <span className="self-start sm:self-center shrink-0 inline-flex items-center font-mono tabular-nums rounded bg-accent-soft/75 text-accent-soft-text px-1.5 py-0.5 text-[11px] font-medium">
+                                  {action.badgeLabel}
+                                </span>
+                              ) : null}
                             </span>
                           </button>
 
@@ -417,7 +402,11 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label="直接打开此稿件"
-                            title={`直接打开首段：${primaryVideo.title}（${action.label}）`}
+                            title={
+                              action.badgeLabel
+                                ? `直接打开首段：${primaryVideo.title}（${action.badgeLabel}）`
+                                : `直接打开首段：${primaryVideo.title}`
+                            }
                             className="shrink-0 mr-1.5 inline-flex size-7 items-center justify-center rounded-control text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors duration-150 ui-focus-ring"
                           >
                             <ExternalLink
@@ -493,21 +482,16 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                                     <span>录播不全</span>
                                   </span>
                                 )}
-                                {isSelected && (
-                                  <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-control border border-line-accent bg-surface text-[11px] leading-none font-medium text-status-ok">
-                                    当前
-                                  </span>
-                                )}
                               </span>
                               <span
                                 title={
                                   singleIncompleteNote
-                                    ? `UP 主：${primaryVideo.uploaderName} · ${singleIncompleteNote}`
+                                    ? `${primaryVideo.uploaderName} · ${singleIncompleteNote}`
                                     : undefined
                                 }
-                                className="block truncate text-xs text-ink-muted tabular-nums"
+                                className="block line-clamp-2 text-xs text-ink-muted tabular-nums"
                               >
-                                UP 主：{primaryVideo.uploaderName}
+                                {primaryVideo.uploaderName}
                                 {primaryVideo.pages.length > 1
                                   ? ` · 共 ${primaryVideo.pages.length}P`
                                   : ""}
@@ -520,18 +504,11 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                               </span>
                             </span>
 
-                            <span
-                              className={cn(
-                                "self-start sm:self-center shrink-0 inline-flex items-center px-2 py-0.5 rounded-control border text-[11px] font-medium tabular-nums",
-                                action.level === 4
-                                  ? "border-line bg-surface-muted/70 text-ink-secondary"
-                                  : isSelected
-                                    ? "border-line-accent bg-surface text-ink"
-                                    : "border-line bg-surface-muted text-ink-secondary",
-                              )}
-                            >
-                              {action.label}
-                            </span>
+                            {action.badgeLabel ? (
+                              <span className="self-start sm:self-center shrink-0 inline-flex items-center font-mono tabular-nums rounded bg-accent-soft/75 text-accent-soft-text px-1.5 py-0.5 text-[11px] font-medium">
+                                {action.badgeLabel}
+                              </span>
+                            ) : null}
                           </span>
                         </button>
 
@@ -540,7 +517,11 @@ export function WatchlistSourcePanel({ activeGroups, brokenOnlyVideos, selectedG
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label="直接打开此稿件"
-                          title={`直接打开：${primaryVideo.title}（${action.label}）`}
+                          title={
+                            action.badgeLabel
+                              ? `直接打开：${primaryVideo.title}（${action.badgeLabel}）`
+                              : `直接打开：${primaryVideo.title}`
+                          }
                           className="shrink-0 mr-1.5 inline-flex size-7 items-center justify-center rounded-control text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors duration-150 ui-focus-ring"
                         >
                           <ExternalLink

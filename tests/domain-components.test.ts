@@ -14,6 +14,7 @@ mock.module("@radix-ui/react-dialog", () => ({
     ? createElement(Fragment, null, props.children)
     : createElement(ActualPortal, props),
 }));
+const { resolveWorkAnchorAction } = await import("../src/web/api/public");
 const { CoverMedia } = await import("../src/web/components/CoverMedia");
 const { extractTitleMonogram, resolveTitlePatternVariant } = await import("../src/web/components/TitleCoverArtwork");
 const { CoverBadge } = await import("../src/web/components/domain/CoverBadge");
@@ -372,7 +373,7 @@ describe("WorkDetailStreamsAndClips", () => {
   it("renders vertical recording cards in the responsive four-column page grid", () => {
     const markup = render(createElement(WorkDetailStreamsAndClips, { detail: workDetail, variant: "page" }));
     expect(markup).toMatch(/<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 [^"]+"><article\b[^>]*data-slot="recording-card"[^>]*data-layout="vertical"/);
-    expect(markup).toContain(`aria-label="前往 B 站观看：${watchlistEntry.title}（空降 P1 14:20）"`);
+    expect(markup).toContain(`aria-label="前往 B 站观看：${watchlistEntry.title}（14:20）"`);
   });
 
   it("initially renders 32 recordings in the page variant", () => {
@@ -619,16 +620,16 @@ describe.each([
     });
     expect(markup).toMatch(/<a\b[^>]*href="https:\/\/space\.bilibili\.com\/12345"[^>]*title="主录播员"[^>]*>.*?>主录播员<\/span><\/a>/);
     expect(markup).toMatch(/<button\b[^>]*aria-haspopup="dialog"[^>]*><span>历史源 \(1\)<\/span>/);
-    expect(markup).toContain('aria-label="前往 B 站观看：一起看（空降 P1 14:20）"');
+    expect(markup).toContain('aria-label="前往 B 站观看：一起看（14:20）"');
     expect(markup).not.toContain("切换录播源");
     expect(markup).not.toContain('data-tone="warn"');
   });
 
   const anchors: { anchor: WorkAnchor; suffix: string; label: string }[] = [
-    { anchor: { level: 1 }, suffix: "", label: "独立稿件" },
-    { anchor: { level: 2, page: 3 }, suffix: "?p=3", label: "P3 直达" },
-    { anchor: { level: 3, page: 2, startSec: 860 }, suffix: "?p=2&amp;t=860", label: "空降 P2 14:20" },
-    { anchor: { level: 4 }, suffix: "", label: "原稿开头" },
+    { anchor: { level: 1 }, suffix: "", label: "观看" },
+    { anchor: { level: 2, page: 3 }, suffix: "?p=3", label: "P3" },
+    { anchor: { level: 3, page: 2, startSec: 860 }, suffix: "?p=2&amp;t=860", label: "P2 14:20" },
+    { anchor: { level: 4 }, suffix: "", label: "观看" },
   ];
 
   it.each(anchors)("renders the whole-card L$anchor.level link without a jump button", ({ anchor, suffix, label }) => {
@@ -693,7 +694,7 @@ describe.each([
     }
   });
 
-  it("renders multipart gaps and shows destination suffixes only for L2 and L3", () => {
+  it("renders clean multipart pills with precise destinations in accessible labels and titles", () => {
     const first = recordingPart(1, { level: 2, page: 2 });
     const third = recordingPart(3);
     const fourth = { ...recordingPart(4, { level: 1 }), partLabel: "附录" };
@@ -705,27 +706,26 @@ describe.each([
     expect(markup).not.toMatch(/分段直达|(?:共 4 段|4 段可用)/);
     const pills = markup.match(/<div\b[^>]*aria-label="分段录播直跳"[^>]*>.*?<\/div>/)?.[0] ?? "";
     expect(pills).not.toMatch(/\bborder-t\b/);
-    expect(pills).toMatch(/<span\b[^>]*aria-label="缺第 2 段"[^>]*>缺第 2 段<\/span>/);
-    expect(markup.split(">缺第 2 段<")).toHaveLength(2);
+    expect(pills).toMatch(/<svg\b[^>]*class="[^"]*\blucide-layers\b/);
+    expect(pills).toMatch(/<span\b[^>]*aria-label="缺 #2"[^>]*>缺 #2<\/span>/);
+    expect(markup.split(">缺 #2<")).toHaveLength(2);
 
     const partLinks = pills.match(/<a\b[^>]*aria-label="前往 B 站观看 第 [^"]*"[^>]*>.*?<\/a>/g) ?? [];
     expect(partLinks).toHaveLength(4);
     expect(partLinks[0]).toContain(`href="https://www.bilibili.com/video/${first.bvid}?p=2"`);
-    expect(partLinks[0]).toContain('aria-label="前往 B 站观看 第 1 段（P2 直达）"');
-    expect(partLinks[0]).toMatch(/>·<\/span><span[^>]*>P2<\/span>/);
+    expect(partLinks[0]).toContain('aria-label="前往 B 站观看 第 1 段（P2）"');
+    expect(partLinks[0]).toContain(`title="第 1 段（P2） — ${first.title}"`);
     expect(partLinks[1]).toContain(`href="https://www.bilibili.com/video/${third.bvid}"`);
     expect(partLinks[1]).toContain('aria-label="前往 B 站观看 第 3 段"');
-    expect(partLinks[1]).toContain(">第 3 段</span>");
     expect(partLinks[2]).toContain(`href="https://www.bilibili.com/video/${fourth.bvid}"`);
     expect(partLinks[2]).toContain('aria-label="前往 B 站观看 第 4 段"');
-    expect(partLinks[2]).toContain(">第 4 段</span>");
     expect(partLinks[3]).toContain(`href="https://www.bilibili.com/video/${fifth.bvid}?p=3&amp;t=125"`);
-    expect(partLinks[3]).toContain('aria-label="前往 B 站观看 第 5 段（空降 P3 02:05）"');
-    expect(partLinks[3]).toMatch(/>·<\/span><span[^>]*>P3 02:05<\/span>/);
+    expect(partLinks[3]).toContain('aria-label="前往 B 站观看 第 5 段（P3 02:05）"');
+    expect(partLinks[3]).toContain(`title="第 5 段（P3 02:05） — ${fifth.title}"`);
     expect(pills).not.toMatch(/开头|附录/);
-    expect(partLinks[1]).not.toContain(">·</span>");
-    expect(partLinks[2]).not.toContain(">·</span>");
-    expect(partLinks[2]).not.toContain("独立稿件");
+    expect(partLinks.map((link) => link.match(/<span\b[^>]*>([^<]*)<\/span>/g)?.map(
+      (span) => span.replace(/<[^>]*>/g, ""),
+    ))).toEqual([["#1"], ["#3"], ["#4"], ["#5"]]);
   });
 
   it("omits the episode fallback tag for games without a progress note", () => {
@@ -784,7 +784,7 @@ describe("domain components", () => {
   });
   it("renders the watchlist row and its collapsed source switcher", () => {
     const markup = render(createElement(WatchlistRow, { entry: watchlistEntry, workId: "work-1", orderNumber: 1, className: "test-row" }));
-    for (const text of ["2026-04-12", "20:00", "2 小时", "EP17-18 滴血验亲", "空降 P1 14:20", "切换源 (2)", "test-row", "主录播员"]) {
+    for (const text of ["2026-04-12", "20:00", "2 小时", "EP17-18 滴血验亲", "14:20", "切换源 (2)", "test-row", "主录播员"]) {
       expect(markup).toContain(text);
     }
     expect(markup.split("<h3")[0]).toMatch(/<span[^>]*title="EP17-18 滴血验亲"[^>]*><span[^>]*>EP17-18 滴血验亲<\/span><\/span>/);
@@ -794,9 +794,9 @@ describe("domain components", () => {
     expect(markup).not.toContain('title="EP18"');
     expect(markup).not.toContain("当场详情");
     expect(markup).not.toContain("/streams?stream=");
-    expect(markup).toMatch(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD[^"]*" target="_blank" rel="noopener noreferrer" aria-label="前往 B 站观看：一起看（空降 P1 14:20）" class="absolute inset-0 z-0 [^"]*"><\/a>/);
+    expect(markup).toMatch(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD[^"]*" target="_blank" rel="noopener noreferrer" aria-label="前往 B 站观看：一起看（14:20）" class="absolute inset-0 z-0 [^"]*"><\/a>/);
     expect(markup.match(/<a href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD/g)).toHaveLength(1);
-    expect(markup).toMatch(/<span aria-hidden="true" class="[^"]*pointer-events-none[^"]*">.*?<span>空降 P1 14:20<\/span>/);
+    expect(markup).toMatch(/<span aria-hidden="true" class="[^"]*pointer-events-none[^"]*">.*?<span class="font-mono">14:20<\/span>/);
     expect(markup).toMatch(/<h3[^>]*>一起看<\/h3><span title="主录播员" class="[^"]*\brelative z-10\b[^"]*"[^>]*>.*?主录播员.*?<\/span>/);
     expect(markup).not.toMatch(/<a[^>]*title="主录播员"/);
     expect(markup).toMatch(/<svg[^>]*class="[^"]*lucide-clock[^"]*"[^>]*>.*?<\/svg><span>2 小时<\/span>/);
@@ -854,9 +854,12 @@ describe("domain components", () => {
     expect(markup).toContain("选择本场录播源（共 2 个可用）");
     const sourceRows = markup.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
     expect(sourceRows).toHaveLength(2);
-    expect(sourceRows[0]).toMatch(/<button[^>]*aria-pressed="true"[^>]*>.*主录播.*>当前<\/span>.*<\/button>/);
+    expect(sourceRows[0]).toMatch(/<button[^>]*aria-pressed="true"[^>]*>.*lucide-check.*主录播.*<\/button>/);
+    expect(sourceRows[0]).not.toContain(">当前</span>");
+    expect(sourceRows[0]).not.toContain("UP 主：");
     expect(sourceRows[1]).toMatch(/<button[^>]*aria-pressed="false"[^>]*>.*备用录播.*<\/button>/);
-    expect(sourceRows[1]).not.toContain(">当前</span>");
+    expect(sourceRows[0]).toMatch(/<span[^>]*class="[^"]*font-mono[^"]*"[^>]*>14:20<\/span>/);
+    expect(sourceRows[1]).not.toMatch(/>当前<\/span>|font-mono/);
     for (const row of sourceRows) {
       expect(row).toMatch(/<\/button><a href="[^"]+" target="_blank" rel="noopener noreferrer" aria-label="直接打开此稿件"/);
     }
@@ -873,20 +876,32 @@ describe("domain components", () => {
     const entry = { ...watchlistEntry, videos: [fourth, third, first], primaryVideo: first, primaryAnchor: firstAnchor };
     const markup = render(createElement(WatchlistRow, { entry, workId: work.id }));
 
-    expect(markup).toContain("缺第 2 段");
+    expect(markup).toContain("缺 #2");
     expect(markup).not.toContain("历史源");
     const strip = markup.split('aria-label="分段录播直跳"')[1];
     expect(strip).toBeDefined();
-    expect(strip.match(/aria-label="(?:前往 B 站观看 第 \d 段[^"]*|第 \d 段[^"]*)"/g)).toEqual([
-      'aria-label="前往 B 站观看 第 1 段（空降 P1 00:30）"',
-      'aria-label="第 2 段 缺失"',
+    expect(strip.match(/aria-label="(?:前往 B 站观看 第 \d 段[^"]*|第 \d 段[^"]*|缺 #\d[^"]*)"/g)).toEqual([
+      'aria-label="前往 B 站观看 第 1 段（00:30）"',
+      'aria-label="缺 #2"',
       'aria-label="第 3 段 已失效，查看原稿链接"',
-      'aria-label="前往 B 站观看 第 4 段（P2 直达）"',
+      'aria-label="前往 B 站观看 第 4 段（P2）"',
     ]);
     expect(strip).toContain(`<a href="https://www.bilibili.com/video/${first.bvid}?p=1&amp;t=30"`);
     expect(strip).toContain(`<a href="https://www.bilibili.com/video/${third.bvid}"`);
     expect(strip).toContain(`<a href="https://www.bilibili.com/video/${fourth.bvid}?p=2"`);
-    expect(strip).not.toMatch(/<a[^>]*aria-label="第 2 段 缺失"/);
+    expect(strip).not.toMatch(/<a[^>]*aria-label="缺 #2"/);
+    expect(strip).toMatch(/<span[^>]*class="[^"]*font-mono[^"]*"[^>]*>00:30<\/span>/);
+    expect(strip).not.toContain("P1");
+    expect(markup.split('aria-label="分段录播直跳"')[0]).toContain('<span class="font-mono">00:30</span>');
+
+    const firstFromStart = recordingPart(1, { level: 1 });
+    const fromStartMarkup = render(createElement(WatchlistRow, {
+      entry: { ...entry, videos: [fourth, third, firstFromStart], primaryVideo: firstFromStart, primaryAnchor: { level: 1 } },
+      workId: work.id,
+    }));
+    const [mainRow, fromStartStrip] = fromStartMarkup.split('aria-label="分段录播直跳"');
+    expect(mainRow).toMatch(/<span aria-hidden="true" class="[^"]*pointer-events-none[^"]*">.*?<span[^>]*>#1<\/span>/);
+    expect(fromStartStrip).toContain('aria-label="前往 B 站观看 第 1 段"');
   });
 
   it("shows a single relevant part without a redundant strip or excluded parts", () => {
@@ -897,7 +912,7 @@ describe("domain components", () => {
     const markup = render(createElement(WatchlistRow, { entry, workId: work.id, defaultExpanded: true }));
     expect(markup).toContain("第 2 段 · 正片");
     expect(markup).toContain(`href="https://www.bilibili.com/video/${second.bvid}?p=2"`);
-    for (const absent of ["分段录播直跳", "缺第", "切换源", videos[0].bvid, videos[2].bvid]) {
+    for (const absent of ["分段录播直跳", "缺 #", "切换源", videos[0].bvid, videos[2].bvid]) {
       expect(markup).not.toContain(absent);
     }
   });
@@ -918,7 +933,7 @@ describe("domain components", () => {
     const rows = markup.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
     expect(rows).toHaveLength(2);
     const fullRow = rows.find(row => row.includes(full.title));
-    const partRow = rows.find(row => row.includes("缺第 2 段"));
+    const partRow = rows.find(row => row.includes("缺 #2"));
     expect(fullRow).toContain(`aria-pressed="${selected === "full"}"`);
     expect(fullRow).toContain(`href="https://www.bilibili.com/video/${full.bvid}"`);
     expect(partRow).toContain(`aria-pressed="${selected === "multipart"}"`);
@@ -1145,15 +1160,24 @@ describe("domain components", () => {
     expect(plain).toContain("尾部内容");
   });
 
-  it.each([1, 2, 3, 4] as const)("uses the expected external link and variant for jump level %i", (level) => {
-    const markup = render(createElement(RecordingJumpButton, {
-      action: { href: "https://www.bilibili.com/video/BV1xx411c7mD", label: "跳转", level },
-    }));
-    expect(markup).toMatch(/^<a [^>]*href="https:\/\/www\.bilibili\.com\/video\/BV1xx411c7mD"/);
+  it.each([
+    { anchor: { level: 1 }, totalPages: 1, suffix: "", label: "观看", isPrecise: false },
+    { anchor: { level: 2, page: 2 }, totalPages: 1, suffix: "?p=2", label: "P2", isPrecise: true },
+    { anchor: { level: 3, page: 1, startSec: 860 }, totalPages: 1, suffix: "?p=1&t=860", label: "14:20", isPrecise: true },
+    { anchor: { level: 3, page: 1, startSec: 860 }, totalPages: 2, suffix: "?p=1&t=860", label: "P1 14:20", isPrecise: true },
+    { anchor: { level: 4 }, totalPages: 2, suffix: "", label: "观看", isPrecise: false },
+  ] as const)("resolves L$anchor.level with $totalPages pages and renders $label", ({ anchor, totalPages, suffix, label, isPrecise }) => {
+    const action = resolveWorkAnchorAction(primaryVideo.bvid, anchor, { totalPages });
+    const href = "https://www.bilibili.com/video/" + primaryVideo.bvid + suffix;
+    expect(action).toMatchObject({ href, label, badgeLabel: isPrecise ? label : null, isPrecise });
+
+    const markup = render(createElement(RecordingJumpButton, { action, variant: "auto" }));
+    expect(markup).toContain('href="' + href.replace("&", "&amp;") + '"');
     expect(markup).toContain('target="_blank"');
     expect(markup).toContain('rel="noopener noreferrer"');
-    expect(markup).toContain(level === 4 ? "border-line bg-surface text-ink" : "border-accent bg-accent text-accent-ink");
-    expect(markup).not.toContain(level === 4 ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface text-ink");
+    expect(markup).toContain(">" + label + "</span>");
+    expect(markup).toContain(isPrecise ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface text-ink");
+    expect(markup).not.toContain(isPrecise ? "border-line bg-surface text-ink" : "border-accent bg-accent text-accent-ink");
   });
 
   it("renders a decorative non-interactive recording jump button", () => {
@@ -1378,13 +1402,13 @@ describe("extracted state and admin display components", () => {
     expect(markup).toContain(full.title);
     expect(markup).toContain(`href="https://www.bilibili.com/video/${full.bvid}"`);
     expect(markup).toContain("分段录播 · 2/4 段可用");
-    expect(markup).toContain("缺第 2 段");
+    expect(markup).toContain("缺 #2");
     expect(markup).toContain("1 段已失效");
     expect(markup).not.toContain("展开已失效录播");
     const multipart = markup.match(/<ol\b[^>]*>(.*?)<\/ol>/)?.[1] ?? "";
     const rows = multipart.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
     expect(rows).toHaveLength(4);
-    expect(rows.map(row => row.match(/第 (\d) 段/)?.[1])).toEqual(["1", "2", "3", "4"]);
+    expect(rows.map(row => row.match(/>#(\d)</)?.[1])).toEqual(["1", "2", "3", "4"]);
     expect(rows[0]).toContain(`href="https://www.bilibili.com/video/${first.bvid}"`);
     expect(rows[1]).toContain("暂缺录播");
     expect(rows[1]).not.toContain("<a ");

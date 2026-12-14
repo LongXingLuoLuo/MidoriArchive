@@ -1,4 +1,5 @@
 import { Video } from "lucide-react";
+import { resolveWorkAnchorAction } from "@/web/api/public";
 import {
   BrokenRecordingsDisclosure,
   RecordingCard,
@@ -14,12 +15,50 @@ import {
   type ShowcaseDensity,
 } from "../components/ShowcaseChrome";
 import {
-  JUMP_LEVEL_EXAMPLES,
   SAMPLE_BROKEN_RECORDINGS,
   SAMPLE_RECORDINGS,
   WATCHLIST_EXAMPLES,
   WATCHLIST_WORK_ID,
 } from "../sampleData";
+
+const SHOWCASE_JUMP_EXAMPLES = [
+  {
+    code: "单 P 精准起点",
+    description: "单 P 稿件自动省略 P1，仅展示等宽时间戳（实心高亮）",
+    action: resolveWorkAnchorAction(
+      "BV1xx411c7mD",
+      { level: 3, page: 1, startSec: 860 },
+      { totalPages: 1 },
+    ),
+    uploaderName: "小绿茶档案馆",
+  },
+  {
+    code: "多 P 指定分 P",
+    description: "多分 P 录播直达对应分 P（实心高亮）",
+    action: resolveWorkAnchorAction(
+      "BV1xx411c7mD",
+      { level: 2, page: 2 },
+      { totalPages: 3 },
+    ),
+    uploaderName: "奶绿录播组",
+  },
+  {
+    code: "多 P 精准起点",
+    description: "多分 P 录播同时展示分 P 与时间戳（实心高亮）",
+    action: resolveWorkAnchorAction(
+      "BV1xx411c7mD",
+      { level: 3, page: 2, startSec: 860 },
+      { totalPages: 3 },
+    ),
+    uploaderName: "小绿茶档案馆",
+  },
+  {
+    code: "从头观看",
+    description: "无精准时间点时从头播放，统一展示「观看」并采用描边样式",
+    action: resolveWorkAnchorAction("BV1xx411c7mD", { level: 4 }),
+    uploaderName: "野生录播员",
+  },
+] as const;
 
 export interface RecordingsShowcaseProps {
   density: ShowcaseDensity;
@@ -32,7 +71,7 @@ export function RecordingsShowcase({ density }: RecordingsShowcaseProps) {
         icon={<Video className="size-4" strokeWidth={1.75} aria-hidden="true" />}
         title="录播视频组件"
         components="RecordingCard / RecordingCardSkeleton / WatchlistRow / RecordingJumpButton / RecordingSourceRow / RecordingMissingNotice / BrokenRecordingsDisclosure"
-        description="覆盖 16:9 封面纵向与左图右文横向录播卡片（含浮层多源切换、分段直达与骨架占位）、追更清单行、L1–L4 落点跳转按钮、录播源条目、缺源提示与失效历史源折叠留档。"
+        description="覆盖 16:9 封面纵向与左图右文横向录播卡片（含浮层多源切换、分段直达与骨架占位）、追更清单行、精准时间点 / 从头观看跳转按钮、录播源条目、缺源提示与失效历史源折叠留档。"
       />
 
       <ShowcaseItemBlock
@@ -105,17 +144,17 @@ export function RecordingsShowcase({ density }: RecordingsShowcaseProps) {
 
       <ShowcaseItemBlock
         id="recording-jump-button"
-        title="RecordingJumpButton · 4 级落点矩阵"
-        note="variant='auto' 下 L1–L3 主色实心，L4 自动降级为 outline"
+        title="RecordingJumpButton · 精准时间点 vs 从头观看"
+        note="有精准时间点（14:20 / P2 / P2 14:20）→ 主色实心 + 等宽字体；从头播放 → 描边「观看」"
       >
         <div className="rounded-card border border-line bg-surface divide-y divide-line min-w-0">
-          {JUMP_LEVEL_EXAMPLES.map((item) => (
+          {SHOWCASE_JUMP_EXAMPLES.map((item) => (
             <div
               key={item.code}
               className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0"
             >
               <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                <span className="font-mono text-xs font-semibold text-ink">
+                <span className="text-xs font-semibold text-ink">
                   {item.code}
                 </span>
                 <span className="text-xs text-ink-secondary">
@@ -145,8 +184,8 @@ export function RecordingsShowcase({ density }: RecordingsShowcaseProps) {
             video={SAMPLE_RECORDINGS[1]}
             density={density}
             action={{
-              href: JUMP_LEVEL_EXAMPLES[2].action.href,
-              label: JUMP_LEVEL_EXAMPLES[2].action.label,
+              href: SHOWCASE_JUMP_EXAMPLES[2].action.href,
+              label: SHOWCASE_JUMP_EXAMPLES[2].action.label,
               style: density === "compact" ? "link" : "button",
             }}
           />

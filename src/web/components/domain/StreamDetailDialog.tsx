@@ -133,13 +133,13 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
   if (slot.kind === "missing" || slot.kind === "missing-range") {
     const rangeText =
       slot.kind === "missing"
-        ? `第 ${slot.partIndex} 段`
-        : `第 ${slot.fromPart}–${slot.toPart} 段`;
+        ? `#${slot.partIndex}`
+        : `#${slot.fromPart}–${slot.toPart}`;
 
     return (
       <li className="px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0 rounded-control border border-dashed border-status-warn-border bg-status-warn-soft/55 px-2.5 py-2">
-          <span className="inline-flex items-center justify-center shrink-0 rounded-control border border-status-warn-border bg-surface/85 px-2 py-0.5 text-xs font-semibold leading-snug text-status-warn tabular-nums">
+          <span className="inline-flex items-center justify-center shrink-0 rounded-control border border-status-warn-border bg-surface/85 px-2 py-0.5 text-xs font-semibold leading-snug text-status-warn font-mono tabular-nums">
             {rangeText}
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-warn">
@@ -157,7 +157,7 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
 
   const { video } = slot;
   const partBadgeText =
-    slot.partIndex != null ? `第 ${slot.partIndex} 段` : "分段";
+    slot.partIndex != null ? `#${slot.partIndex}` : "分段";
   const partNote = video.partLabel?.trim() || null;
   const isActive = video.availability === "active";
 
@@ -166,7 +166,7 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
       <li className="px-3.5 py-2.5 bg-surface-muted/35">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 min-w-0 text-xs text-ink-muted">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-            <span className="inline-flex items-center justify-center w-fit sm:min-w-[4.25rem] shrink-0 rounded-control border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium leading-snug text-ink-muted tabular-nums">
+            <span className="inline-flex items-center justify-center w-fit sm:min-w-[2.75rem] shrink-0 rounded-control border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium leading-snug text-ink-muted font-mono tabular-nums">
               {partBadgeText}
             </span>
 
@@ -217,7 +217,7 @@ function MultipartSlotRow({ slot }: { slot: VideoSourceSlot }) {
         rel="noopener noreferrer"
         className="group flex items-center gap-2.5 sm:gap-3 px-3.5 py-2.5 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
       >
-        <span className="inline-flex items-center justify-center shrink-0 sm:min-w-[4.25rem] rounded-control border border-line-accent bg-accent-soft px-2 py-0.5 text-xs font-semibold leading-snug text-accent-soft-text tabular-nums">
+        <span className="inline-flex items-center justify-center shrink-0 sm:min-w-[2.75rem] rounded-control border border-line-accent bg-accent-soft px-2 py-0.5 text-xs font-semibold leading-snug text-accent-soft-text font-mono tabular-nums">
           {partBadgeText}
         </span>
 

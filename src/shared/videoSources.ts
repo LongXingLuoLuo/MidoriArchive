@@ -174,9 +174,9 @@ export function formatMissingPartsSummary(missingPartIndexes: readonly number[])
     const start = values[i];
     while (i + 1 < values.length && values[i + 1] === values[i] + 1) i++;
     const end = values[i];
-    if (end - start >= 2) ranges.push(`${start}–${end}`);
-    else if (end !== start) ranges.push(String(start), String(end));
-    else ranges.push(String(start));
+    if (end - start >= 2) ranges.push(`#${start}–${end}`);
+    else if (end !== start) ranges.push(`#${start}`, `#${end}`);
+    else ranges.push(`#${start}`);
   }
-  return `缺第 ${ranges.join("、")} 段`;
+  return `缺 ${ranges.join("、")}`;
 }

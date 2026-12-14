@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getWorkStatusLabel } from "@/config/site.config";
-import { formatSeconds } from "@/shared/bilibili";
+import { formatWorkAnchorSummary } from "@/web/pages/admin/adminUtils";
 import type {
   ClipDto,
   StreamDetailDto,
@@ -447,7 +447,7 @@ const INITIAL_INBOX_VIDEOS: readonly StreamVideoDto[] = [
     "dev-inbox-video-demo",
     "BV1xx411c7mD",
     "奶绿录播组",
-    "【明前奶绿高码录播】2026-04-12 一起看甄嬛传 + 午夜加映全程 3P（支持点击右侧调落点）",
+    "【明前奶绿高码录播】2026-04-12 一起看甄嬛传 + 午夜加映全程 3P（支持点击右侧时间点快速编辑）",
     {
       availability: "active",
       coverUrl: LANDSCAPE_COVER_PRIMARY,
@@ -511,15 +511,6 @@ const INITIAL_INBOX_CLIPS: readonly ClipDto[] = [
     updatedAt: "2026-04-13T09:00:00Z",
   },
 ];
-
-function formatAnchorFeedback(anchor: WorkAnchor): string {
-  if (anchor.level === 1) return "L1 独立稿件";
-  if (anchor.level === 2) return `L2 P${anchor.page ?? 1} 直达`;
-  if (anchor.level === 3) {
-    return `L3 P${anchor.page ?? 1} ${formatSeconds(anchor.startSec ?? 0)}`;
-  }
-  return "L4 原稿开头";
-}
 
 type PreviewDialogMode = "destructive" | "busy" | null;
 
@@ -813,7 +804,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
     );
     setVideoFeedback({
       tone: "ok",
-      text: `已保存 ${target.bvid} 对应《${workTitle}》的落点：${formatAnchorFeedback(nextAnchor)}。`,
+      text: `已保存 ${target.bvid} 对应《${workTitle}》的时间点：${formatWorkAnchorSummary(nextAnchor, target.pages.length || 1)}。`,
     });
   };
 
@@ -1270,7 +1261,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
       <ShowcaseItemBlock
         id="inbox-video-row"
         title="InboxVideoRow · 场次编辑录播源行"
-        note="展示 2 条真实可交互录播源行：可用多 P 行支持展开「调落点」Popover 修改 L1–L4 落点并保存；失效划线行支持通过 ··· 菜单模拟恢复可用与同步刷新。"
+        note="展示 2 条真实可交互录播源行：可用多 P 行支持展开时间点 Popover，体验单框智能解析时间点与多 P 快捷选择；失效划线行支持通过 ··· 菜单模拟恢复可用与同步刷新。"
       >
         <div className="space-y-3 min-w-0">
           <div
@@ -1332,7 +1323,7 @@ export function AdminShowcase({ density }: AdminShowcaseProps) {
             </div>
           ) : (
             <p className="text-xs text-ink-muted leading-relaxed">
-              点击第 1 条录播右侧「调落点」可真实编辑两部关联作品的 L1–L4 定位；点击第 2 条录播右上角 ··· 菜单可将已失效划线态恢复为可用。
+              点击第 1 条录播右侧时间点摘要药丸可体验单框智能解析时间点（如 14:20、P2 14:20 或粘贴 B 站链接）与多 P 快捷选择；点击第 2 条录播右上角 ··· 菜单可将已失效划线态恢复为可用。
             </p>
           )}
         </div>

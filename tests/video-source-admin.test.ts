@@ -110,7 +110,7 @@ it("scans at stream and uploader granularity and applies completeness changes at
     expect(firstScan.data.candidates).toMatchObject([
       { streamId: "a", videoIds: ["backup", "broken", "part1", "part3"], totalVideoDurationSec: 2400,
         coverageRatio: 0.4, alreadyMarkedIncomplete: false, reasons: [
-          "录播 40分 / 直播 100分 (40%)", "标题或分段标签含“前半段”", "缺第 2 段", "有 1 段录播已失效",
+          "录播 40分 / 直播 100分 (40%)", "标题或分段标签含“前半段”", "缺 #2", "有 1 段录播已失效",
         ] },
       { streamId: "unknown", totalVideoDurationSec: null, coverageRatio: null },
     ]);

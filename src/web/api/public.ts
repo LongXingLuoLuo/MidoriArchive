@@ -263,7 +263,12 @@ export function safeBuildBilibiliVideoUrl(
 
 export interface AnchorActionMeta {
   href: string;
+  /** 按钮显示文案：有精准起点时为 `14:20` / `P2` / `P2 14:20`，从头播放时为 `观看` */
   label: string;
+  /** 仅在有精准落点时有值（`14:20` / `P2` / `P2 14:20`），从头播放（合并原 L1 + L4）时为 null */
+  badgeLabel: string | null;
+  /** 是否有精准落点（用于按钮高亮与样式区分） */
+  isPrecise: boolean;
   level: 1 | 2 | 3 | 4;
 }
 
@@ -272,25 +277,10 @@ export const isWorkAnchorExcluded = (anchor?: WorkAnchor | null): boolean => anc
 export function resolveWorkAnchorAction(
   bvid: string,
   anchor: WorkAnchor | null | undefined,
+  options?: { totalPages?: number },
 ): AnchorActionMeta {
   const level = anchor?.level ?? 4;
-
-  if (level === 1) {
-    return {
-      href: safeBuildBilibiliVideoUrl(bvid),
-      label: "独立稿件",
-      level: 1,
-    };
-  }
-
-  if (level === 2) {
-    const page = anchor?.page && anchor.page >= 1 ? anchor.page : 1;
-    return {
-      href: safeBuildBilibiliVideoUrl(bvid, { pageNum: page }),
-      label: `P${page} 直达`,
-      level: 2,
-    };
-  }
+  const isSinglePage = (options?.totalPages ?? 1) <= 1;
 
   if (level === 3) {
     const page = anchor?.page && anchor.page >= 1 ? anchor.page : 1;
@@ -298,17 +288,69 @@ export function resolveWorkAnchorAction(
       typeof anchor?.startSec === "number" && anchor.startSec >= 0
         ? Math.floor(anchor.startSec)
         : 0;
+
+    if (startSec > 0) {
+      const badgeLabel =
+        isSinglePage && page === 1
+          ? formatSeconds(startSec)
+          : `P${page} ${formatSeconds(startSec)}`;
+      return {
+        href: safeBuildBilibiliVideoUrl(bvid, { pageNum: page, startSec }),
+        label: badgeLabel,
+        badgeLabel,
+        isPrecise: true,
+        level: 3,
+      };
+    }
+
+    if (page > 1) {
+      const badgeLabel = `P${page}`;
+      return {
+        href: safeBuildBilibiliVideoUrl(bvid, { pageNum: page }),
+        label: badgeLabel,
+        badgeLabel,
+        isPrecise: true,
+        level: 3,
+      };
+    }
+
     return {
-      href: safeBuildBilibiliVideoUrl(bvid, { pageNum: page, startSec }),
-      label: `空降 P${page} ${formatSeconds(startSec)}`,
+      href: safeBuildBilibiliVideoUrl(bvid),
+      label: "观看",
+      badgeLabel: null,
+      isPrecise: false,
       level: 3,
+    };
+  }
+
+  if (level === 2) {
+    const page = anchor?.page && anchor.page >= 1 ? anchor.page : 1;
+    if (page > 1 || !isSinglePage) {
+      const badgeLabel = `P${page}`;
+      return {
+        href: safeBuildBilibiliVideoUrl(bvid, { pageNum: page }),
+        label: badgeLabel,
+        badgeLabel,
+        isPrecise: true,
+        level: 2,
+      };
+    }
+
+    return {
+      href: safeBuildBilibiliVideoUrl(bvid),
+      label: "观看",
+      badgeLabel: null,
+      isPrecise: false,
+      level: 2,
     };
   }
 
   return {
     href: safeBuildBilibiliVideoUrl(bvid),
-    label: "原稿开头",
-    level: 4,
+    label: "观看",
+    badgeLabel: null,
+    isPrecise: false,
+    level: level === 1 ? 1 : 4,
   };
 }
 

@@ -849,8 +849,8 @@ export function EditStreamDialog({
     workId: string,
     workTitle: string,
     nextAnchor: WorkAnchor,
-  ) => {
-    if (!stream) return;
+  ): Promise<boolean> => {
+    if (!stream) return false;
     setSavingAnchorByVideo((prev) => ({ ...prev, [video.id]: workId }));
     try {
       const updated = await updateStreamVideo(stream.id, video.id, {
@@ -861,10 +861,12 @@ export function EditStreamDialog({
       });
       replaceVideoInStream(updated);
       toast.success(
-        `已保存《${workTitle}》落点（${formatWorkAnchorSummary(nextAnchor)}）`,
+        `已保存《${workTitle}》时间点（${formatWorkAnchorSummary(nextAnchor, video.pages.length || 1)}）`,
       );
+      return true;
     } catch (err) {
       toast.error(extractErrorMessage(err));
+      return false;
     } finally {
       setSavingAnchorByVideo((prev) => {
         const next = { ...prev };
@@ -1534,7 +1536,7 @@ export function EditStreamDialog({
         onSync={(target) => void handleSyncVideo(target)}
         onToggleAvailability={(target, availability) => void handleToggleVideoAvailability(target, availability)}
         onSavePart={handleSaveVideoPart}
-        onSaveAnchor={(target, workId, workTitle, anchor) => void handleSaveVideoAnchor(target, workId, workTitle, anchor)}
+        onSaveAnchor={handleSaveVideoAnchor}
         onRequestDelete={(target) => onRequestDeleteVideo(current.id, target)}
       />
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-5 pb-2 sm:px-6">

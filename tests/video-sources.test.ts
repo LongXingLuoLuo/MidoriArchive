@@ -215,9 +215,9 @@ describe("work video sources", () => {
 describe("video source labels and input", () => {
   it.each([
     [[], null],
-    [[2], "缺第 2 段"],
-    [[3, 2], "缺第 2、3 段"],
-    [[9, 4, 2, 3, 3, 8], "缺第 2–4、8、9 段"],
+    [[2], "缺 #2"],
+    [[3, 2], "缺 #2、#3"],
+    [[9, 4, 2, 3, 3, 8], "缺 #2–4、#8、#9"],
   ] as const)("formats missing indexes %j as %s", (parts, label) => {
     expect(formatMissingPartsSummary(parts)).toBe(label);
   });

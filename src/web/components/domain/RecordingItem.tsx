@@ -16,6 +16,8 @@ import { cn } from "@/web/lib/utils";
 export interface RecordingJumpAction {
   href: string;
   label: string;
+  badgeLabel?: string | null;
+  isPrecise?: boolean;
   level: 1 | 2 | 3 | 4;
 }
 
@@ -49,12 +51,10 @@ export function RecordingJumpButton({
   interactive = true,
   className,
 }: RecordingJumpButtonProps) {
+  const isPrecise =
+    action.isPrecise ?? (action.level === 2 || action.level === 3);
   const resolvedVariant =
-    variant === "auto"
-      ? action.level === 4
-        ? "outline"
-        : "default"
-      : variant;
+    variant === "auto" ? (isPrecise ? "default" : "outline") : variant;
 
   if (!interactive) {
     return (
@@ -72,7 +72,7 @@ export function RecordingJumpButton({
         {showPlayIcon && (
           <Play className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
         )}
-        <span>{action.label}</span>
+        <span className={cn(isPrecise && "font-mono")}>{action.label}</span>
         <ExternalLink
           className="size-3.5 opacity-80 transition-transform duration-150 group-hover/row:translate-x-0.5 group-hover/row:-translate-y-0.5 motion-reduce:transform-none"
           strokeWidth={1.75}
@@ -98,7 +98,7 @@ export function RecordingJumpButton({
         {showPlayIcon && (
           <Play className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
         )}
-        <span>{action.label}</span>
+        <span className={cn(isPrecise && "font-mono")}>{action.label}</span>
         <ExternalLink
           className="size-3.5 opacity-80 transition-transform duration-150 group-hover/jump:translate-x-0.5 group-hover/jump:-translate-y-0.5 motion-reduce:transform-none"
           strokeWidth={1.75}

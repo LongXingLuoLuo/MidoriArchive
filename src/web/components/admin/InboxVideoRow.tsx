@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  Clock,
   ExternalLink,
   ListOrdered,
   Loader2,
-  MapPin,
   MoreHorizontal,
   RefreshCw,
   Trash2,
@@ -20,7 +20,6 @@ import type {
 import { formatVideoPartLabel } from "@/shared/videoSources";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
-  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -31,76 +30,137 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   toast,
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import {
-  WORK_ANCHOR_LEVEL_META,
   buildWorkAnchorUrl,
-  parseTimecodeToSeconds,
+  formatAnchorInputValue,
+  formatWorkAnchorSummary,
+  parseSmartAnchorInput,
 } from "@/web/pages/admin/adminUtils";
 
-interface AnchorDraft {
-  level: 0 | 1 | 2 | 3 | 4;
-  page: string;
-  timecode: string;
+interface WorkAnchorDraft {
+  input: string;
+  excluded: boolean;
 }
 
-function anchorToDraft(anchor?: WorkAnchor | null): AnchorDraft {
-  if (!anchor) return { level: 4, page: "1", timecode: "00:00" };
-  return {
-    level: anchor.level,
-    page: anchor.page !== undefined ? String(anchor.page) : "1",
-    timecode:
-      anchor.startSec !== undefined ? formatSeconds(anchor.startSec) : "00:00",
-  };
+function buildInitialAnchorDrafts(
+  linkedWorks: StreamWorkDto[],
+  workAnchors: Record<string, WorkAnchor>,
+  totalPages: number,
+): Record<string, WorkAnchorDraft> {
+  return Object.fromEntries(
+    linkedWorks.map((link) => {
+      const saved = workAnchors[link.workId];
+      const excluded = saved?.level === 0;
+      return [
+        link.workId,
+        {
+          input: excluded ? "" : formatAnchorInputValue(saved, totalPages),
+          excluded,
+        },
+      ];
+    }),
+  );
 }
 
-function formatVideoCompactAnchorText(
+function normalizeAnchorForCompare(anchor?: WorkAnchor | null): {
+  level: WorkAnchor["level"];
+  page?: number;
+  startSec?: number;
+} {
+  if (!anchor) return { level: 4 };
+  if (anchor.level === 2) {
+    return { level: 2, page: anchor.page ?? 1 };
+  }
+  if (anchor.level === 3) {
+    return {
+      level: 3,
+      page: anchor.page ?? 1,
+      startSec: anchor.startSec ?? 0,
+    };
+  }
+  return { level: anchor.level };
+}
+
+function anchorsEqual(
+  a?: WorkAnchor | null,
+  b?: WorkAnchor | null,
+): boolean {
+  const na = normalizeAnchorForCompare(a);
+  const nb = normalizeAnchorForCompare(b);
+  return (
+    na.level === nb.level &&
+    na.page === nb.page &&
+    na.startSec === nb.startSec
+  );
+}
+
+function isPreciseAnchor(anchor: WorkAnchor, totalPages: number): boolean {
+  if (anchor.level === 3) {
+    return (anchor.startSec ?? 0) > 0 || (anchor.page ?? 1) > 1;
+  }
+  if (anchor.level === 2) {
+    return (anchor.page ?? 1) > 1 || totalPages > 1;
+  }
+  return false;
+}
+
+function getCompactAnchorTriggerState(
   video: StreamVideoDto,
   linkedWorks: StreamWorkDto[],
-): string {
-  if (linkedWorks.length === 0) return "未关联作品";
-
+): {
+  label: string;
+  highlighted: boolean;
+  mono: boolean;
+} {
+  const totalPages = video.pages.length || 1;
   let excludedCount = 0;
   const preciseAnchors: WorkAnchor[] = [];
+
   for (const link of linkedWorks) {
     const anchor = video.workAnchors[link.workId];
-    if (!anchor || anchor.level === 4) continue;
+    if (!anchor) continue;
     if (anchor.level === 0) {
       excludedCount += 1;
-    } else {
+    } else if (isPreciseAnchor(anchor, totalPages)) {
       preciseAnchors.push(anchor);
     }
   }
 
-  if (excludedCount === linkedWorks.length) return "不含关联作品";
-  if (preciseAnchors.length === 0 && excludedCount === 0) return "默认开头";
-
-  if (preciseAnchors.length === 0 && excludedCount > 0) {
-    return `${excludedCount} 项不含`;
-  }
-
-  if (preciseAnchors.length > 0 && excludedCount > 0) {
-    return `${preciseAnchors.length} 落点 · ${excludedCount} 不含`;
-  }
-
   if (preciseAnchors.length === 1) {
-    const a = preciseAnchors[0];
-    if (a.level === 1) return "独立稿件";
-    if (a.level === 2) return a.page ? `P${a.page} 直达` : "分 P 定位";
-    if (a.level === 3) {
-      const p = a.page ? `P${a.page} ` : "";
-      const t = a.startSec !== undefined ? formatSeconds(a.startSec) : "00:00";
-      return `${p}${t}`;
-    }
+    return {
+      label: formatWorkAnchorSummary(preciseAnchors[0], totalPages),
+      highlighted: true,
+      mono: true,
+    };
   }
-  return `已设 ${preciseAnchors.length} 项落点`;
+
+  if (preciseAnchors.length > 1) {
+    return {
+      label: `${preciseAnchors.length} 处时间点`,
+      highlighted: true,
+      mono: false,
+    };
+  }
+
+  if (excludedCount > 0) {
+    return {
+      label:
+        linkedWorks.length === 1 || excludedCount === linkedWorks.length
+          ? "不含"
+          : `${excludedCount} 项不含`,
+      highlighted: false,
+      mono: false,
+    };
+  }
+
+  return {
+    label: "时间点",
+    highlighted: false,
+    mono: false,
+  };
 }
 
 export interface InboxVideoRowProps {
@@ -124,7 +184,7 @@ export interface InboxVideoRowProps {
     workId: string,
     workTitle: string,
     nextAnchor: WorkAnchor,
-  ) => void;
+  ) => void | Promise<boolean | void>;
   onRequestDelete?: (video: StreamVideoDto) => void;
   /** 本地落点/分段表单校验错误回调；未传入时默认使用 toast.error */
   onValidationError?: (message: string) => void;
@@ -146,34 +206,45 @@ export function InboxVideoRow({
   onValidationError,
   className,
 }: InboxVideoRowProps) {
+  const totalPages = video.pages.length || 1;
   const [anchorPopoverOpen, setAnchorPopoverOpen] = useState(false);
+  const [focusedAnchorWorkId, setFocusedAnchorWorkId] = useState<string | null>(
+    null,
+  );
+  const [savingAnchors, setSavingAnchors] = useState(false);
   const [partPopoverOpen, setPartPopoverOpen] = useState(false);
   const [partIndexDraft, setPartIndexDraft] = useState(
     video.partIndex != null ? String(video.partIndex) : "",
   );
   const [partLabelDraft, setPartLabelDraft] = useState(video.partLabel ?? "");
   const partBadgeRef = useRef<HTMLButtonElement | null>(null);
+  const anchorInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  const [anchorDrafts, setAnchorDrafts] = useState<Record<string, AnchorDraft>>(
-    () =>
-      Object.fromEntries(
-        linkedWorks.map((link) => [
-          link.workId,
-          anchorToDraft(video.workAnchors[link.workId]),
-        ]),
-      ),
+  const focusAnchorInputToEnd = (workId: string) => {
+    window.setTimeout(() => {
+      const inputEl = anchorInputRefs.current[workId];
+      if (!inputEl || inputEl.disabled) return;
+      inputEl.focus();
+      const end = inputEl.value.length;
+      try {
+        inputEl.setSelectionRange(end, end);
+      } catch {
+        // 忽略不支持选区的输入元素
+      }
+    }, 0);
+  };
+
+  const [anchorDrafts, setAnchorDrafts] = useState<
+    Record<string, WorkAnchorDraft>
+  >(() =>
+    buildInitialAnchorDrafts(linkedWorks, video.workAnchors, totalPages),
   );
 
   useEffect(() => {
     setAnchorDrafts(
-      Object.fromEntries(
-        linkedWorks.map((link) => [
-          link.workId,
-          anchorToDraft(video.workAnchors[link.workId]),
-        ]),
-      ),
+      buildInitialAnchorDrafts(linkedWorks, video.workAnchors, totalPages),
     );
-  }, [linkedWorks, video.workAnchors]);
+  }, [linkedWorks, video.workAnchors, totalPages]);
 
   useEffect(() => {
     setPartIndexDraft(video.partIndex != null ? String(video.partIndex) : "");
@@ -244,37 +315,101 @@ export function InboxVideoRow({
     if (result !== false) setPartPopoverOpen(false);
   };
 
-  const handleValidateAndSaveAnchor = (workId: string, workTitle: string) => {
-    const draft = anchorDrafts[workId] ?? anchorToDraft(null);
-    let nextAnchor: WorkAnchor = { level: draft.level };
-
-    if (draft.level === 2 || draft.level === 3) {
-      const parsedPage = Number(draft.page.trim() || "1");
-      if (!Number.isSafeInteger(parsedPage) || parsedPage < 1) {
-        reportValidationError(`《${workTitle}》的落点分 P 需为正整数`);
-        return;
+  const handleAnchorPopoverOpenChange = (nextOpen: boolean) => {
+    if (savingAnchors) return;
+    setAnchorPopoverOpen(nextOpen);
+    if (nextOpen) {
+      setAnchorDrafts(
+        buildInitialAnchorDrafts(linkedWorks, video.workAnchors, totalPages),
+      );
+      setFocusedAnchorWorkId(null);
+      const firstEditable = linkedWorks.find(
+        (link) => video.workAnchors[link.workId]?.level !== 0,
+      );
+      if (firstEditable) {
+        focusAnchorInputToEnd(firstEditable.workId);
       }
-      nextAnchor = { ...nextAnchor, page: parsedPage };
     }
+  };
 
-    if (draft.level === 3) {
-      const parsedSec = parseTimecodeToSeconds(draft.timecode);
-      if (parsedSec === null) {
-        reportValidationError(
-          `《${workTitle}》的时间点格式无效，请输入 MM:SS、HH:MM:SS 或纯秒数`,
+  const isSavingAnyAnchor = savingAnchors || savingAnchorWorkId !== null;
+
+  const anchorEntries = linkedWorks.map((link) => {
+    const saved = video.workAnchors[link.workId];
+    const draft = anchorDrafts[link.workId] ?? {
+      input:
+        saved?.level === 0
+          ? ""
+          : formatAnchorInputValue(saved, totalPages),
+      excluded: saved?.level === 0,
+    };
+    const parsed = draft.excluded
+      ? null
+      : parseSmartAnchorInput(draft.input, {
+          currentBvid: video.bvid,
+          totalPages,
+          existingLevel: saved?.level,
+        });
+    const nextAnchor: WorkAnchor | null = draft.excluded
+      ? { level: 0 }
+      : parsed?.ok && parsed.anchor
+        ? parsed.anchor
+        : null;
+    const isChanged =
+      nextAnchor !== null && !anchorsEqual(saved, nextAnchor);
+    return { link, saved, draft, parsed, nextAnchor, isChanged };
+  });
+
+  const hasAnchorError = anchorEntries.some(
+    (entry) => !entry.draft.excluded && entry.parsed && !entry.parsed.ok,
+  );
+  const changedAnchorEntries = anchorEntries.filter(
+    (entry) => entry.isChanged && entry.nextAnchor !== null,
+  );
+  const canSaveAnchors =
+    !isSavingAnyAnchor && !hasAnchorError && changedAnchorEntries.length > 0;
+
+  const handleSaveAllAnchors = async () => {
+    if (!onSaveAnchor || !canSaveAnchors) return;
+    setSavingAnchors(true);
+    let allSucceeded = true;
+    let currentVideo: StreamVideoDto = {
+      ...video,
+      workAnchors: { ...video.workAnchors },
+    };
+    try {
+      for (const entry of changedAnchorEntries) {
+        if (!entry.nextAnchor) continue;
+        const result = await onSaveAnchor(
+          currentVideo,
+          entry.link.workId,
+          entry.link.work.title,
+          entry.nextAnchor,
         );
-        return;
+        if (result === false) {
+          allSucceeded = false;
+          break;
+        }
+        currentVideo = {
+          ...currentVideo,
+          workAnchors: {
+            ...currentVideo.workAnchors,
+            [entry.link.workId]: entry.nextAnchor,
+          },
+        };
       }
-      nextAnchor = { ...nextAnchor, startSec: parsedSec };
+      if (allSucceeded) {
+        setAnchorPopoverOpen(false);
+      }
+    } finally {
+      setSavingAnchors(false);
     }
-
-    onSaveAnchor?.(video, workId, workTitle, nextAnchor);
   };
 
   const isBroken = video.availability === "broken";
   const nextAvailability: VideoAvailability = isBroken ? "active" : "broken";
   const isBusy = syncing || togglingAvailability;
-  const compactAnchorSummary = formatVideoCompactAnchorText(video, linkedWorks);
+  const anchorTriggerState = getCompactAnchorTriggerState(video, linkedWorks);
   const partDisplayLabel =
     video.partIndex != null ? formatVideoPartLabel(video) : null;
   const partIndexTrimmed = partIndexDraft.trim();
@@ -605,44 +740,54 @@ export function InboxVideoRow({
             {linkedWorks.length > 0 ? (
               <Popover
                 open={anchorPopoverOpen}
-                onOpenChange={setAnchorPopoverOpen}
+                onOpenChange={handleAnchorPopoverOpenChange}
               >
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                    aria-label={`设置 ${video.bvid} 的跳转时间点`}
+                    className={cn(
+                      "inline-flex items-center gap-1 shrink-0 rounded-pill px-2 py-0.5 text-[11px] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                      anchorTriggerState.highlighted
+                        ? "bg-accent-soft/70 text-accent-soft-text hover:bg-accent-soft font-medium"
+                        : "text-ink-muted hover:bg-surface-muted hover:text-ink",
+                    )}
                   >
-                    <MapPin
+                    <Clock
                       className="size-3 shrink-0"
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    <span className="max-w-[128px] truncate tabular-nums">
-                      {compactAnchorSummary}
+                    <span
+                      className={cn(
+                        "max-w-[132px] truncate tabular-nums",
+                        anchorTriggerState.mono && "font-mono",
+                      )}
+                    >
+                      {anchorTriggerState.label}
                     </span>
-                    <span className="text-ink font-medium">调落点</span>
                   </button>
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
                   sideOffset={6}
-                  className="w-[340px] sm:w-[400px] p-3.5 space-y-3"
+                  className="w-[340px] sm:w-[380px] p-3.5 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-ink truncate">
-                        调整作品落点 · {video.bvid}
+                        时间点 · {video.bvid}
                       </p>
                       <p className="text-[11px] text-ink-muted truncate tabular-nums">
                         {video.uploaderName}
                         {partDisplayLabel ? ` · ${partDisplayLabel}` : ""} ·{" "}
-                        {video.pages.length || 1}P
+                        {totalPages}P
                       </p>
                     </div>
                     <button
                       type="button"
-                      aria-label="关闭落点面板"
-                      onClick={() => setAnchorPopoverOpen(false)}
+                      aria-label="关闭时间点面板"
+                      onClick={() => handleAnchorPopoverOpenChange(false)}
                       className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
                     >
                       <X
@@ -653,187 +798,293 @@ export function InboxVideoRow({
                     </button>
                   </div>
 
-                  <div className="max-h-72 overflow-y-auto divide-y divide-line">
-                    {linkedWorks.map((link) => {
-                      const saved = video.workAnchors[link.workId];
-                      const draft =
-                        anchorDrafts[link.workId] ?? anchorToDraft(saved);
-                      const previewAnchor: WorkAnchor = {
-                        level: draft.level,
-                        ...(draft.level === 2 || draft.level === 3
-                          ? { page: Number(draft.page) || 1 }
-                          : {}),
-                        ...(draft.level === 3
-                          ? {
-                              startSec:
-                                parseTimecodeToSeconds(draft.timecode) ?? 0,
-                            }
-                          : {}),
+                  <div className="max-h-80 overflow-y-auto divide-y divide-line">
+                    {anchorEntries.map(({ link, draft, parsed }) => {
+                      const hasInput = draft.input.trim().length > 0;
+                      const isInvalid = Boolean(
+                        !draft.excluded && parsed && !parsed.ok,
+                      );
+                      const canOpenVerify = Boolean(
+                        !draft.excluded && parsed?.ok && parsed.anchor,
+                      );
+                      const activePage =
+                        !draft.excluded &&
+                        parsed?.ok &&
+                        parsed.anchor &&
+                        (parsed.anchor.level === 2 || parsed.anchor.level === 3)
+                          ? parsed.anchor.page ?? 1
+                          : null;
+
+                      const handleSelectPageChip = (pageNum: number) => {
+                        const existingSec =
+                          parsed?.ok &&
+                          parsed.anchor?.level === 3 &&
+                          (parsed.anchor.startSec ?? 0) > 0
+                            ? parsed.anchor.startSec!
+                            : 0;
+                        const nextText =
+                          existingSec > 0
+                            ? `P${pageNum} ${formatSeconds(existingSec)}`
+                            : `P${pageNum}`;
+                        setAnchorDrafts((prev) => ({
+                          ...prev,
+                          [link.workId]: {
+                            ...draft,
+                            input: nextText,
+                          },
+                        }));
+                        focusAnchorInputToEnd(link.workId);
                       };
-                      const isSavingThis = savingAnchorWorkId === link.workId;
 
                       return (
                         <div
                           key={link.workId}
-                          className="py-2.5 first:pt-0 last:pb-0 space-y-2"
+                          className="py-2.5 first:pt-0 last:pb-0 space-y-1.5"
                         >
+                          {/* 上行：作品标题 + 轻量「不含」切换 */}
                           <div className="flex items-center justify-between gap-2 min-w-0">
-                            <span className="text-xs font-medium text-ink truncate">
+                            <span
+                              title={link.work.title}
+                              className={cn(
+                                "text-xs font-medium truncate min-w-0",
+                                draft.excluded ? "text-ink-muted" : "text-ink",
+                              )}
+                            >
                               {link.work.title}
                             </span>
-                            <Badge
-                              variant={
-                                WORK_ANCHOR_LEVEL_META[saved?.level ?? 4]
-                                  .variant
+                            <button
+                              type="button"
+                              disabled={isSavingAnyAnchor}
+                              aria-pressed={draft.excluded}
+                              onClick={() =>
+                                setAnchorDrafts((prev) => ({
+                                  ...prev,
+                                  [link.workId]: {
+                                    ...draft,
+                                    excluded: !draft.excluded,
+                                  },
+                                }))
                               }
-                              className="shrink-0"
+                              className={cn(
+                                "shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-4 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                                draft.excluded
+                                  ? "border-line-strong bg-surface-muted text-ink font-medium"
+                                  : "border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink-secondary",
+                              )}
                             >
-                              {WORK_ANCHOR_LEVEL_META[saved?.level ?? 4].short}
-                            </Badge>
+                              不含
+                            </button>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <div className="w-[156px]">
-                              <Select
-                                value={String(draft.level)}
-                                disabled={isSavingThis}
-                                onValueChange={(val) => {
-                                  const nextLevel = Number(val) as
-                                    | 0
-                                    | 1
-                                    | 2
-                                    | 3
-                                    | 4;
-                                  setAnchorDrafts((prev) => ({
-                                    ...prev,
-                                    [link.workId]: {
-                                      ...draft,
-                                      level: nextLevel,
-                                    },
-                                  }));
-                                }}
-                              >
-                                <SelectTrigger
-                                  aria-label={`选择《${link.work.title}》落点级别`}
-                                  className="h-7 text-xs"
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="1">
-                                    L1 · 独立稿件
-                                  </SelectItem>
-                                  <SelectItem value="2">
-                                    L2 · 分 P 定位
-                                  </SelectItem>
-                                  <SelectItem value="3">
-                                    L3 · 时间空降
-                                  </SelectItem>
-                                  <SelectItem value="4">
-                                    L4 · 原稿开头
-                                  </SelectItem>
-                                  <SelectItem value="0">
-                                    L0 · 本段不含此作品
-                                  </SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-
-                            {draft.level === 2 || draft.level === 3 ? (
-                              <div className="inline-flex items-center gap-1">
-                                <span className="text-[11px] font-mono text-ink-muted">
-                                  P
-                                </span>
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  step={1}
-                                  aria-label={`《${link.work.title}》分 P`}
-                                  value={draft.page}
-                                  disabled={isSavingThis}
-                                  onChange={(e) =>
-                                    setAnchorDrafts((prev) => ({
-                                      ...prev,
-                                      [link.workId]: {
-                                        ...draft,
-                                        page: e.target.value,
-                                      },
-                                    }))
-                                  }
-                                  className="h-7 w-12 px-1.5 text-center font-mono tabular-nums text-xs"
-                                />
-                              </div>
-                            ) : null}
-
-                            {draft.level === 3 ? (
+                          {/* 下行（永不换行）：单框智能输入 + 打开 B 站核验 */}
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative flex-1 min-w-0">
                               <Input
+                                ref={(el) => {
+                                  anchorInputRefs.current[link.workId] = el;
+                                }}
                                 type="text"
-                                aria-label={`《${link.work.title}》空降时间`}
-                                placeholder="MM:SS"
-                                value={draft.timecode}
-                                disabled={isSavingThis}
+                                aria-label={`《${link.work.title}》跳转时间点`}
+                                placeholder={
+                                  draft.excluded
+                                    ? "已标记本段不含此作品"
+                                    : totalPages > 1
+                                      ? "如 P2 14:20，或粘贴链接"
+                                      : "如 14:20，或粘贴 B 站链接"
+                                }
+                                value={draft.input}
+                                disabled={isSavingAnyAnchor || draft.excluded}
+                                onFocus={() =>
+                                  setFocusedAnchorWorkId(link.workId)
+                                }
+                                onBlur={() =>
+                                  setFocusedAnchorWorkId((curr) =>
+                                    curr === link.workId ? null : curr,
+                                  )
+                                }
                                 onChange={(e) =>
                                   setAnchorDrafts((prev) => ({
                                     ...prev,
                                     [link.workId]: {
                                       ...draft,
-                                      timecode: e.target.value,
+                                      input: e.target.value,
                                     },
                                   }))
                                 }
-                                className="h-7 w-[72px] px-1.5 font-mono tabular-nums text-xs"
+                                onKeyDown={(e) => {
+                                  if (
+                                    e.key === "Enter" &&
+                                    !e.nativeEvent.isComposing
+                                  ) {
+                                    e.preventDefault();
+                                    if (canSaveAnchors) {
+                                      void handleSaveAllAnchors();
+                                    }
+                                  }
+                                }}
+                                className={cn(
+                                  "h-8 w-full font-mono tabular-nums text-xs placeholder:font-sans pr-7",
+                                  isInvalid &&
+                                    "border-status-danger focus-visible:ring-status-danger/30",
+                                )}
                               />
-                            ) : null}
-
-                            <Button
-                              size="sm"
-                              disabled={isSavingThis}
-                              onClick={() =>
-                                handleValidateAndSaveAnchor(
-                                  link.workId,
-                                  link.work.title,
-                                )
-                              }
-                              className="h-7 px-2 text-xs ml-auto"
-                            >
-                              {isSavingThis ? (
-                                <Loader2
-                                  className="size-3 animate-spin"
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
+                              {!draft.excluded && draft.input.length > 0 ? (
+                                <button
+                                  type="button"
+                                  disabled={isSavingAnyAnchor}
+                                  aria-label={`清空《${link.work.title}》时间点`}
+                                  onClick={() => {
+                                    setAnchorDrafts((prev) => ({
+                                      ...prev,
+                                      [link.workId]: {
+                                        ...draft,
+                                        input: "",
+                                      },
+                                    }));
+                                    focusAnchorInputToEnd(link.workId);
+                                  }}
+                                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
+                                >
+                                  <X
+                                    className="size-3"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                </button>
                               ) : null}
-                              保存
-                            </Button>
+                            </div>
 
-                            {draft.level !== 0 ? (
+                            {canOpenVerify && parsed?.anchor ? (
                               <Button
                                 variant="ghost"
-                                size="sm"
+                                size="icon"
                                 asChild
-                                className="h-7 px-1.5 text-xs text-ink-secondary hover:text-ink"
+                                className="size-8 shrink-0 text-ink-secondary hover:text-ink"
                               >
                                 <a
                                   href={buildWorkAnchorUrl(
                                     video.bvid,
-                                    previewAnchor,
+                                    parsed.anchor,
                                   )}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  title="打开 B 站核验落点"
+                                  title="打开 B 站核验"
+                                  aria-label={`打开 B 站核验《${link.work.title}》时间点`}
                                 >
                                   <ExternalLink
-                                    className="size-3"
+                                    className="size-3.5"
                                     strokeWidth={1.75}
                                     aria-hidden="true"
                                   />
                                 </a>
                               </Button>
-                            ) : null}
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                disabled
+                                aria-label="无法打开 B 站核验"
+                                className="size-8 shrink-0 text-ink-muted"
+                              >
+                                <ExternalLink
+                                  className="size-3.5"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              </Button>
+                            )}
                           </div>
+
+                          {/* 多 P 快捷芯片 */}
+                          {video.pages.length > 1 && !draft.excluded ? (
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              {video.pages.slice(0, 12).map((p) => {
+                                const isSelected = activePage === p.page;
+                                return (
+                                  <button
+                                    key={p.page}
+                                    type="button"
+                                    disabled={isSavingAnyAnchor}
+                                    title={
+                                      p.part
+                                        ? `P${p.page} · ${p.part}`
+                                        : `P${p.page}`
+                                    }
+                                    onClick={() => handleSelectPageChip(p.page)}
+                                    className={cn(
+                                      "rounded border px-1.5 py-0 text-[11px] leading-[18px] font-mono tabular-nums transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                                      isSelected
+                                        ? "border-line-accent bg-accent-soft text-accent-soft-text font-medium"
+                                        : "border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink",
+                                    )}
+                                  >
+                                    P{p.page}
+                                  </button>
+                                );
+                              })}
+                              {video.pages.length > 12 ? (
+                                <span className="text-[10px] font-mono tabular-nums text-ink-muted px-1">
+                                  +{video.pages.length - 12}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          {/* 实时解析回显 */}
+                          {!draft.excluded ? (
+                            isInvalid && parsed?.error ? (
+                              <p className="text-[11px] leading-snug text-status-danger">
+                                {parsed.error}
+                              </p>
+                            ) : parsed?.ok && parsed.warning ? (
+                              <p className="text-[11px] leading-snug text-status-warn tabular-nums">
+                                {parsed.preview} · {parsed.warning}
+                              </p>
+                            ) : parsed?.ok && hasInput ? (
+                              <p className="text-[11px] leading-snug text-ink-secondary tabular-nums">
+                                {parsed.preview}
+                              </p>
+                            ) : !hasInput &&
+                              focusedAnchorWorkId === link.workId ? (
+                              <p className="text-[11px] leading-snug text-ink-muted">
+                                留空默认从头播放
+                              </p>
+                            ) : null
+                          ) : null}
                         </div>
                       );
                     })}
+                  </div>
+
+                  {/* 底部统一 Footer */}
+                  <div className="flex items-center justify-between gap-2 border-t border-line pt-2.5">
+                    {changedAnchorEntries.length > 0 ? (
+                      <span className="text-[11px] text-ink-secondary tabular-nums truncate">
+                        {changedAnchorEntries.length} 项待保存
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-ink-muted/70 truncate">
+                        回车保存
+                      </span>
+                    )}
+                    <Button
+                      type="button"
+                      variant={canSaveAnchors ? "default" : "outline"}
+                      size="sm"
+                      disabled={!canSaveAnchors}
+                      onClick={() => void handleSaveAllAnchors()}
+                      className="h-7 px-3 text-xs shrink-0"
+                    >
+                      {isSavingAnyAnchor ? (
+                        <Loader2
+                          className="size-3 animate-spin"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      保存
+                    </Button>
                   </div>
                 </PopoverContent>
               </Popover>
