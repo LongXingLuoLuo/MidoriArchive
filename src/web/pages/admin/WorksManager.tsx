@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import {
+  ChevronDown,
   Film,
   Gamepad2,
   LayoutGrid,
@@ -14,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import {
@@ -29,15 +31,13 @@ import {
   createWork,
   deleteWork,
   listWorks,
-  updateWork,
   type CreateWorkInput,
 } from "@/web/api/admin";
 import {
   AdminConfirmDialog,
   AdminPageHeader,
   AdminStateView,
-  WorkReclassifyModal,
-  WorkManualEditModal,
+  WorkUnifiedEditModal,
 } from "@/web/components/admin";
 import {
   AdminWorkCard,
@@ -45,6 +45,9 @@ import {
 } from "@/web/components/admin/AdminWorkCard";
 import {
   Button,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Select,
   SelectContent,
   SelectItem,
@@ -92,11 +95,11 @@ const ZH_COLLATOR = new Intl.Collator("zh-CN");
 
 function readStoredViewMode(): AdminWorkCardViewMode {
   try {
-    if (typeof window === "undefined") return "list";
+    if (typeof window === "undefined") return "grid";
     const stored = window.localStorage.getItem(WORKS_VIEW_STORAGE_KEY);
-    return stored === "grid" ? "grid" : "list";
+    return stored === "list" ? "list" : "grid";
   } catch {
-    return "list";
+    return "grid";
   }
 }
 
@@ -131,6 +134,7 @@ export function WorksManager() {
   const [categoryFilter, setCategoryFilter] = useState<WorkCategory | "">("");
   const [statusFilter, setStatusFilter] = useState<WorkStatus | "">("");
   const [onlyActiveVideo, setOnlyActiveVideo] = useState(false);
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [sortBy, setSortBy] = useState<WorksSortKey>("latest_stream");
   const [viewMode, setViewMode] = useState<AdminWorkCardViewMode>(() =>
     readStoredViewMode(),
@@ -145,33 +149,12 @@ export function WorksManager() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // 卡片内联集数与游戏进度摘要草稿值
-  const [episodeDrafts, setEpisodeDrafts] = useState<Record<string, string>>(
-    {},
-  );
-  const [progressSummaryDrafts, setProgressSummaryDrafts] = useState<
-    Record<string, string>
-  >({});
-  const [episodeBusyId, setEpisodeBusyId] = useState<string | null>(null);
-  const [progressSummaryBusyId, setProgressSummaryBusyId] = useState<
-    string | null
-  >(null);
-  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
-  const savingEpRef = useRef<Set<string>>(new Set());
-  const savingSummaryRef = useRef<Set<string>>(new Set());
-
   // 「添加作品」批量建档弹窗
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creatingWorks, setCreatingWorks] = useState(false);
 
-  // 外部托管作品：「改分类」弹窗
-  const [reclassifyingWork, setReclassifyingWork] = useState<WorkDto | null>(
-    null,
-  );
-  // 手动录入冷门作品：完整「编辑」弹窗
-  const [editingManualWork, setEditingManualWork] = useState<WorkDto | null>(
-    null,
-  );
+  // 统一「编辑作品」弹窗
+  const [editingWork, setEditingWork] = useState<WorkDto | null>(null);
   // 独立「换图」、「换源」与「管理切片」弹窗
   const [artworkWork, setArtworkWork] = useState<WorkDto | null>(null);
   const [rebindWork, setRebindWork] = useState<WorkDto | null>(null);
@@ -220,19 +203,6 @@ export function WorksManager() {
       if (controller.signal.aborted) return;
       setWorks(items);
       setHasLoaded(true);
-      setEpisodeDrafts(
-        Object.fromEntries(
-          items.map((item) => [
-            item.id,
-            item.currentEpisode !== null ? String(item.currentEpisode) : "",
-          ]),
-        ),
-      );
-      setProgressSummaryDrafts(
-        Object.fromEntries(
-          items.map((item) => [item.id, item.progressSummary ?? ""]),
-        ),
-      );
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
       setLoadError(extractErrorMessage(err));
@@ -262,173 +232,18 @@ export function WorksManager() {
     setStatusFilter("");
   };
 
-  const handleResetFilters = () => {
+  const handleResetPopoverFilters = () => {
+    setCategoryFilter("");
+    setStatusFilter("");
+    setOnlyActiveVideo(false);
+  };
+
+  const handleResetAllFilters = () => {
     setCategoryFilter("");
     setStatusFilter("");
     setOnlyActiveVideo(false);
     setSearchInput("");
     setDebouncedQuery("");
-  };
-
-  // ==================== 卡片内直接切换进度状态 ====================
-  const handleInlineStatusChange = async (
-    work: WorkDto,
-    nextStatus: WorkStatus,
-  ) => {
-    if (work.status === nextStatus) return;
-    const prevStatus = work.status;
-    const workDomain = getWorkDomain(work.category);
-    setStatusBusyId(work.id);
-    setWorks((prev) =>
-      prev.map((item) =>
-        item.id === work.id ? { ...item, status: nextStatus } : item,
-      ),
-    );
-    try {
-      const updated = await updateWork(work.id, { status: nextStatus });
-      toast.success(
-        `《${work.title}》状态已更新为「${getWorkStatusLabel(nextStatus, work.category)}」`,
-      );
-      if (activeDomainRef.current !== workDomain) {
-        return;
-      }
-      setWorks((prev) =>
-        prev.map((item) => (item.id === work.id ? updated : item)),
-      );
-      if (statusFilter && statusFilter !== nextStatus) {
-        setReloadTick((n) => n + 1);
-      }
-    } catch (err) {
-      if (activeDomainRef.current === workDomain) {
-        setWorks((prev) =>
-          prev.map((item) =>
-            item.id === work.id ? { ...item, status: prevStatus } : item,
-          ),
-        );
-      }
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setStatusBusyId((prev) => (prev === work.id ? null : prev));
-    }
-  };
-
-  // ==================== 卡片内静默微调当前集数 ====================
-  const commitCurrentEpisode = async (
-    work: WorkDto,
-    nextValue: number | null,
-  ) => {
-    if (work.currentEpisode === nextValue || savingEpRef.current.has(work.id)) {
-      return;
-    }
-    const workDomain = getWorkDomain(work.category);
-    savingEpRef.current.add(work.id);
-    setEpisodeBusyId(work.id);
-    try {
-      const updated = await updateWork(work.id, { currentEpisode: nextValue });
-      if (activeDomainRef.current === workDomain) {
-        setWorks((prev) =>
-          prev.map((item) => (item.id === work.id ? updated : item)),
-        );
-        setEpisodeDrafts((prev) => ({
-          ...prev,
-          [work.id]:
-            updated.currentEpisode !== null ? String(updated.currentEpisode) : "",
-        }));
-      }
-      toast.success(
-        nextValue === null
-          ? `已清空《${work.title}》已看集数`
-          : `《${work.title}》已更新至第 ${nextValue} 集`,
-      );
-    } catch (err) {
-      if (activeDomainRef.current === workDomain) {
-        setEpisodeDrafts((prev) => ({
-          ...prev,
-          [work.id]:
-            work.currentEpisode !== null ? String(work.currentEpisode) : "",
-        }));
-      }
-      toast.error(extractErrorMessage(err));
-    } finally {
-      savingEpRef.current.delete(work.id);
-      setEpisodeBusyId((prev) => (prev === work.id ? null : prev));
-    }
-  };
-
-  const handleSaveInlineEpisode = async (work: WorkDto) => {
-    const raw = (episodeDrafts[work.id] ?? "").trim();
-    if (!raw) {
-      await commitCurrentEpisode(work, null);
-      return;
-    }
-    const parsed = Number(raw);
-    if (!Number.isSafeInteger(parsed) || parsed < 0) {
-      toast.error("当前已看集数需为非负整数，或留空");
-      setEpisodeDrafts((prev) => ({
-        ...prev,
-        [work.id]:
-          work.currentEpisode !== null ? String(work.currentEpisode) : "",
-      }));
-      return;
-    }
-    await commitCurrentEpisode(work, parsed);
-  };
-
-  const handleStepEpisode = async (work: WorkDto, delta: number) => {
-    const base = work.currentEpisode ?? 0;
-    const next = Math.max(0, base + delta);
-    setEpisodeDrafts((prev) => ({ ...prev, [work.id]: String(next) }));
-    await commitCurrentEpisode(work, next);
-  };
-
-  // ==================== 游戏卡片内静默保存进度摘要 ====================
-  const handleSaveInlineProgressSummary = async (work: WorkDto) => {
-    if (savingSummaryRef.current.has(work.id)) return;
-    const raw = (progressSummaryDrafts[work.id] ?? "").trim();
-    const nextValue = raw || null;
-    const prevValue = work.progressSummary?.trim() || null;
-
-    if (nextValue === prevValue) {
-      if ((progressSummaryDrafts[work.id] ?? "") !== (prevValue ?? "")) {
-        setProgressSummaryDrafts((prev) => ({
-          ...prev,
-          [work.id]: prevValue ?? "",
-        }));
-      }
-      return;
-    }
-
-    const workDomain = getWorkDomain(work.category);
-    savingSummaryRef.current.add(work.id);
-    setProgressSummaryBusyId(work.id);
-    try {
-      const updated = await updateWork(work.id, { progressSummary: nextValue });
-      if (activeDomainRef.current === workDomain) {
-        setWorks((prev) =>
-          prev.map((item) => (item.id === work.id ? updated : item)),
-        );
-        setProgressSummaryDrafts((prev) => ({
-          ...prev,
-          [work.id]: updated.progressSummary ?? "",
-        }));
-      }
-      toast.success(
-        nextValue === null
-          ? `已清空《${work.title}》进度摘要`
-          : `已更新《${work.title}》进度摘要`,
-      );
-    } catch (err) {
-      if (activeDomainRef.current === workDomain) {
-        setProgressSummaryDrafts((prev) => ({
-          ...prev,
-          [work.id]: work.progressSummary ?? "",
-        }));
-      }
-      toast.error(extractErrorMessage(err));
-    } finally {
-      savingSummaryRef.current.delete(work.id);
-      setProgressSummaryBusyId((prev) => (prev === work.id ? null : prev));
-    }
   };
 
   // ==================== 批量建档 / 手动建档 ====================
@@ -471,6 +286,30 @@ export function WorksManager() {
     } finally {
       setCreatingWorks(false);
     }
+  };
+
+  // ==================== 统一编辑保存回写 ====================
+  const handleWorkUpdated = (updated: WorkDto) => {
+    const updatedDomain = getWorkDomain(updated.category);
+    const domainMismatch =
+      !debouncedQuery && updatedDomain !== activeDomainRef.current;
+    const categoryMismatch =
+      !debouncedQuery &&
+      activeDomainRef.current === "watch" &&
+      Boolean(categoryFilter) &&
+      updated.category !== categoryFilter;
+    const statusMismatch =
+      Boolean(statusFilter) && updated.status !== statusFilter;
+
+    if (domainMismatch || categoryMismatch || statusMismatch) {
+      setWorks((prev) => prev.filter((item) => item.id !== updated.id));
+      setReloadTick((n) => n + 1);
+      return;
+    }
+
+    setWorks((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
   };
 
   // ==================== 删除作品（AlertDialog 确认） ====================
@@ -524,12 +363,14 @@ export function WorksManager() {
   const isGameDomain = activeDomain === "game";
   const showInitialSkeleton = !hasLoaded && fetching;
   const statusOptions = isGameDomain ? GAME_STATUSES : WATCH_STATUSES;
-  const hasFilters = Boolean(
-    (!isGameDomain && categoryFilter) ||
-      statusFilter ||
-      onlyActiveVideo ||
-      searchInput.trim(),
-  );
+
+  const activeFilterCount =
+    (!isGameDomain && categoryFilter ? 1 : 0) +
+    (statusFilter ? 1 : 0) +
+    (onlyActiveVideo ? 1 : 0);
+
+  const hasAnyFilterOrSearch =
+    activeFilterCount > 0 || Boolean(searchInput.trim());
 
   const pageStep = viewMode === "grid" ? 24 : 30;
   const { visibleCount, hasMore, showMore, sentinelRef } = useProgressiveReveal({
@@ -548,7 +389,7 @@ export function WorksManager() {
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 顶部合并页头 + 左锚定一体化控制栏（确保切换域与筛选时搜索框 0px 漂移） */}
+      {/* 顶部合并页头 + 极简单行工具栏 */}
       <AdminPageHeader
         title="作品库"
         count={hasLoaded && works.length > 0 ? `${works.length} 部` : null}
@@ -561,244 +402,411 @@ export function WorksManager() {
           ) : null
         }
         actions={
-          <>
-            {hasFilters ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleResetFilters}
-                className="text-ink-secondary hover:text-status-danger"
+          <Button size="sm" onClick={() => setCreateModalOpen(true)}>
+            <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
+            添加作品
+          </Button>
+        }
+        filters={
+          <div className="space-y-2.5 min-w-0">
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0">
+              {/* 1. 左侧锚定：影音库 / 游戏库分段切换 */}
+              <div
+                role="tablist"
+                aria-label="切换影音库与游戏库"
+                className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
               >
-                <RotateCcw
-                  className="size-3.5"
+                {DOMAIN_TABS.map((tab) => {
+                  const active = activeDomain === tab.value;
+                  return (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleSwitchDomain(tab.value)}
+                      className={cn(
+                        "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                        active
+                          ? "bg-surface text-ink font-semibold shadow-card"
+                          : "text-ink-secondary hover:text-ink font-medium",
+                      )}
+                    >
+                      {tab.value === "watch" ? (
+                        <Film
+                          className="size-3.5 shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Gamepad2
+                          className="size-3.5 shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 2. 搜索框（左锚定，桌面端稳定定宽） */}
+              <div className="relative w-full sm:w-56 lg:w-64 shrink-0">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
-                清空筛选
-              </Button>
-            ) : null}
-            <Button size="sm" onClick={() => setCreateModalOpen(true)}>
-              <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
-              添加作品
-            </Button>
-          </>
-        }
-        filters={
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            {/* 左侧锚定：Segmented Control 分段胶囊切换影音库 / 游戏库 */}
-            <div
-              role="tablist"
-              aria-label="切换影音库与游戏库"
-              className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 max-w-full overflow-x-auto shrink-0"
-            >
-              {DOMAIN_TABS.map((tab) => {
-                const active = activeDomain === tab.value;
-                return (
+                <input
+                  type="search"
+                  aria-label="搜索作品名称、别称或 Slug"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setDebouncedQuery(searchInput.trim());
+                    }
+                  }}
+                  placeholder="搜索作品、别称或 Slug..."
+                  className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
+                />
+                {searchInput ? (
                   <button
-                    key={tab.value}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => handleSwitchDomain(tab.value)}
+                    aria-label="清空搜索词"
+                    onClick={() => {
+                      setSearchInput("");
+                      setDebouncedQuery("");
+                    }}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
+              </div>
+
+              {/* 3. 统一「筛选」Popover */}
+              <Popover
+                open={filterPopoverOpen}
+                onOpenChange={setFilterPopoverOpen}
+              >
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={
+                      activeFilterCount > 0
+                        ? `筛选条件（已启用 ${activeFilterCount} 项）`
+                        : "打开筛选条件"
+                    }
                     className={cn(
-                      "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                      active
-                        ? "bg-surface text-ink font-semibold shadow-card"
-                        : "text-ink-secondary hover:text-ink font-medium",
+                      "h-8 px-2.5 text-xs shadow-none shrink-0 tabular-nums",
+                      activeFilterCount > 0
+                        ? "border-accent/45 bg-accent-soft text-accent-soft-text hover:border-accent/65 hover:bg-accent-soft"
+                        : "border-transparent bg-surface-muted/75 text-ink-secondary hover:border-transparent hover:bg-surface-muted hover:text-ink",
                     )}
                   >
-                    {tab.value === "watch" ? (
-                      <Film
-                        className="size-3.5 shrink-0"
+                    <SlidersHorizontal
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {activeFilterCount > 0
+                        ? `筛选 · ${activeFilterCount}`
+                        : "筛选"}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "size-3.5 opacity-70 transition-transform duration-150",
+                        filterPopoverOpen && "rotate-180",
+                      )}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 p-4 space-y-4">
+                  {/* 影音域分类胶囊单选组 */}
+                  {!isGameDomain ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-ink-secondary">
+                        分类
+                      </p>
+                      <div
+                        role="radiogroup"
+                        aria-label="按影音分类筛选"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={categoryFilter === ""}
+                          onClick={() => setCategoryFilter("")}
+                          className={cn(
+                            "inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors cursor-pointer",
+                            categoryFilter === ""
+                              ? "border-accent bg-accent-soft text-accent-soft-text font-medium"
+                              : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink",
+                          )}
+                        >
+                          全部
+                        </button>
+                        {WATCH_CATEGORY_VALUES.map((cat) => {
+                          const active = categoryFilter === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => setCategoryFilter(cat)}
+                              className={cn(
+                                "inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors cursor-pointer",
+                                active
+                                  ? "border-accent bg-accent-soft text-accent-soft-text font-medium"
+                                  : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink",
+                              )}
+                            >
+                              {getWorkCategoryLabel(cat)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* 状态胶囊单选组 */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-ink-secondary">
+                      {isGameDomain ? "游玩状态" : "追更状态"}
+                    </p>
+                    <div
+                      role="radiogroup"
+                      aria-label={
+                        isGameDomain ? "按游玩状态筛选" : "按追更状态筛选"
+                      }
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={statusFilter === ""}
+                        onClick={() => setStatusFilter("")}
+                        className={cn(
+                          "inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors cursor-pointer",
+                          statusFilter === ""
+                            ? "border-accent bg-accent-soft text-accent-soft-text font-medium"
+                            : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink",
+                        )}
+                      >
+                        全部
+                      </button>
+                      {statusOptions.map((st) => {
+                        const active = statusFilter === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setStatusFilter(st)}
+                            className={cn(
+                              "inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors cursor-pointer",
+                              active
+                                ? "border-accent bg-accent-soft text-accent-soft-text font-medium"
+                                : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink",
+                            )}
+                          >
+                            {getWorkStatusLabel(st, activeDomain)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 仅有可用录播开关 */}
+                  <label className="flex items-center justify-between gap-3 rounded-md border border-line/80 bg-surface-muted/45 px-3 py-2 text-xs text-ink-secondary cursor-pointer select-none">
+                    <span>仅有可用录播</span>
+                    <Switch
+                      checked={onlyActiveVideo}
+                      onCheckedChange={setOnlyActiveVideo}
+                    />
+                  </label>
+
+                  {/* 底栏：即时生效说明 + 重置筛选 */}
+                  <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
+                    <span className="text-[11px] text-ink-muted">
+                      筛选条件即时生效
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={activeFilterCount === 0}
+                      onClick={handleResetPopoverFilters}
+                      className="h-7 px-2 text-xs text-ink-secondary hover:text-status-danger"
+                    >
+                      <RotateCcw
+                        className="size-3"
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />
-                    ) : (
-                      <Gamepad2
-                        className="size-3.5 shrink-0"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                      重置筛选
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
 
-            {/* 紧邻 Tab 右侧：位置与宽度相对固定的搜索框 */}
-            <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                aria-label="搜索作品名称、别称或 Slug"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    setDebouncedQuery(searchInput.trim());
-                  }
-                }}
-                placeholder="搜索作品、别称或 Slug..."
-                className="flex h-8 w-full rounded-md border border-transparent bg-surface-muted/75 pl-8 pr-7 text-base sm:text-[13px] text-ink placeholder:text-ink-muted transition-[background-color,border-color] duration-150 hover:bg-surface-muted focus:border-line-strong focus:bg-surface focus:outline-none"
-              />
-              {searchInput ? (
-                <button
-                  type="button"
-                  aria-label="清空搜索词"
-                  onClick={() => {
-                    setSearchInput("");
-                    setDebouncedQuery("");
-                  }}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer"
-                >
-                  <X
-                    className="size-3.5"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                </button>
-              ) : null}
-            </div>
-
-            {!isGameDomain ? (
+              {/* 4. 排序下拉 */}
               <div className="w-28 sm:w-32 shrink-0">
                 <Select
-                  value={categoryFilter || "all"}
-                  onValueChange={(val) =>
-                    setCategoryFilter(
-                      val === "all" ? "" : (val as WorkCategory),
-                    )
-                  }
+                  value={sortBy}
+                  onValueChange={(val) => setSortBy(val as WorksSortKey)}
                 >
                   <SelectTrigger
-                    aria-label="按影音分类筛选"
+                    aria-label="排序方式"
                     className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">全部分类</SelectItem>
-                    {WATCH_CATEGORY_VALUES.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {getWorkCategoryLabel(cat)}
+                    {SORT_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* 5. 右侧：网格 / 列表双视图切换 */}
+              <div
+                role="group"
+                aria-label="切换封面网格与列表视图"
+                className="ml-auto inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "grid"}
+                  aria-label="封面网格视图"
+                  title="封面网格视图"
+                  onClick={() => handleSwitchViewMode("grid")}
+                  className={cn(
+                    "inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                    viewMode === "grid"
+                      ? "bg-surface text-ink font-semibold shadow-card"
+                      : "text-ink-secondary hover:text-ink font-medium",
+                  )}
+                >
+                  <LayoutGrid
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">网格</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "list"}
+                  aria-label="列表视图"
+                  title="列表视图"
+                  onClick={() => handleSwitchViewMode("list")}
+                  className={cn(
+                    "inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer transition-[background-color,color,box-shadow] duration-150",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                    viewMode === "list"
+                      ? "bg-surface text-ink font-semibold shadow-card"
+                      : "text-ink-secondary hover:text-ink font-medium",
+                  )}
+                >
+                  <LayoutList
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">列表</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 已激活筛选条件极简小标签行（无筛选时不占空间） */}
+            {activeFilterCount > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!isGameDomain && categoryFilter ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-muted/70 pl-2 pr-1 py-0.5 text-xs text-ink-secondary">
+                    <span>分类：{getWorkCategoryLabel(categoryFilter)}</span>
+                    <button
+                      type="button"
+                      aria-label="清除分类筛选"
+                      onClick={() => setCategoryFilter("")}
+                      className="inline-flex size-4 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer"
+                    >
+                      <X
+                        className="size-3"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </span>
+                ) : null}
+
+                {statusFilter ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-muted/70 pl-2 pr-1 py-0.5 text-xs text-ink-secondary">
+                    <span>
+                      状态：{getWorkStatusLabel(statusFilter, activeDomain)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="清除状态筛选"
+                      onClick={() => setStatusFilter("")}
+                      className="inline-flex size-4 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer"
+                    >
+                      <X
+                        className="size-3"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </span>
+                ) : null}
+
+                {onlyActiveVideo ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-muted/70 pl-2 pr-1 py-0.5 text-xs text-ink-secondary">
+                    <span>仅有可用录播</span>
+                    <button
+                      type="button"
+                      aria-label="清除仅有可用录播筛选"
+                      onClick={() => setOnlyActiveVideo(false)}
+                      className="inline-flex size-4 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer"
+                    >
+                      <X
+                        className="size-3"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </span>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={handleResetPopoverFilters}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-muted hover:text-status-danger transition-colors cursor-pointer"
+                >
+                  清除全部
+                </button>
+              </div>
             ) : null}
-
-            <div className="w-28 sm:w-32 shrink-0">
-              <Select
-                value={statusFilter || "all"}
-                onValueChange={(val) =>
-                  setStatusFilter(val === "all" ? "" : (val as WorkStatus))
-                }
-              >
-                <SelectTrigger
-                  aria-label={
-                    isGameDomain ? "按游玩状态筛选" : "按追更状态筛选"
-                  }
-                  className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部状态</SelectItem>
-                  {statusOptions.map((st) => (
-                    <SelectItem key={st} value={st}>
-                      {getWorkStatusLabel(st, activeDomain)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-28 sm:w-32 shrink-0">
-              <Select
-                value={sortBy}
-                onValueChange={(val) => setSortBy(val as WorksSortKey)}
-              >
-                <SelectTrigger
-                  aria-label="排序方式"
-                  className="h-8 border-transparent bg-surface-muted/75 shadow-none hover:bg-surface-muted"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SORT_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <label className="inline-flex h-8 items-center gap-2 rounded-md bg-surface-muted/55 px-2.5 text-xs text-ink-secondary hover:bg-surface-muted/85 transition-colors cursor-pointer select-none shrink-0">
-              <Switch
-                checked={onlyActiveVideo}
-                onCheckedChange={setOnlyActiveVideo}
-              />
-              <span>仅有可用录播</span>
-            </label>
-
-            {/* 工具栏右侧：列表 / 封面网格双视图分段切换 */}
-            <div
-              role="group"
-              aria-label="切换列表与封面网格视图"
-              className="ml-auto inline-flex h-8 items-center rounded-lg border border-line bg-surface-muted/70 p-0.5 shrink-0"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === "list"}
-                aria-label="列表视图"
-                title="列表视图"
-                onClick={() => handleSwitchViewMode("list")}
-                className={cn(
-                  "inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                  viewMode === "list"
-                    ? "bg-surface text-ink font-semibold shadow-card"
-                    : "text-ink-secondary hover:text-ink font-medium",
-                )}
-              >
-                <LayoutList
-                  className="size-3.5 shrink-0"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="hidden sm:inline">列表</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "grid"}
-                aria-label="封面网格视图"
-                title="封面网格视图"
-                onClick={() => handleSwitchViewMode("grid")}
-                className={cn(
-                  "inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer transition-[background-color,color,box-shadow] duration-150",
-                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                  viewMode === "grid"
-                    ? "bg-surface text-ink font-semibold shadow-card"
-                    : "text-ink-secondary hover:text-ink font-medium",
-                )}
-              >
-                <LayoutGrid
-                  className="size-3.5 shrink-0"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="hidden sm:inline">网格</span>
-              </button>
-            </div>
           </div>
         }
       />
@@ -820,21 +828,19 @@ export function WorksManager() {
                   className="rounded-card border border-line bg-surface overflow-hidden flex flex-col"
                 >
                   <Skeleton className="w-full aspect-video rounded-none" />
-                  <div className="p-3 space-y-2.5">
-                    <div className="space-y-1.5">
-                      <Skeleton className="h-4 w-3/4" />
-                      <Skeleton className="h-3 w-1/2" />
+                  <div className="p-3.5 space-y-2.5">
+                    <Skeleton className="h-4 w-3/4" />
+                    <div className="flex items-center gap-2">
+                      <Skeleton className="h-5 w-14 rounded-md" />
+                      <Skeleton className="h-3.5 w-20" />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <Skeleton className="h-7 w-20 rounded-md" />
-                      <Skeleton className="h-7 w-24 rounded-md" />
-                    </div>
-                    <div className="flex items-center justify-between border-t border-line/60 pt-2">
+                    <Skeleton className="h-3 w-1/2" />
+                    <div className="flex items-center justify-between border-t border-line/60 pt-2.5">
                       <div className="flex items-center gap-1">
-                        <Skeleton className="h-6 w-10 rounded-md" />
-                        <Skeleton className="h-6 w-10 rounded-md" />
+                        <Skeleton className="h-8 w-14 rounded-md" />
+                        <Skeleton className="h-8 w-14 rounded-md" />
                       </div>
-                      <Skeleton className="size-6 rounded-md" />
+                      <Skeleton className="size-8 rounded-md" />
                     </div>
                   </div>
                 </div>
@@ -846,26 +852,25 @@ export function WorksManager() {
                 <div
                   key={idx}
                   aria-hidden="true"
-                  className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4 px-3.5 py-2.5 min-w-0"
+                  className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-5 px-4 py-3.5 sm:px-5 sm:py-4 min-w-0"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <Skeleton className="w-24 sm:w-[104px] aspect-video rounded-md shrink-0" />
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex items-center gap-1.5">
-                        <Skeleton className="h-4 w-44 max-w-[65%]" />
-                        <Skeleton className="h-4 w-10 rounded" />
+                  <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
+                    <Skeleton className="w-36 sm:w-44 aspect-video rounded-lg shrink-0" />
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-5 w-48 max-w-[65%]" />
+                        <Skeleton className="h-5 w-11 rounded-md" />
                       </div>
-                      <Skeleton className="h-3 w-48 max-w-[80%]" />
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-5 w-16 rounded-md" />
+                        <Skeleton className="h-4 w-44 max-w-[75%]" />
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between lg:justify-end gap-2 lg:gap-2.5 pt-2 border-t border-line/60 lg:w-auto lg:pt-0 lg:border-t-0 shrink-0">
-                    <Skeleton className="h-7 w-20 lg:w-[92px] rounded-md" />
-                    <Skeleton className="h-7 w-28 rounded-md" />
-                    <div className="flex items-center gap-1">
-                      <Skeleton className="h-7 w-10 rounded-md" />
-                      <Skeleton className="h-7 w-10 rounded-md" />
-                      <Skeleton className="size-7 rounded-md" />
-                    </div>
+                  <div className="flex items-center justify-end gap-1.5 pt-3 border-t border-line/60 lg:pt-0 lg:border-t-0 shrink-0">
+                    <Skeleton className="h-8 sm:h-9 w-16 rounded-md" />
+                    <Skeleton className="h-8 sm:h-9 w-16 rounded-md" />
+                    <Skeleton className="size-8 sm:size-9 rounded-md" />
                   </div>
                 </div>
               ))}
@@ -884,18 +889,18 @@ export function WorksManager() {
             <AdminStateView
               variant="empty"
               message={
-                hasFilters
+                hasAnyFilterOrSearch
                   ? "没有匹配当前筛选条件的作品。"
                   : isGameDomain
                     ? "游戏库暂无条目，可从外部目录批量建档。"
                     : "影音库暂无条目，可从外部目录批量建档。"
               }
               action={
-                hasFilters ? (
+                hasAnyFilterOrSearch ? (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleResetFilters}
+                    onClick={handleResetAllFilters}
                   >
                     清空筛选
                   </Button>
@@ -927,35 +932,10 @@ export function WorksManager() {
                   work={work}
                   viewMode={viewMode}
                   priority={index < (viewMode === "grid" ? 4 : 6)}
-                  episodeDraft={episodeDrafts[work.id]}
-                  progressSummaryDraft={progressSummaryDrafts[work.id]}
-                  statusBusy={statusBusyId === work.id}
-                  episodeBusy={episodeBusyId === work.id}
-                  progressSummaryBusy={progressSummaryBusyId === work.id}
-                  onStatusChange={(target, nextStatus) =>
-                    void handleInlineStatusChange(target, nextStatus)
-                  }
-                  onEpisodeChange={(target, value) =>
-                    setEpisodeDrafts((prev) => ({ ...prev, [target.id]: value }))
-                  }
-                  onEpisodeCommit={(target) => void handleSaveInlineEpisode(target)}
-                  onEpisodeStep={(target, delta) =>
-                    void handleStepEpisode(target, delta)
-                  }
-                  onProgressSummaryChange={(target, value) =>
-                    setProgressSummaryDrafts((prev) => ({
-                      ...prev,
-                      [target.id]: value,
-                    }))
-                  }
-                  onProgressSummaryCommit={(target) =>
-                    void handleSaveInlineProgressSummary(target)
-                  }
+                  onOpenEdit={setEditingWork}
                   onOpenArtwork={setArtworkWork}
-                  onOpenRebind={setRebindWork}
                   onOpenClips={setClipsModalWork}
-                  onOpenReclassify={setReclassifyingWork}
-                  onOpenEdit={setEditingManualWork}
+                  onOpenRebind={setRebindWork}
                   onRequestDelete={setDeleteTarget}
                 />
               ))}
@@ -1002,24 +982,17 @@ export function WorksManager() {
         />
       </AdminModal>
 
-      <WorkReclassifyModal
-        work={reclassifyingWork}
-        onClose={() => setReclassifyingWork(null)}
-        onUpdated={async (updated) => {
-          toast.success(`已将《${updated.title}》调整为「${getWorkCategoryLabel(updated.category)}」`);
-          await loadWorks();
-        }}
-      />
-      <WorkManualEditModal
-        work={editingManualWork}
-        onClose={() => setEditingManualWork(null)}
-        onUpdated={async (updated) => {
-          toast.success(`已保存《${updated.title}》的修改`);
-          await loadWorks();
-        }}
+      {/* 弹窗 2：统一编辑作品 */}
+      <WorkUnifiedEditModal
+        work={editingWork}
+        onClose={() => setEditingWork(null)}
+        onUpdated={handleWorkUpdated}
+        onOpenArtwork={setArtworkWork}
+        onOpenClips={setClipsModalWork}
+        onOpenRebind={setRebindWork}
       />
 
-      {/* 弹窗 4：换图 */}
+      {/* 弹窗 3：换图 */}
       <WorkArtworkModal
         work={artworkWork}
         onClose={() => setArtworkWork(null)}
@@ -1031,7 +1004,7 @@ export function WorksManager() {
         }}
       />
 
-      {/* 弹窗 5：换源 */}
+      {/* 弹窗 4：换源 */}
       <WorkRebindSourceModal
         work={rebindWork}
         onClose={() => setRebindWork(null)}
@@ -1048,7 +1021,7 @@ export function WorksManager() {
         }}
       />
 
-      {/* 弹窗 6：管理切片 */}
+      {/* 弹窗 5：管理切片 */}
       <WorkClipsModal
         work={clipsModalWork}
         open={Boolean(clipsModalWork)}

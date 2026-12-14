@@ -1353,37 +1353,44 @@ describe("extracted state and admin display components", () => {
     ...work, aliases: [], progressSummary: null, externalRef: null, createdAt: "", updatedAt: "",
   };
 
-  it("renders an admin work card with statistics, draft episode and progress", () => {
-    const markup = render(createElement(AdminWorkCard, { work: adminWork, episodeDraft: "5" }));
+  it("renders an editable admin work row with statistics and saved episode progress", () => {
+    const markup = render(createElement(AdminWorkCard, {
+      work: adminWork,
+      episodeDraft: "5",
+      onOpenEdit: () => {},
+    }));
     expect(markup).toContain("测试作品");
     expect(markup).toContain("番剧");
     expect(markup).toMatch(/关联 4 场 · 可用 1\s*场/);
-    expect(markup).toMatch(/<input[^>]*aria-label="《测试作品》已看集数"[^>]*value="5"/);
-    expect(markup).toContain(">/12</span>");
+    expect(markup).toContain('aria-label="编辑《测试作品》"');
+    expect(markup).toContain(">已看 3/12 集</span>");
+    expect(markup).not.toContain("<input");
     expect(markup).not.toContain('role="progressbar"');
   });
 
   it.each([
     ["recurring", "常驻"],
     ["in_progress", "游玩中"],
-  ] as const)("renders admin game status %s and the draft summary instead of episode controls", (status, label) => {
+  ] as const)("renders admin game status %s and the saved progress summary", (status, label) => {
     const markup = render(createElement(AdminWorkCard, {
       work: { ...adminWork, category: "game", status, progressSummary: "已保存的摘要" },
       episodeDraft: "5",
       progressSummaryDraft: "探索新地图",
     }));
 
-    expect(markup).toContain('aria-label="切换《测试作品》游玩状态"');
     expect(markup).toContain(`>${label}</span>`);
-    expect(markup).toMatch(/<input[^>]*aria-label="《测试作品》进度摘要"[^>]*value="探索新地图"/);
-    expect(markup).not.toContain('value="已保存的摘要"');
-    expect(markup).not.toContain("已看集数");
+    expect(markup).toContain(">已保存的摘要</span>");
+    expect(markup).not.toContain("探索新地图");
+    expect(markup).not.toContain("已看");
+    expect(markup).not.toContain("<input");
+    expect(markup).not.toContain("游玩状态");
     expect(markup).not.toContain('role="progressbar"');
     expect(markup).not.toContain("ui-cover-progress-fill");
   });
 
-  it("omits the admin work progress bar when the total is unknown", () => {
+  it("shows the saved episode without a total when the total is unknown", () => {
     const markup = render(createElement(AdminWorkCard, { work: { ...adminWork, totalEpisodes: null } }));
+    expect(markup).toContain(">已看第 3 集</span>");
     expect(markup).not.toContain('role="progressbar"');
   });
 

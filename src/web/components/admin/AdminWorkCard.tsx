@@ -1,18 +1,12 @@
+import type { KeyboardEvent } from "react";
 import {
-  Check,
-  ChevronDown,
-  Edit3,
+  Clapperboard,
+  Image,
   Link2,
-  Loader2,
-  Minus,
   MoreHorizontal,
-  Pencil,
-  Plus,
-  Tag,
   Trash2,
 } from "lucide-react";
 import {
-  getAllowedWorkStatuses,
   isGameCategory,
   type WorkDto,
   type WorkStatus,
@@ -30,6 +24,7 @@ import {
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import {
+  WORK_STATUS_VARIANT,
   getWorkCategoryLabel,
   getWorkStatusLabel,
 } from "@/web/pages/admin/adminUtils";
@@ -58,6 +53,19 @@ function getExternalSourceLabel(externalRef: string | null): string {
   return "外部";
 }
 
+function formatWatchProgress(work: WorkDto): string | null {
+  if (work.currentEpisode !== null && work.totalEpisodes !== null) {
+    return `已看 ${work.currentEpisode}/${work.totalEpisodes} 集`;
+  }
+  if (work.currentEpisode !== null) {
+    return `已看第 ${work.currentEpisode} 集`;
+  }
+  if (work.totalEpisodes !== null) {
+    return `共 ${work.totalEpisodes} 集`;
+  }
+  return null;
+}
+
 export type AdminWorkCardViewMode = "list" | "grid";
 
 export interface AdminWorkCardProps {
@@ -66,25 +74,34 @@ export interface AdminWorkCardProps {
   viewMode?: AdminWorkCardViewMode;
   /** 首屏高优先级加载封面 */
   priority?: boolean;
-  /** 受控已看集数草稿值；缺省时回退到 work.currentEpisode */
+  /** @deprecated 行内编辑已收敛至统一编辑弹窗，保留以兼容既有调用 */
   episodeDraft?: string;
-  /** 受控游戏进度摘要草稿值；缺省时回退到 work.progressSummary */
+  /** @deprecated 行内编辑已收敛至统一编辑弹窗，保留以兼容既有调用 */
   progressSummaryDraft?: string;
+  /** @deprecated */
   statusBusy?: boolean;
+  /** @deprecated */
   episodeBusy?: boolean;
+  /** @deprecated */
   progressSummaryBusy?: boolean;
+  /** @deprecated */
   onStatusChange?: (work: WorkDto, nextStatus: WorkStatus) => void;
+  /** @deprecated */
   onEpisodeChange?: (work: WorkDto, value: string) => void;
+  /** @deprecated */
   onEpisodeCommit?: (work: WorkDto) => void;
+  /** @deprecated */
   onEpisodeStep?: (work: WorkDto, delta: -1 | 1) => void;
+  /** @deprecated */
   onProgressSummaryChange?: (work: WorkDto, value: string) => void;
+  /** @deprecated */
   onProgressSummaryCommit?: (work: WorkDto) => void;
   onOpenArtwork?: (work: WorkDto) => void;
   onOpenRebind?: (work: WorkDto) => void;
   onOpenClips?: (work: WorkDto) => void;
-  /** 外部托管作品「调整分类与状态」；未传入时回退调用 onOpenEdit */
+  /** @deprecated 外部与手录统一走 onOpenEdit；未传 onOpenEdit 时作为回退 */
   onOpenReclassify?: (work: WorkDto) => void;
-  /** 手动录入作品「编辑元数据」 */
+  /** 打开统一「编辑作品」弹窗 */
   onOpenEdit?: (work: WorkDto) => void;
   onRequestDelete?: (work: WorkDto) => void;
   className?: string;
@@ -94,17 +111,6 @@ export function AdminWorkCard({
   work,
   viewMode = "list",
   priority = false,
-  episodeDraft,
-  progressSummaryDraft,
-  statusBusy = false,
-  episodeBusy = false,
-  progressSummaryBusy = false,
-  onStatusChange,
-  onEpisodeChange,
-  onEpisodeCommit,
-  onEpisodeStep,
-  onProgressSummaryChange,
-  onProgressSummaryCommit,
   onOpenArtwork,
   onOpenRebind,
   onOpenClips,
@@ -113,13 +119,7 @@ export function AdminWorkCard({
   onRequestDelete,
   className,
 }: AdminWorkCardProps) {
-  const isManaged = work.externalRef !== null;
   const isGame = isGameCategory(work.category);
-  const allowedStatuses = getAllowedWorkStatuses(work.category);
-  const draftEp =
-    episodeDraft ??
-    (work.currentEpisode !== null ? String(work.currentEpisode) : "");
-  const draftSummary = progressSummaryDraft ?? work.progressSummary ?? "";
   const sourceLabel = getExternalSourceLabel(work.externalRef);
   const clipCount = work.clipCount ?? 0;
   const latestStreamDate = work.latestStreamDate?.trim() || null;
@@ -127,181 +127,50 @@ export function AdminWorkCard({
     work.streamCount > 0 && work.activeVideoStreamCount === 0;
   const isNoActiveVideo = work.activeVideoStreamCount === 0;
   const isMissingCover = !work.coverUrl?.trim() && !work.posterUrl?.trim();
-  const isCompletedEmptyEp =
-    !isGame &&
-    work.status === "completed" &&
-    work.currentEpisode === null &&
-    draftEp === "";
 
-  const statusDropdown = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          disabled={statusBusy}
-          aria-label={
-            isGame
-              ? `切换《${work.title}》游玩状态`
-              : `切换《${work.title}》追更状态`
-          }
-          className="inline-flex h-7 items-center justify-start gap-1 rounded-md px-2 text-xs font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.5 rounded-full shrink-0 mr-0.5",
-              getWorkStatusDotClass(work.status),
-            )}
-          />
-          <span>{getWorkStatusLabel(work.status, work.category)}</span>
-          <ChevronDown
-            className="size-3 shrink-0 text-ink-muted"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-36">
-        {allowedStatuses.map((st) => (
-          <DropdownMenuItem
-            key={st}
-            onSelect={() => onStatusChange?.(work, st)}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 rounded-full shrink-0",
-                getWorkStatusDotClass(st),
-              )}
-            />
-            <span className="flex-1">
-              {getWorkStatusLabel(st, work.category)}
-            </span>
-            {work.status === st ? (
-              <Check
-                className="size-3.5 text-ink"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            ) : null}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  const progressText = isGame
+    ? work.progressSummary?.trim() || null
+    : formatWatchProgress(work);
 
-  const episodeStepper = (
-    <div
-      className={cn(
-        "inline-flex items-center h-7 rounded-md border px-0.5 transition-[background-color,border-color,opacity] duration-150",
-        isCompletedEmptyEp
-          ? "border-transparent bg-transparent opacity-50 hover:opacity-100 hover:border-line/80 hover:bg-surface-muted/40 focus-within:opacity-100 focus-within:border-line-strong focus-within:bg-surface"
-          : "border-line/80 bg-surface-muted/40 hover:border-line-strong focus-within:border-line-strong focus-within:bg-surface",
-      )}
+  const editHandler = onOpenEdit ?? onOpenReclassify;
+
+  const attentionLabel =
+    isMissingCover && isNoActiveVideo
+      ? "缺封面 · 缺录播"
+      : isMissingCover
+        ? "缺封面"
+        : isNoActiveVideo
+          ? "暂缺录播"
+          : null;
+
+  const statusBadge = (
+    <Badge
+      variant={WORK_STATUS_VARIANT[work.status]}
+      className="gap-1.5 shrink-0"
     >
-      <button
-        type="button"
-        disabled={episodeBusy || (work.currentEpisode ?? 0) <= 0}
-        onClick={() => onEpisodeStep?.(work, -1)}
-        aria-label={`减少《${work.title}》已看集数`}
-        className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-      >
-        <Minus className="size-3" strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      <input
-        id={`work-ep-inline-${work.id}`}
-        type="text"
-        inputMode="numeric"
-        aria-label={`《${work.title}》已看集数`}
-        placeholder="—"
-        value={draftEp}
-        disabled={episodeBusy}
-        onChange={(e) =>
-          onEpisodeChange?.(work, e.target.value.replace(/\D/g, ""))
-        }
-        onBlur={() => onEpisodeCommit?.(work)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-        }}
-        className="h-full w-7 bg-transparent text-center font-mono tabular-nums text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none"
-      />
-      {work.totalEpisodes !== null ? (
-        <span className="pr-1 font-mono tabular-nums text-[11px] text-ink-muted select-none">
-          /{work.totalEpisodes}
-        </span>
-      ) : null}
-      <button
-        type="button"
-        disabled={episodeBusy}
-        onClick={() => onEpisodeStep?.(work, 1)}
-        aria-label={`增加《${work.title}》已看集数`}
-        className="inline-flex size-6 items-center justify-center rounded text-ink-muted hover:bg-surface hover:text-ink cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-      >
-        {episodeBusy ? (
-          <Loader2
-            className="size-3 animate-spin"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-        ) : (
-          <Plus className="size-3" strokeWidth={1.75} aria-hidden="true" />
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 rounded-full shrink-0",
+          getWorkStatusDotClass(work.status),
         )}
-      </button>
-    </div>
-  );
-
-  const renderProgressSummaryInput = (inputClassName?: string) => (
-    <div
-      className={cn(
-        "group/summary relative flex items-center h-7 rounded-md border border-transparent bg-transparent px-2 transition-colors hover:bg-surface-muted/60 hover:border-line/80 focus-within:bg-surface focus-within:border-line-strong min-w-0",
-        inputClassName,
-      )}
-    >
-      <input
-        id={`work-summary-inline-${work.id}`}
-        type="text"
-        aria-label={`《${work.title}》进度摘要`}
-        placeholder="添加进度备注..."
-        value={draftSummary}
-        disabled={progressSummaryBusy}
-        onChange={(e) => onProgressSummaryChange?.(work, e.target.value)}
-        onBlur={() => onProgressSummaryCommit?.(work)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-        }}
-        className="h-full w-full min-w-0 bg-transparent text-xs text-ink placeholder:text-ink-muted/65 focus:outline-none disabled:opacity-60"
       />
-      {progressSummaryBusy ? (
-        <Loader2
-          className="size-3 ml-1.5 shrink-0 animate-spin text-ink-muted"
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-      ) : (
-        <Pencil
-          className="size-3 ml-1.5 shrink-0 text-ink-muted/70 opacity-0 group-hover/work-row:opacity-100 group-hover/work-card:opacity-100 group-hover/summary:opacity-100 group-focus-within/summary:opacity-0 transition-opacity duration-150 pointer-events-none"
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-      )}
-    </div>
+      <span>{getWorkStatusLabel(work.status, work.category)}</span>
+    </Badge>
   );
 
-  const moreMenu = (
+  const renderMoreMenu = (buttonClassName?: string) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
           aria-label={`更多操作：${work.title}`}
-          className="size-7 text-ink-muted hover:text-ink"
+          onClick={(e) => e.stopPropagation()}
+          className={cn(
+            "text-ink-muted hover:text-ink shrink-0",
+            buttonClassName,
+          )}
         >
           <MoreHorizontal
             className="size-4"
@@ -310,28 +179,11 @@ export function AdminWorkCard({
           />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuItem onSelect={() => onOpenRebind?.(work)}>
           <Link2 className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           更换外部数据源
         </DropdownMenuItem>
-        {isManaged ? (
-          <DropdownMenuItem
-            onSelect={() => (onOpenReclassify ?? onOpenEdit)?.(work)}
-          >
-            <Tag className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            调整分类与状态
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem onSelect={() => onOpenEdit?.(work)}>
-            <Edit3
-              className="size-3.5"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            编辑元数据
-          </DropdownMenuItem>
-        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
@@ -344,46 +196,23 @@ export function AdminWorkCard({
     </DropdownMenu>
   );
 
-  const primaryActionButtons = (
-    <>
-      {onOpenArtwork ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`更换《${work.title}》封面或海报`}
-          onClick={() => onOpenArtwork(work)}
-          className="h-7 px-2 text-xs font-medium text-ink-secondary hover:text-ink"
-        >
-          封面
-        </Button>
-      ) : null}
-
-      {onOpenClips ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`管理《${work.title}》切片`}
-          onClick={() => onOpenClips(work)}
-          className="h-7 px-2 text-xs font-medium text-ink-secondary hover:text-ink"
-        >
-          切片
-        </Button>
-      ) : null}
-    </>
-  );
+  const interactiveCardProps = editHandler
+    ? {
+        role: "button" as const,
+        tabIndex: 0,
+        "aria-label": `编辑《${work.title}》`,
+        onClick: () => editHandler(work),
+        onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            editHandler(work);
+          }
+        },
+      }
+    : {};
 
   if (viewMode === "grid") {
-    const attentionLabel =
-      isMissingCover && isNoActiveVideo
-        ? "缺封面 · 缺录播"
-        : isMissingCover
-          ? "缺封面"
-          : isNoActiveVideo
-            ? "缺可用录播"
-            : null;
-
     const streamBadge =
       work.streamCount === 0 ? (
         <CoverBadge tone="muted">0 场</CoverBadge>
@@ -397,12 +226,14 @@ export function AdminWorkCard({
 
     return (
       <article
+        {...interactiveCardProps}
         className={cn(
-          "group/work-card flex flex-col rounded-card border border-line bg-surface overflow-hidden min-w-0 transition-colors duration-150 hover:border-line-strong",
+          "group/work-card flex flex-col rounded-card border border-line bg-surface overflow-hidden min-w-0 transition-[border-color,box-shadow] duration-150",
+          editHandler &&
+            "cursor-pointer hover:border-line-strong hover:shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
           className,
         )}
       >
-        {/* 顶部 16:9 封面巡查区：克制展示待维护告警与关联场次数 */}
         <CoverMedia
           coverUrl={work.coverUrl}
           posterUrl={work.posterUrl}
@@ -423,51 +254,100 @@ export function AdminWorkCard({
           className="w-full border-b border-line/60"
         />
 
-        {/* 卡片正文与直达维护区 */}
-        <div className="flex flex-1 flex-col gap-2.5 p-3 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h2
-                title={work.title}
-                className="text-[13.5px] font-semibold text-ink truncate leading-snug min-w-0 flex-1"
+        <div className="flex flex-1 flex-col gap-2.5 p-3.5 min-w-0">
+          {/* 标题 + 解说标记 */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h2
+              title={work.title}
+              className={cn(
+                "text-sm font-semibold text-ink truncate leading-snug min-w-0 flex-1 transition-colors duration-150",
+                editHandler && "group-hover/work-card:text-accent",
+              )}
+            >
+              {work.title}
+            </h2>
+            {!isGame && work.isCommentary ? (
+              <Badge variant="accent" className="shrink-0">
+                解说
+              </Badge>
+            ) : null}
+          </div>
+
+          {/* 状态徽章 + 进度纯展示（固定行高保证网格等高） */}
+          <div className="flex items-center gap-2 min-h-[22px] min-w-0">
+            {statusBadge}
+            {progressText ? (
+              <span
+                title={progressText}
+                className="text-xs text-ink-secondary truncate tabular-nums min-w-0"
               >
-                {work.title}
-              </h2>
-              {!isGame && work.isCommentary ? (
-                <Badge variant="accent">解说</Badge>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-1.5 text-[11px] text-ink-muted tabular-nums min-w-0 overflow-hidden">
-              {!isGame ? (
-                <span className="inline-flex items-center rounded bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none font-medium text-ink-secondary shrink-0">
-                  {getWorkCategoryLabel(work.category)}
-                </span>
-              ) : null}
-              <span className="truncate">
-                <span className="text-ink-muted/85">{sourceLabel}</span>
-                {latestStreamDate ? ` · ${latestStreamDate}` : ""}
-                {clipCount > 0 ? ` · ${clipCount} 切片` : ""}
+                {progressText}
               </span>
-            </div>
+            ) : null}
           </div>
 
-          {/* 行内状态切换 + 集数 / 游戏进度快捷维护 */}
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="-ml-2 shrink-0">{statusDropdown}</div>
-            {isGame ? (
-              renderProgressSummaryInput("flex-1 min-w-0")
-            ) : (
-              <div className="shrink-0">{episodeStepper}</div>
-            )}
+          {/* 分类 + 来源 + 最近播出日期 */}
+          <div className="flex items-center gap-1.5 text-[11px] text-ink-muted tabular-nums min-w-0 overflow-hidden">
+            {!isGame ? (
+              <span className="inline-flex items-center rounded bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none font-medium text-ink-secondary shrink-0">
+                {getWorkCategoryLabel(work.category)}
+              </span>
+            ) : null}
+            <span className="truncate">
+              <span>{sourceLabel}</span>
+              {latestStreamDate ? ` · ${latestStreamDate}` : ""}
+            </span>
           </div>
 
-          {/* 底部轻量操作栏 */}
-          <div className="mt-auto flex items-center justify-between gap-1 border-t border-line/60 pt-2">
-            <div className="-ml-1.5 flex items-center gap-0.5">
-              {primaryActionButtons}
+          {/* 底部精致快捷操作栏（点击整卡即编辑，仅保留快捷子操作） */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="mt-auto flex items-center justify-between gap-1 border-t border-line/60 pt-2.5"
+          >
+            <div className="-ml-1.5 flex items-center gap-1 min-w-0">
+              {onOpenArtwork ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`更换《${work.title}》封面或海报`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenArtwork(work);
+                  }}
+                  className="h-8 px-2.5 text-xs text-ink-secondary hover:text-ink"
+                >
+                  <Image
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>封面</span>
+                </Button>
+              ) : null}
+              {onOpenClips ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`管理《${work.title}》切片`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenClips(work);
+                  }}
+                  className="h-8 px-2.5 text-xs text-ink-secondary hover:text-ink tabular-nums"
+                >
+                  <Clapperboard
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>{clipCount > 0 ? `切片 ${clipCount}` : "切片"}</span>
+                </Button>
+              ) : null}
             </div>
-            <div className="-mr-1 shrink-0">{moreMenu}</div>
+            <div className="-mr-1 shrink-0">{renderMoreMenu("size-8")}</div>
           </div>
         </div>
       </article>
@@ -476,47 +356,78 @@ export function AdminWorkCard({
 
   return (
     <article
+      {...interactiveCardProps}
       className={cn(
-        "group/work-row flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4 px-3.5 py-2.5 min-w-0 transition-colors duration-150 hover:bg-surface-muted/35",
+        "group/work-row flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-5 px-4 py-3.5 sm:px-5 sm:py-4 min-w-0 transition-colors duration-150",
+        editHandler &&
+          "cursor-pointer hover:bg-surface-muted/45 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
         className,
       )}
     >
-      {/* 左侧主信息：16:9 精致缩略图 + 双行文本 */}
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        <div className="w-24 sm:w-[104px] aspect-video shrink-0 rounded-md overflow-hidden border border-line/70 bg-surface-muted/40">
+      {/* 左侧主信息：放大 16:9 封面 + 舒展双行排版 */}
+      <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
+        <div className="w-36 sm:w-44 aspect-video shrink-0 rounded-lg overflow-hidden border border-line/70 bg-surface-muted/40 transition-colors duration-150 group-hover/work-row:border-line-strong">
           <CoverMedia
             coverUrl={work.coverUrl}
             posterUrl={work.posterUrl}
-            sizePreset="thumb"
-            sizes="(min-width: 640px) 104px, 96px"
+            orientation="landscape"
+            sizePreset="card"
+            sizes="(min-width: 640px) 176px, 144px"
             title={work.title}
             fallbackLabel={getWorkCategoryLabel(work.category)}
+            topLeftBadge={
+              attentionLabel ? (
+                <CoverBadge tone="warn">{attentionLabel}</CoverBadge>
+              ) : null
+            }
             framed={false}
             priority={priority}
+            hoverZoom
             className="h-full w-full"
           />
         </div>
 
-        <div className="min-w-0 flex-1 space-y-1">
-          {/* 第 1 行：单行截断标题 + 影音分类标（游戏域省略冗余标签） */}
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div className="min-w-0 flex-1 space-y-2">
+          {/* 第 1 行：标题 + 分类标签 + 次级纯文本来源 */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <h2
               title={work.title}
-              className="text-[13px] font-semibold text-ink truncate leading-snug min-w-0"
+              className={cn(
+                "text-[15px] sm:text-base font-semibold text-ink truncate leading-snug max-w-full transition-colors duration-150",
+                editHandler && "group-hover/work-row:text-accent",
+              )}
             >
               {work.title}
             </h2>
             {!isGame ? (
-              <span className="inline-flex items-center rounded bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none font-medium text-ink-secondary shrink-0">
+              <span className="inline-flex items-center rounded-md bg-surface-muted px-2 py-0.5 text-[11px] leading-4 font-medium text-ink-secondary shrink-0">
                 {getWorkCategoryLabel(work.category)}
               </span>
             ) : null}
-            {!isGame && work.isCommentary && <Badge variant="accent">解说</Badge>}
+            {!isGame && work.isCommentary ? (
+              <Badge variant="accent" className="shrink-0">
+                解说
+              </Badge>
+            ) : null}
+            <span className="text-xs text-ink-muted shrink-0">
+              {sourceLabel}
+            </span>
           </div>
 
-          {/* 第 2 行：场次统计 + 非 0 切片数 + 最近播出日期 + 缺封面提醒 + 纯次级文字数据源 */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted tabular-nums min-w-0">
-            <span>
+          {/* 第 2 行：状态徽章 + 集数/游玩进度纯展示 + 关联场次/有效录播 + 最近播出日期 */}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-ink-muted tabular-nums min-w-0">
+            {statusBadge}
+
+            {progressText ? (
+              <span
+                title={progressText}
+                className="text-ink-secondary font-medium truncate max-w-[260px]"
+              >
+                {progressText}
+              </span>
+            ) : null}
+
+            <span className="text-ink-muted">
               {work.streamCount === 0 ? (
                 "关联 0 场"
               ) : isMissingVideo ? (
@@ -531,42 +442,62 @@ export function AdminWorkCard({
               )}
             </span>
 
-            {clipCount > 0 ? <span>· {clipCount} 切片</span> : null}
-
             {latestStreamDate ? (
-              <span>· 最近 {latestStreamDate}</span>
+              <span>最近 {latestStreamDate}</span>
             ) : null}
-
-            {isMissingCover ? (
-              <span className="text-status-warn">· 缺封面</span>
-            ) : null}
-
-            <span className="text-ink-muted/80">· {sourceLabel}</span>
           </div>
         </div>
       </div>
 
-      {/* 右侧列对齐控制区：状态切换 + 集数步进 / 游戏 Ghost 备注 + 轻量文字操作与更多菜单 */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-2 lg:gap-2.5 pt-2 border-t border-line/60 lg:w-auto lg:pt-0 lg:border-t-0 shrink-0 min-w-0">
-        {/* 状态下拉槽位 */}
-        <div className="lg:w-[92px] flex items-center shrink-0">
-          {statusDropdown}
-        </div>
+      {/* 右侧快捷操作按钮组（点击整行即编辑，子按钮阻止冒泡） */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="flex items-center justify-end gap-1.5 pt-3 border-t border-line/60 lg:pt-0 lg:border-t-0 shrink-0"
+      >
+        {onOpenArtwork ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`更换《${work.title}》封面或海报`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenArtwork(work);
+            }}
+            className="h-8 sm:h-9 px-2.5 text-xs sm:text-[13px] text-ink-secondary hover:text-ink"
+          >
+            <Image
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>封面</span>
+          </Button>
+        ) : null}
 
-        {/* 进度微调槽位：游戏为 Ghost 点击即改输入框，影音为紧凑集数步进器 */}
-        {isGame ? (
-          renderProgressSummaryInput("flex-1 lg:flex-none lg:w-48 xl:w-52")
-        ) : (
-          <div className="lg:w-[116px] flex lg:justify-end shrink-0">
-            {episodeStepper}
-          </div>
-        )}
+        {onOpenClips ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`管理《${work.title}》切片`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenClips(work);
+            }}
+            className="h-8 sm:h-9 px-2.5 text-xs sm:text-[13px] text-ink-secondary hover:text-ink tabular-nums"
+          >
+            <Clapperboard
+              className="size-3.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>{clipCount > 0 ? `切片 ${clipCount}` : "切片"}</span>
+          </Button>
+        ) : null}
 
-        {/* 高频文字轻按钮 + 更多操作菜单 */}
-        <div className="flex items-center gap-0.5 shrink-0">
-          {primaryActionButtons}
-          {moreMenu}
-        </div>
+        {renderMoreMenu("size-8 sm:size-9")}
       </div>
     </article>
   );

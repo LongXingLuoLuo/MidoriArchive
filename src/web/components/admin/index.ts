@@ -41,6 +41,11 @@ export { WorkReclassifyModal, WorkManualEditModal } from "./WorkEditModals";
 export type { WorkReclassifyModalProps, WorkManualEditModalProps } from "./WorkEditModals";
 
 export {
+  WorkUnifiedEditModal,
+  type WorkUnifiedEditModalProps,
+} from "./WorkUnifiedEditModal";
+
+export {
   SuggestionsInboxPanel,
   type SuggestionsInboxPanelProps,
 } from "./SuggestionsInboxPanel";
