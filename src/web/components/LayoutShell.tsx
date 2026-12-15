@@ -52,6 +52,7 @@ import {
   useAdminSession,
 } from "@/web/contexts/AdminHeaderContext";
 import { useSiteMeta } from "@/web/hooks/useSiteMeta";
+import { useSlidingIndicator } from "@/web/hooks/useSlidingIndicator";
 import { useTheme } from "@/web/hooks/useTheme";
 import { cn } from "@/web/lib/utils";
 
@@ -100,11 +101,28 @@ const ADMIN_AUTH_MODE_LABEL: Record<AdminAuthMode, string> = {
   "dev-bypass": "本地开发免登",
 };
 
-function ThemeIcon({ theme }: { theme: "light" | "dark" }) {
-  if (theme === "dark") {
-    return <Moon className="size-4" strokeWidth={1.75} aria-hidden="true" />;
-  }
-  return <Sun className="size-4" strokeWidth={1.75} aria-hidden="true" />;
+function ThemeIcon({
+  theme,
+  animate,
+}: {
+  theme: "light" | "dark";
+  animate: boolean;
+}) {
+  return (
+    <span
+      key={theme}
+      className={cn(
+        "inline-flex items-center justify-center",
+        animate && "ui-icon-swap",
+      )}
+    >
+      {theme === "dark" ? (
+        <Moon className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      ) : (
+        <Sun className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      )}
+    </span>
+  );
 }
 
 interface AdminAvatarMenuProps {
@@ -367,6 +385,7 @@ function LayoutShellInner() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [themeSwitched, setThemeSwitched] = useState(false);
 
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
 
@@ -421,6 +440,14 @@ function LayoutShellInner() {
   const primaryNavItems = isAdminRoute ? adminPrimaryItems : PUBLIC_NAV_ITEMS;
   const isMoreActive = isAdminRoute ? isAdminMoreActive : isPublicMoreActive;
   const showNav = !isAdminRoute || Boolean(adminUser);
+
+  const {
+    containerRef: navRef,
+    indicatorStyle: navIndicatorStyle,
+    ready: navIndicatorReady,
+  } = useSlidingIndicator<HTMLElement>({
+    deps: [pathname, isAdminRoute, primaryNavItems.length, showNav],
+  });
 
   const renderAdminMoreMenuItem = (item: NavItem) => {
     const Icon = item.icon;
@@ -489,8 +516,9 @@ function LayoutShellInner() {
           <div className="h-full flex items-center justify-center gap-0.5 sm:gap-1 min-w-0">
             {showNav ? (
               <nav
+                ref={navRef}
                 aria-label={isAdminRoute ? "后台模块导航" : "主导航"}
-                className="h-full flex items-center gap-0.5 sm:gap-1 min-w-0"
+                className="relative h-full flex items-center gap-0.5 sm:gap-1 min-w-0"
               >
                 {primaryNavItems.map((item) => {
                   const Icon = item.icon;
@@ -500,6 +528,7 @@ function LayoutShellInner() {
                       key={item.to}
                       to={item.to}
                       end={item.end}
+                      data-sliding-active={isActive ? "true" : undefined}
                       aria-label={item.label}
                       title={item.label}
                       onClick={
@@ -536,12 +565,6 @@ function LayoutShellInner() {
                         aria-hidden="true"
                       />
                       <span className="hidden sm:inline">{item.label}</span>
-                      {isActive ? (
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
-                        />
-                      ) : null}
                     </NavLink>
                   );
                 })}
@@ -550,6 +573,7 @@ function LayoutShellInner() {
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
+                      data-sliding-active={isMoreActive ? "true" : undefined}
                       aria-label="更多"
                       title="更多"
                       className={cn(
@@ -570,12 +594,6 @@ function LayoutShellInner() {
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />
-                      {isMoreActive ? (
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute bottom-0 inset-x-1.5 sm:inset-x-2 h-0.5 rounded-full bg-accent"
-                        />
-                      ) : null}
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
@@ -679,6 +697,17 @@ function LayoutShellInner() {
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+
+                {navIndicatorStyle ? (
+                  <span
+                    aria-hidden="true"
+                    data-ready={navIndicatorReady ? "true" : "false"}
+                    style={navIndicatorStyle}
+                    className="ui-sliding-indicator pointer-events-none absolute bottom-0 left-0 h-0.5 px-1.5 sm:px-2"
+                  >
+                    <span className="block h-full w-full rounded-full bg-accent" />
+                  </span>
+                ) : null}
               </nav>
             ) : null}
 
@@ -687,14 +716,17 @@ function LayoutShellInner() {
               variant="ghost"
               size="icon"
               className="size-8 text-ink-secondary hover:text-ink shrink-0 ui-press"
-              onClick={toggleTheme}
+              onClick={() => {
+                setThemeSwitched(true);
+                toggleTheme();
+              }}
               aria-label={
                 theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"
               }
               aria-pressed={theme === "dark"}
               title={theme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
             >
-              <ThemeIcon theme={theme} />
+              <ThemeIcon theme={theme} animate={themeSwitched} />
             </Button>
           </div>
 

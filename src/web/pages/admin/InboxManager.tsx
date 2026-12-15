@@ -439,7 +439,7 @@ function DanmakusImportDialog({
 
         <DialogBody className="space-y-4">
           {manualOpen ? (
-            <div className="space-y-4">
+            <div key="manual" className="space-y-4 ui-panel-fade-in">
               <div>
                 <button
                   type="button"
@@ -596,7 +596,7 @@ function DanmakusImportDialog({
               </form>
             </div>
           ) : (
-            <>
+            <div key="import" className="space-y-4 ui-panel-fade-in">
               <div className="space-y-2">
                 <div className="relative">
                   <Search
@@ -813,7 +813,7 @@ function DanmakusImportDialog({
                   <span>直播记录未收录？手动创建一场</span>
                 </button>
               </div>
-            </>
+            </div>
           )}
         </DialogBody>
 
@@ -2128,8 +2128,9 @@ export function InboxManager() {
         <div
           role="region"
           aria-label="批量操作栏"
-          className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] rounded-full border border-line-strong bg-surface/95 backdrop-blur-md shadow-drawer px-3.5 py-2 flex flex-wrap items-center gap-2"
+          className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 max-w-[calc(100vw-1.5rem)]"
         >
+          <div className="ui-floating-bar-in rounded-full border border-line-strong bg-surface/95 backdrop-blur-md shadow-drawer px-3.5 py-2 flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer select-none tabular-nums whitespace-nowrap">
             <Checkbox
               checked={allSelected}
@@ -2221,6 +2222,7 @@ export function InboxManager() {
             >
               取消
             </Button>
+          </div>
           </div>
         </div>
       ) : null}

@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { RotateCcw } from "lucide-react";
 import { Button, Switch } from "@/web/components/ui";
+import { useSlidingIndicator } from "@/web/hooks/useSlidingIndicator";
 import { cn } from "@/web/lib/utils";
+
+const CatalogSegmentedIndicatorContext = createContext(false);
 
 export interface CatalogPageHeaderProps {
   eyebrow?: string;
@@ -112,16 +122,33 @@ export function CatalogSegmentedGroup({
   children,
   className,
 }: CatalogSegmentedGroupProps) {
+  const { containerRef, indicatorStyle, ready } =
+    useSlidingIndicator<HTMLDivElement>({
+      activeSelector: '[aria-pressed="true"]',
+      deps: [children],
+    });
+
   return (
     <div
+      ref={containerRef}
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-0.5 h-8 max-w-full overflow-x-auto overflow-y-hidden ui-scrollbar-none rounded-lg border border-line bg-surface-muted/70 p-0.5",
+        "relative inline-flex items-center gap-0.5 h-8 max-w-full overflow-x-auto overflow-y-hidden ui-scrollbar-none rounded-lg border border-line bg-surface-muted/70 p-0.5",
         className,
       )}
     >
-      {children}
+      {indicatorStyle ? (
+        <span
+          aria-hidden="true"
+          data-ready={ready ? "true" : "false"}
+          style={indicatorStyle}
+          className="ui-sliding-indicator pointer-events-none absolute inset-y-0.5 left-0 z-0 rounded-md border border-line/80 bg-surface shadow-card"
+        />
+      ) : null}
+      <CatalogSegmentedIndicatorContext.Provider value={Boolean(indicatorStyle)}>
+        {children}
+      </CatalogSegmentedIndicatorContext.Provider>
     </div>
   );
 }
@@ -139,15 +166,19 @@ export function CatalogSegmentedItem({
   children,
   className,
 }: CatalogSegmentedItemProps) {
+  const hasSlidingIndicator = useContext(CatalogSegmentedIndicatorContext);
+
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center h-[26px] px-2.5 rounded-md border text-xs whitespace-nowrap cursor-pointer select-none transition-[background-color,color,border-color,box-shadow] duration-150 ui-press ui-focus-ring",
+        "relative z-10 inline-flex shrink-0 items-center justify-center h-[26px] px-2.5 rounded-md border text-xs whitespace-nowrap cursor-pointer select-none transition-[background-color,color,border-color,box-shadow] duration-150 ui-press ui-focus-ring",
         active
-          ? "bg-surface text-ink font-medium border-line/80 shadow-card"
+          ? hasSlidingIndicator
+            ? "border-transparent text-ink font-medium"
+            : "bg-surface text-ink font-medium border-line/80 shadow-card"
           : "border-transparent text-ink-secondary hover:text-ink",
         className,
       )}

@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { Bookmark } from "lucide-react";
 import { Button, toast } from "@/web/components/ui";
 import { useFavoriteWorks } from "@/web/hooks/useFavoriteWorks";
@@ -18,7 +18,9 @@ export function FavoriteWorkButton({
   className,
 }: FavoriteWorkButtonProps) {
   const { isFavorite, toggleFavorite } = useFavoriteWorks();
+  const [popTick, setPopTick] = useState(0);
   const favorited = isFavorite(workId);
+  const shouldPop = popTick > 0 && favorited;
   const actionLabel = favorited ? "取消收藏" : "收藏作品";
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
@@ -26,6 +28,7 @@ export function FavoriteWorkButton({
     event.stopPropagation();
     const nextFavorited = toggleFavorite(workId);
     if (nextFavorited) {
+      setPopTick((prev) => prev + 1);
       toast.success(title ? `已收藏「${title}」` : "已收藏作品", {
         id: `favorite-work-${workId}`,
       });
@@ -55,9 +58,11 @@ export function FavoriteWorkButton({
         )}
       >
         <Bookmark
+          key={shouldPop ? popTick : "static"}
           className={cn(
             "size-3.5 shrink-0",
             favorited && "fill-current text-accent",
+            shouldPop && "ui-bookmark-pop",
           )}
           strokeWidth={1.75}
           aria-hidden="true"
@@ -83,7 +88,12 @@ export function FavoriteWorkButton({
       )}
     >
       <Bookmark
-        className={cn("size-4 shrink-0", favorited && "fill-current")}
+        key={shouldPop ? popTick : "static"}
+        className={cn(
+          "size-4 shrink-0",
+          favorited && "fill-current",
+          shouldPop && "ui-bookmark-pop",
+        )}
         strokeWidth={1.75}
         aria-hidden="true"
       />

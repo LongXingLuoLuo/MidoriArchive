@@ -736,12 +736,14 @@ export function BlocklistManager() {
                             </span>
                             {isCopied ? (
                               <Check
-                                className="size-3 shrink-0 text-status-ok"
+                                key="check"
+                                className="size-3 shrink-0 text-status-ok ui-icon-swap-static"
                                 strokeWidth={2}
                                 aria-hidden="true"
                               />
                             ) : (
                               <Copy
+                                key="copy"
                                 className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/target:opacity-80 group-focus-visible/target:opacity-80"
                                 strokeWidth={1.75}
                                 aria-hidden="true"
@@ -770,12 +772,14 @@ export function BlocklistManager() {
                           <span className="truncate">{entry.targetValue}</span>
                           {isCopied ? (
                             <Check
-                              className="size-3 shrink-0 text-status-ok"
+                              key="check"
+                              className="size-3 shrink-0 text-status-ok ui-icon-swap-static"
                               strokeWidth={2}
                               aria-hidden="true"
                             />
                           ) : (
                             <Copy
+                              key="copy"
                               className="size-3 shrink-0 text-ink-muted opacity-0 transition-opacity duration-150 group-hover/target:opacity-80 group-focus-visible/target:opacity-80"
                               strokeWidth={1.75}
                               aria-hidden="true"

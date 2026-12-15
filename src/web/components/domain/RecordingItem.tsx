@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ChevronDown,
-  ChevronUp,
   ExternalLink,
   Play,
   VideoOff,
@@ -11,6 +10,7 @@ import type { VideoAvailability } from "@/shared/types";
 import { formatVideoPartLabel } from "@/shared/videoSources";
 import { safeBuildBilibiliVideoUrl } from "@/web/api/public";
 import { Button, buttonVariants } from "@/web/components/ui";
+import { Collapsible } from "../ui/collapsible";
 import { cn } from "@/web/lib/utils";
 
 export interface RecordingJumpAction {
@@ -404,19 +404,14 @@ export function BrokenRecordingsDisclosure({
           <span>
             {isExpanded ? resolvedExpandedLabel : resolvedCollapsedLabel}
           </span>
-          {isExpanded ? (
-            <ChevronUp
-              className="size-3.5"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          ) : (
-            <ChevronDown
-              className="size-3.5"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          )}
+          <ChevronDown
+            className={cn(
+              "size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+              isExpanded && "rotate-180",
+            )}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
         </button>
       ) : (
         <p className="text-xs text-ink-muted tabular-nums">
@@ -424,7 +419,7 @@ export function BrokenRecordingsDisclosure({
         </p>
       )}
 
-      {isExpanded && (
+      <Collapsible open={isExpanded}>
         <ul
           className={cn(
             "divide-y divide-line",
@@ -437,7 +432,7 @@ export function BrokenRecordingsDisclosure({
             </li>
           ))}
         </ul>
-      )}
+      </Collapsible>
     </div>
   );
 }

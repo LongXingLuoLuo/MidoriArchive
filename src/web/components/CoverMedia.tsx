@@ -77,6 +77,8 @@ export function CoverMedia({
   const { ref: containerRef, shouldLoad } = useInViewLoad({ eager: priority });
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
   const [fallbackOriginalUrls, setFallbackOriginalUrls] = useState<string[]>([]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [bgLoadedKey, setBgLoadedKey] = useState<string | null>(null);
   const [ratioState, setRatioState] = useState<{
     url: string;
     ratio: number;
@@ -99,6 +101,11 @@ export function CoverMedia({
   const preset = COVER_IMAGE_PRESETS[sizePreset];
   const sourceSet = buildBilibiliImageSourceSet(activeUrl, { ...preset, sizes: sizes ?? preset.sizes });
   const optimized = sourceSet !== null && !fallbackOriginalUrls.includes(activeUrl);
+  const imageKey = activeUrl
+    ? `${optimized ? "optimized" : "raw"}:${activeUrl}`
+    : "";
+  const isLoaded = Boolean(imageKey) && loadedKey === imageKey;
+  const isBgLoaded = Boolean(imageKey) && bgLoadedKey === imageKey;
 
   const isUsingPosterFallback =
     Boolean(activeUrl) &&
@@ -138,16 +145,52 @@ export function CoverMedia({
 
   const handleImgRef = useCallback(
     (img: HTMLImageElement | null) => {
-      if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-        updateMeasuredRatio(img);
+      if (img && img.complete && img.naturalWidth > 0) {
+        if (imageKey) {
+          setLoadedKey((prev) => (prev === imageKey ? prev : imageKey));
+        }
+        if (img.naturalHeight > 0) {
+          updateMeasuredRatio(img);
+        }
       }
     },
-    [updateMeasuredRatio],
+    [imageKey, updateMeasuredRatio],
   );
 
   const handleLoad = (event: SyntheticEvent<HTMLImageElement>) => {
+    if (imageKey) {
+      setLoadedKey((prev) => (prev === imageKey ? prev : imageKey));
+    }
     updateMeasuredRatio(event.currentTarget);
   };
+
+  const handleBgImgRef = useCallback(
+    (img: HTMLImageElement | null) => {
+      if (img && img.complete && img.naturalWidth > 0 && imageKey) {
+        setBgLoadedKey((prev) => (prev === imageKey ? prev : imageKey));
+      }
+    },
+    [imageKey],
+  );
+
+  const handleBgLoad = () => {
+    if (imageKey) {
+      setBgLoadedKey((prev) => (prev === imageKey ? prev : imageKey));
+    }
+  };
+
+  const mainImgClassName = cn(
+    "pointer-events-none",
+    useBlurredContain
+      ? "relative z-10 h-full w-full object-contain drop-shadow-md"
+      : "h-full w-full object-cover object-center",
+    hoverZoom
+      ? "transition-[opacity,transform] duration-200 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100"
+      : "transition-opacity duration-150 ease-out motion-reduce:transition-none",
+    isLoaded && "opacity-100",
+    imgClassName,
+    !isLoaded && "opacity-0",
+  );
 
   const handleError = () => {
     if (!activeUrl) return;
@@ -175,6 +218,8 @@ export function CoverMedia({
         <>
           {useBlurredContain && (
             <img
+              key={`bg:${imageKey}`}
+              ref={handleBgImgRef}
               aria-hidden="true"
               src={optimized ? buildBilibiliImageUrl(activeUrl, { width: 160, format: "webp" }) : sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
               alt=""
@@ -182,10 +227,15 @@ export function CoverMedia({
               loading={priority ? "eager" : "lazy"}
               fetchPriority={priority ? "high" : "low"}
               decoding="async"
-              className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover object-center opacity-85 blur-xl saturate-125 brightness-90"
+              onLoad={handleBgLoad}
+              className={cn(
+                "pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover object-center blur-xl saturate-125 brightness-90 transition-opacity ease-out motion-reduce:transition-none",
+                hoverZoom ? "duration-200" : "duration-150",
+                isLoaded && isBgLoaded ? "opacity-85" : "opacity-0",
+              )}
             />
           )}
-          {optimized ? <picture key={`optimized:${activeUrl}`} className="block h-full w-full">
+          {optimized ? <picture key={imageKey} className="block h-full w-full">
             <source type="image/avif" srcSet={sourceSet.avifSrcSet} sizes={sourceSet.sizes} />
             <source type="image/webp" srcSet={sourceSet.webpSrcSet} sizes={sourceSet.sizes} />
             <img
@@ -200,18 +250,10 @@ export function CoverMedia({
             decoding="async"
             onLoad={handleLoad}
             onError={handleError}
-            className={cn(
-              "pointer-events-none",
-              useBlurredContain
-                ? "relative z-10 h-full w-full object-contain drop-shadow-md"
-                : "h-full w-full object-cover object-center",
-              hoverZoom &&
-                "transition-transform duration-300 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100",
-              imgClassName,
-            )}
+            className={mainImgClassName}
             />
           </picture> : <img
-            key={`raw:${activeUrl}`}
+            key={imageKey}
             ref={handleImgRef}
             src={sourceSet?.originalSrc ?? resolveArtworkDisplayUrl(activeUrl) ?? ""}
             alt={resolvedAlt}
@@ -221,15 +263,7 @@ export function CoverMedia({
             decoding="async"
             onLoad={handleLoad}
             onError={handleError}
-            className={cn(
-              "pointer-events-none",
-              useBlurredContain
-                ? "relative z-10 h-full w-full object-contain drop-shadow-md"
-                : "h-full w-full object-cover object-center",
-              hoverZoom &&
-                "transition-transform duration-300 ease-out [@media(hover:hover)]:group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:[@media(hover:hover)]:group-hover:scale-100",
-              imgClassName,
-            )}
+            className={mainImgClassName}
           />}
         </>
       ) : trimmedTitle ? (

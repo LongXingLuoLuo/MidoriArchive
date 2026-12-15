@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   ExternalLink,
   Layers,
   ListVideo,
@@ -41,6 +40,7 @@ import {
   Skeleton,
 } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
+import { Collapsible } from "../ui/collapsible";
 import { BiliUserChip } from "./BiliUser";
 import { ClipCollectionPanel } from "./ClipCollectionPanel";
 import { FeedbackDialog } from "./FeedbackDialog";
@@ -629,10 +629,43 @@ export function StreamDetailDialog({
               const chapterKey = `${activeDetail.id}:${video.id}`;
               const isFoldable = notes.items.length > CHAPTER_PREVIEW_LIMIT;
               const isExpanded = Boolean(expandedChapters[chapterKey]);
-              const visibleItems =
-                isFoldable && !isExpanded
-                  ? notes.items.slice(0, CHAPTER_PREVIEW_LIMIT)
-                  : notes.items;
+              const previewItems = isFoldable
+                ? notes.items.slice(0, CHAPTER_PREVIEW_LIMIT)
+                : notes.items;
+              const overflowItems = isFoldable
+                ? notes.items.slice(CHAPTER_PREVIEW_LIMIT)
+                : [];
+
+              const renderChapterItem = (
+                item: (typeof notes.items)[number],
+                idx: number,
+              ) => (
+                <li key={`${item.page}-${item.startSec}-${idx}`}>
+                  <a
+                    href={safeBuildBilibiliVideoUrl(video.bvid, {
+                      pageNum: item.page,
+                      startSec: item.startSec,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group px-3 py-2 flex items-center gap-2.5 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
+                  >
+                    <span className="shrink-0 rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-mono text-ink-secondary tabular-nums">
+                      {hasMultiplePages
+                        ? `P${item.page} ${formatSeconds(item.startSec)}`
+                        : formatSeconds(item.startSec)}
+                    </span>
+                    <span className="text-sm text-ink truncate flex-1 min-w-0 group-hover:text-accent transition-colors duration-150">
+                      {item.title}
+                    </span>
+                    <ExternalLink
+                      className="size-3.5 shrink-0 text-ink-muted group-hover:text-ink transition-colors duration-150"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </a>
+                </li>
+              );
 
               return (
                 <div key={video.id} className="space-y-1.5">
@@ -649,35 +682,25 @@ export function StreamDetailDialog({
                     </span>
                   </div>
 
-                  <ul className="rounded-card border border-line bg-surface overflow-hidden divide-y divide-line">
-                    {visibleItems.map((item, idx) => (
-                      <li key={`${item.page}-${item.startSec}-${idx}`}>
-                        <a
-                          href={safeBuildBilibiliVideoUrl(video.bvid, {
-                            pageNum: item.page,
-                            startSec: item.startSec,
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="group px-3 py-2 flex items-center gap-2.5 min-w-0 hover:bg-surface-muted/50 transition-colors duration-150 ui-focus-ring focus-visible:-outline-offset-2"
-                        >
-                          <span className="shrink-0 rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-mono text-ink-secondary tabular-nums">
-                            {hasMultiplePages
-                              ? `P${item.page} ${formatSeconds(item.startSec)}`
-                              : formatSeconds(item.startSec)}
-                          </span>
-                          <span className="text-sm text-ink truncate flex-1 min-w-0 group-hover:text-accent transition-colors duration-150">
-                            {item.title}
-                          </span>
-                          <ExternalLink
-                            className="size-3.5 shrink-0 text-ink-muted group-hover:text-ink transition-colors duration-150"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="rounded-card border border-line bg-surface overflow-hidden">
+                    <ul className="divide-y divide-line">
+                      {previewItems.map((item, idx) =>
+                        renderChapterItem(item, idx),
+                      )}
+                    </ul>
+                    {overflowItems.length > 0 && (
+                      <Collapsible open={isExpanded}>
+                        <ul className="divide-y divide-line border-t border-line">
+                          {overflowItems.map((item, idx) =>
+                            renderChapterItem(
+                              item,
+                              CHAPTER_PREVIEW_LIMIT + idx,
+                            ),
+                          )}
+                        </ul>
+                      </Collapsible>
+                    )}
+                  </div>
 
                   {isFoldable && (
                     <div className="pt-1">
@@ -693,27 +716,19 @@ export function StreamDetailDialog({
                         }
                         className="text-ink-secondary hover:text-ink tabular-nums"
                       >
-                        {isExpanded ? (
-                          <>
-                            <ChevronUp
-                              className="size-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            <span>收起目录</span>
-                          </>
-                        ) : (
-                          <>
-                            <ChevronDown
-                              className="size-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            <span>
-                              展开完整目录（共 {notes.items.length} 条）
-                            </span>
-                          </>
-                        )}
+                        <ChevronDown
+                          className={cn(
+                            "size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                            isExpanded && "rotate-180",
+                          )}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {isExpanded
+                            ? "收起目录"
+                            : `展开完整目录（共 ${notes.items.length} 条）`}
+                        </span>
                       </Button>
                     </div>
                   )}

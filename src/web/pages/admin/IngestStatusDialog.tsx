@@ -885,12 +885,14 @@ export function IngestStatusDialog({
                               >
                                 {isCopied ? (
                                   <Check
-                                    className="size-3 text-status-ok"
+                                    key="check"
+                                    className="size-3 text-status-ok ui-icon-swap-static"
                                     strokeWidth={2}
                                     aria-hidden="true"
                                   />
                                 ) : (
                                   <Copy
+                                    key="copy"
                                     className="size-3"
                                     strokeWidth={1.75}
                                     aria-hidden="true"
