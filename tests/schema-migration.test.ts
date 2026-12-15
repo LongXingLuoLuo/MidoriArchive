@@ -27,11 +27,11 @@ it("migrates both legacy tracked UP roles without changing other fields and runs
     `);
     const select = sqlite.query("SELECT * FROM tracked_ups ORDER BY uid");
     const before = select.all() as Array<Record<string, unknown> & { role: string }>;
-    const expected = before.map(({ role, ...row }) => ({ ...row, roles_json: JSON.stringify([role]) }));
+    const expected = before.map(({ role, ...row }) => ({ ...row, roles_json: JSON.stringify([role]), source_priority: role === "archiver" ? 1 : null }));
     runMigrations(db, directory);
     expect(select.all()).toEqual(expected);
     const history = sqlite.query("SELECT * FROM __drizzle_migrations ORDER BY id").all();
-    expect(history).toHaveLength(entries.length + 1);
+    expect(history).toHaveLength(entries.length + 2);
     runMigrations(db, directory);
     expect(select.all()).toEqual(expected);
     expect(sqlite.query("SELECT * FROM __drizzle_migrations ORDER BY id").all()).toEqual(history);
@@ -39,6 +39,46 @@ it("migrates both legacy tracked UP roles without changing other fields and runs
     sqlite.close();
     rmSync(previous, { recursive: true, force: true });
   }
+});
+
+it("backfills legacy recording priorities and appends the other archivers in creation order", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    const directory = join(process.cwd(), "drizzle");
+    const migration = "0012_tracked_up_source_priority.sql";
+    const statements = (name: string) =>
+      readFileSync(join(directory, name), "utf8").split("--> statement-breakpoint");
+    for (const name of readdirSync(directory).filter(name => name.endsWith(".sql") && name < migration).sort()) {
+      for (const sql of statements(name)) sqlite.exec(sql);
+    }
+    sqlite.exec(`
+      INSERT INTO tracked_ups (uid, name, roles_json, created_at, updated_at)
+      VALUES ('10', 'A', '["archiver"]', 't1', 't'),
+             ('20', 'B', '["archiver"]', 't1', 't'),
+             ('30', 'C', '["archiver","clipper"]', 't0', 't'),
+             ('40', 'D', '["clipper"]', 't0', 't'),
+             ('50', 'E', '["archiver"]', 't2', 't'),
+             ('60', 'F', '["archiver"]', 't3', 't');
+      INSERT INTO site_settings (key, value_json, updated_at)
+      VALUES ('video_source_priority',
+        '{"uploaderOrder":[{"uid":"missing"},{"uid":"60"},{"uid":"40"},{"uid":null},{"uid":"50"},{"uid":"60"}]}', 't'),
+        ('other_setting', '{}', 't');
+    `);
+    const [addColumn, backfill, removeLegacy] = statements(migration);
+    sqlite.exec(addColumn);
+    const select = sqlite.query("SELECT uid, source_priority FROM tracked_ups ORDER BY uid");
+    const expected = [
+      { uid: "10", source_priority: 4 }, { uid: "20", source_priority: 5 },
+      { uid: "30", source_priority: 3 }, { uid: "40", source_priority: null },
+      { uid: "50", source_priority: 2 }, { uid: "60", source_priority: 1 },
+    ];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      sqlite.exec(backfill);
+      sqlite.exec(removeLegacy);
+      expect(select.all()).toEqual(expected);
+      expect(sqlite.query("SELECT key FROM site_settings ORDER BY key").all()).toEqual([{ key: "other_setting" }]);
+    }
+  } finally { sqlite.close(); }
 });
 
 it("maps historical work statuses and preserves valid statuses", () => {

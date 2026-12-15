@@ -37,6 +37,7 @@ import { AdminPageHeader, AdminStateView } from "@/web/components/admin";
 import { Badge, Button, Input, Skeleton, Switch, toast, type BadgeProps } from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 import { extractErrorMessage, formatBeijingDateTime, isAbortError } from "@/web/pages/admin/adminUtils";
+import { IncompleteVideoScanPanel } from "./IncompleteVideoScanPanel";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
@@ -664,6 +665,9 @@ export function AutomationManager() {
           </div>
         )}
       </section>
+
+      {/* 4. 历史录播不全体检 */}
+      <IncompleteVideoScanPanel />
     </div>
   );
 }

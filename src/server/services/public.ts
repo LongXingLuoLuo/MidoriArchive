@@ -5,8 +5,8 @@ import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, type WorkStatus } from "../..
 import type { ClipDto, PublicCalendarDayDto, PublicStreamActivityDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
 import type { DbClient } from "../db";
 import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
-import { toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
-import { getStreamQuickTags, getVideoSourcePriorityConfig } from "./siteSettings";
+import { getVideoSourcePriorityOrder, toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
+import { getStreamQuickTags } from "./siteSettings";
 import { getAboutPageConfig, mergeAboutPageConfig } from "./siteSettings";
 import { siteConfig } from "../../config/site.config";
 import type { PublicAboutDto } from "../../shared/types";
@@ -46,10 +46,10 @@ export async function getPublicAbout(db?: DbClient): Promise<PublicAboutDto> {
 
 // Build every public projection from the same published-only, blocklist-filtered snapshot.
 async function snapshot(db: DbClient) {
-  const [workRows, streamRows, links, videoRows, clipRows, blockedRows, { config: { uploaderOrder: priorityOrder } }] = await Promise.all([
+  const [workRows, streamRows, links, videoRows, clipRows, blockedRows, priorityOrder] = await Promise.all([
     db.select().from(works), db.select().from(streams).where(eq(streams.status, "published")),
     db.select().from(streamWorks), db.select().from(streamVideos), db.select().from(clips), db.select().from(blocklist),
-    getVideoSourcePriorityConfig(db),
+    getVideoSourcePriorityOrder(db),
   ]);
   const ids = new Set(streamRows.map(x => x.id));
   const uids = new Set(blockedRows.filter(x => x.targetType === "uid").map(x => x.targetValue));

@@ -121,7 +121,6 @@ export interface BilibiliVideoLookupResult { bvid: string; title: string; upload
 export interface WorkDto { id: string; slug: string; category: WorkCategory; isCommentary: boolean; title: string; aliases: string[]; status: WorkStatus; currentEpisode: number | null; totalEpisodes: number | null; progressSummary: string | null; externalRef: string | null; coverUrl: string | null; posterUrl: string | null; streamCount: number; activeVideoStreamCount: number; clipCount?: number; firstStreamDate?: string | null; latestStreamDate?: string | null; createdAt: string; updatedAt: string }
 export interface StreamWorkDto { streamId: string; workId: string; episodeEnd: number | null; progressNote: string | null; sortOrder: number; createdAt: string; updatedAt: string; work: WorkDto }
 export interface VideoSourcePriorityItem { uid: string | null; name: string }
-export interface VideoSourcePriorityConfig { uploaderOrder: VideoSourcePriorityItem[] }
 export interface IncompleteVideoCandidateDto {
   streamId: string;
   streamDate: string;
@@ -156,7 +155,7 @@ export interface PublicCalendarDayDto { date: string; streamCount: number; hasAc
 export interface PublicStreamActivityDayDto { date: string; streamCount: number; totalDurationSec: number; hasActiveVideo: boolean; topTitle: string; streamIds: string[] }
 export interface PublicStreamListResponse { ok: true; items: PublicStreamSummaryDto[]; total: number; availableQuickTags: string[]; calendarMonth: string | null; calendarDays: PublicCalendarDayDto[]; activityDays: PublicStreamActivityDayDto[] }
 export type PublicStreamDetailDto = Omit<StreamDetailDto, "aiDraftJson">;
-export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; roles: TrackedUpRole[]; isActive: boolean; showInThanks: boolean; createdAt: string; updatedAt: string }
+export interface TrackedUpDto { uid: string; name: string; avatarUrl: string | null; roles: TrackedUpRole[]; isActive: boolean; showInThanks: boolean; sourcePriority: number | null; createdAt: string; updatedAt: string }
 export interface ContributorDto { id: string; uid: string | null; name: string; avatarUrl: string | null; role: string; contributionNote: string | null; linkUrl: string | null; createdAt: string; updatedAt: string }
 export interface BlocklistEntryDto { targetType: BlocklistTargetType; targetValue: string; targetName: string | null; reason: string | null; createdAt: string }
 export interface AboutOpenDataCreditItem { id: string; name: string; url: string; desc: string }

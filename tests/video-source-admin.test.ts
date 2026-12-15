@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { createSqliteConnection, runMigrations } from "../src/server/db";
-import { streamVideos, streams, streamWorks, works } from "../src/server/db/schema";
+import { blocklist, streamVideos, streams, streamWorks, trackedUps, works } from "../src/server/db/schema";
+import { siteConfig } from "../src/config/site.config";
 import { app } from "../src/server/index";
 import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
 import { createTestDb } from "./helpers/testDb";
@@ -62,8 +63,17 @@ it("applies global and manual order to public and admin reads, rejects cross-str
     ctx.addVideo("foreign", { streamId: "b", availability: "broken" });
     const { request } = ctx;
     const order = "/admin/streams/a/videos/order";
-    const priority = [{ uid: "99", name: "优先" }];
-    await request("PUT", "/admin/settings/video-source-priority", { uploaderOrder: priority });
+    const official = { uid: siteConfig.streamerUid, name: siteConfig.streamerName };
+    ctx.db.insert(trackedUps).values([
+      { uid: "42", name: "录播员", rolesJson: '["archiver"]', sourcePriority: 1, ...timestamps },
+      { uid: "99", name: "优先", rolesJson: '["archiver"]', sourcePriority: 2, ...timestamps },
+      { ...official, name: "跟踪表昵称", rolesJson: '["archiver"]', ...timestamps },
+      { uid: "50", name: "屏蔽", rolesJson: '["archiver"]', ...timestamps },
+      { uid: "51", name: "切片", rolesJson: '["clipper"]', ...timestamps },
+    ]).run();
+    ctx.db.insert(blocklist).values({ targetType: "uid", targetValue: "50", createdAt: date }).run();
+    expect((await request("PUT", "/admin/tracked-ups/priority", { uids: ["99"] })).status).toBe(200);
+    const priority = [official, { uid: "99", name: "优先" }, { uid: "42", name: "录播员" }];
     const publicDetail = async () => (await request("GET", "/public/streams/a")).data.item;
     const adminDetail = async () => (await request("GET", "/admin/streams/a")).data.item;
     const primaryWorkVideo = async () => (await request("GET", "/public/works/work")).data.item.streams[0].primaryVideo;
@@ -84,6 +94,11 @@ it("applies global and manual order to public and admin reads, rejects cross-str
     expect((await adminDetail()).videos[0]).toMatchObject({ id: "second", sortOrder: null });
     expect(ctx.sqlite.query("SELECT target_label FROM admin_audit_logs WHERE action = 'stream.video_order'").all())
       .toEqual([{ target_label: "直播 a" }, { target_label: "直播 a" }]);
+    ctx.addVideo("official", { uploaderUid: official.uid, uploaderName: official.name });
+    expect((await publicDetail()).videos.map((video: any) => video.id)).toEqual(["official", "second", "first"]);
+    expect((await adminDetail()).videos[0].id).toBe("official");
+    expect((await request("PUT", order, { groupOrders: [{ videoIds: ["first"], sortOrder: 0 }] })).status).toBe(200);
+    expect((await adminDetail()).videos[0].id).toBe("first");
     expect(ctx.db.select().from(streams).all()[0]).toMatchObject({ title: "直播 a", status: "published", updatedAt: date });
   } finally { ctx.close(); }
 });

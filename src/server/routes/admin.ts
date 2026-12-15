@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { Hono, type Context } from "hono";
-import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { normalizeBvid } from "../../shared/bilibili";
 import { parseIngestJobSummary } from "../../shared/ingest";
@@ -10,7 +10,7 @@ import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, ingestJobs, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { ClaimedIngestVideoDto, ClipDto, IngestJobStatus, WorkDto } from "../../shared/types";
 import { getRequestDb, getRuntimeEnv, type AppEnv } from "../env";
-import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, rebuildStreamSearchText, rebuildStreamsForWork, scanIncompleteVideos, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto } from "../services/admin";
+import { addBlocklistEntry, attachWorkStats, ensureUniqueSlug, getStreamDetail, getWorkDto, isBlocked, isUniqueConstraintError, listStreamDetails, normalizeBlockTarget, parseTrackedUpRoles, rebuildStreamSearchText, rebuildStreamsForWork, scanIncompleteVideos, toBlocklistEntryDto, toContributorDto, toStreamSummaryDto, toStreamVideoDto, toTrackedUpDto, toWorkDto, trackedUpPrioritySort } from "../services/admin";
 import { lookupExternalWorks } from "../services/workLookup";
 import { lookupWorkArtwork } from "../services/workArtwork";
 import { getWorkLookupConfig, saveWorkLookupConfig, resetWorkLookupConfig, workLookupConfigPatchSchema, getStreamQuickTags, saveStreamQuickTags, resetStreamQuickTags, streamQuickTagsSchema, getClipFilterConfig, saveClipFilterConfig, resetClipFilterConfig, clipFilterConfigSchema } from "../services/siteSettings";
@@ -30,7 +30,6 @@ import {
 } from "../services/archiveSync";
 import type { AdminAuditTargetType } from "../../shared/types";
 import { aboutPageConfigSchema, getAboutPageConfig, saveAboutPageConfig, resetAboutPageConfig } from "../services/siteSettings";
-import { getVideoSourcePriorityConfig, resetVideoSourcePriorityConfig, saveVideoSourcePriorityConfig, videoSourcePriorityConfigSchema } from "../services/siteSettings";
 import { AboutAssetError, parseAboutAssetForm, saveAboutAsset } from "../services/aboutAssets";
 import { clearImageCache, getImageCacheStats } from "../services/mediaProxy";
 import {
@@ -602,17 +601,6 @@ adminRoutes.delete("/settings/stream-quick-tags", async c => { const result = aw
 adminRoutes.get("/settings/clip-filter", async c => c.json({ ok: true, ...await getClipFilterConfig(db(c)) }));
 adminRoutes.put("/settings/clip-filter", async c => { const result = await saveClipFilterConfig(db(c), await body(c, clipFilterConfigSchema)); audit(c, "settings.update", "settings", "clip-filter", "切片过滤配置"); return c.json({ ok: true, ...result }); });
 adminRoutes.delete("/settings/clip-filter", async c => { const result = await resetClipFilterConfig(db(c)); audit(c, "settings.reset", "settings", "clip-filter", "切片过滤配置"); return c.json({ ok: true, ...result }); });
-adminRoutes.get("/settings/video-source-priority", async c => c.json({ ok: true, ...await getVideoSourcePriorityConfig(db(c)) }));
-adminRoutes.put("/settings/video-source-priority", async c => {
-  const result = await saveVideoSourcePriorityConfig(db(c), await body(c, videoSourcePriorityConfigSchema));
-  audit(c, "settings.update", "settings", "video-source-priority", "录播源优先级", { uploaderOrder: result.config.uploaderOrder });
-  return c.json({ ok: true, ...result });
-});
-adminRoutes.delete("/settings/video-source-priority", async c => {
-  const result = await resetVideoSourcePriorityConfig(db(c));
-  audit(c, "settings.reset", "settings", "video-source-priority", "录播源优先级");
-  return c.json({ ok: true, ...result });
-});
 adminRoutes.get("/bilibili/video", async c => {
   const bvid = normalizeBvid(c.req.query("bvid") ?? ""); if (!bvid) invalid("Invalid Bilibili BV ID");
   const item = await fetchBilibiliVideoMetadata(bvid);
@@ -1021,14 +1009,41 @@ const trackedSchema = z.object({
   isActive: z.boolean().optional(),
   showInThanks: z.boolean().optional(),
 }).strict();
+const nextSourcePriority = sql<number>`(SELECT COALESCE(MAX(${trackedUps.sourcePriority}), 0) + 1 FROM ${trackedUps})`;
+const trackedUpPrioritySchema = z.object({
+  uids: z.array(nonempty).max(200).refine(uids => new Set(uids).size === uids.length, "UP 主 UID 不能重复"),
+});
+
+adminRoutes.put("/tracked-ups/priority", requireOwner, async c => {
+  const { uids } = await body(c, trackedUpPrioritySchema);
+  const items = db(c).transaction(tx => {
+    const rows = tx.select().from(trackedUps).orderBy(...trackedUpPrioritySort).all();
+    const archivers = rows.filter(row => parseTrackedUpRoles(row.rolesJson).includes("archiver"));
+    const remaining = new Set(archivers.map(row => row.uid));
+    for (const id of uids) {
+      if (!remaining.delete(id)) invalid("只能调整已跟踪的录播 UP 主优先级");
+    }
+
+    const order = [...uids, ...remaining];
+    const timestamp = now();
+    for (const [index, id] of order.entries()) {
+      tx.update(trackedUps).set({ sourcePriority: index + 1, updatedAt: timestamp })
+        .where(eq(trackedUps.uid, id)).run();
+    }
+    audit(c, "tracked_up.reorder", "tracked_up", "priority", "录播源优先级", { uids }, tx);
+    return tx.select().from(trackedUps).orderBy(...trackedUpPrioritySort).all().map(toTrackedUpDto);
+  }, { behavior: "immediate" });
+  return c.json({ ok: true, items });
+});
+
 adminRoutes.get("/tracked-ups", async c => {
-  const { role, isActive } = c.req.query(); const rows = await db(c).select().from(trackedUps);
+  const { role, isActive } = c.req.query(); const rows = await db(c).select().from(trackedUps).orderBy(...trackedUpPrioritySort);
   return c.json({ ok: true, items: rows.map(toTrackedUpDto).filter(x => (!role || x.roles.includes(role as TrackedUpRole)) && (isActive === undefined || String(Number(x.isActive)) === isActive)) });
 });
 adminRoutes.post("/tracked-ups", async c => {
   const data = await body(c, trackedSchema); const database = db(c); await checkBlocked(database, { uid: data.uid });
   let profile; try { profile = await fetchBilibiliUserProfile(data.uid); } catch (error) { if (!data.name) throw error; profile = { name: data.name, avatarUrl: null }; }
-  const timestamp = now(); await database.insert(trackedUps).values({ ...profile, uid: data.uid, rolesJson: JSON.stringify(data.roles), isActive: Number(data.isActive ?? true), showInThanks: Number(data.showInThanks ?? true), createdAt: timestamp, updatedAt: timestamp });
+  const timestamp = now(); await database.insert(trackedUps).values({ ...profile, uid: data.uid, rolesJson: JSON.stringify(data.roles), sourcePriority: data.roles.includes("archiver") ? nextSourcePriority : null, isActive: Number(data.isActive ?? true), showInThanks: Number(data.showInThanks ?? true), createdAt: timestamp, updatedAt: timestamp });
   const [row] = await database.select().from(trackedUps).where(eq(trackedUps.uid, data.uid)); audit(c, "tracked_up.create", "tracked_up", data.uid, row.name, { roles: data.roles }); return c.json({ ok: true, item: toTrackedUpDto(row) }, 201);
 });
 adminRoutes.patch("/tracked-ups/:uid", async c => {
@@ -1039,6 +1054,9 @@ adminRoutes.patch("/tracked-ups/:uid", async c => {
   await database.update(trackedUps).set({
     name,
     rolesJson: roles === undefined ? undefined : JSON.stringify(roles),
+    sourcePriority: roles === undefined ? undefined : roles.includes("archiver")
+      ? sql`COALESCE(${trackedUps.sourcePriority}, ${nextSourcePriority})`
+      : null,
     isActive: isActive === undefined ? undefined : Number(isActive),
     showInThanks: showInThanks === undefined ? undefined : Number(showInThanks),
     updatedAt: now(),

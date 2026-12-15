@@ -33,6 +33,7 @@ export const KNOWN_ACTIONS: readonly ActionMeta[] = [
   { action: "tracked_up.create", label: "添加跟踪 UP", targetType: "tracked_up", variant: "success" },
   { action: "tracked_up.update", label: "更新跟踪 UP", targetType: "tracked_up", variant: "default" },
   { action: "tracked_up.delete", label: "移除跟踪 UP", targetType: "tracked_up", variant: "destructive" },
+  { action: "tracked_up.reorder", label: "调整录播源优先级", targetType: "tracked_up", variant: "default" },
   { action: "contributor.upsert", label: "维护贡献者", targetType: "contributor", variant: "default" },
   { action: "contributor.create", label: "添加贡献者", targetType: "contributor", variant: "success" },
   { action: "contributor.update", label: "更新贡献者", targetType: "contributor", variant: "default" },

@@ -1,4 +1,6 @@
 import { afterEach, expect, it, mock } from "bun:test";
+import { adminUsers } from "../src/server/db/schema";
+import { createSessionCookieHeader } from "../src/server/middleware/auth";
 import { app } from "../src/server/index";
 import { setBilibiliFetcherForTest } from "../src/server/services/bilibili";
 import { createTestDb } from "./helpers/testDb";
@@ -17,7 +19,7 @@ it("creates, synchronizes, switches and deletes tracked UPs", async () => {
   try {
     let name = "First";
     setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { card: { name, face: "http://example.com/a.jpg" } } })) as typeof fetch);
-    expect((await req("POST", "/tracked-ups", { uid: "123", roles: ["archiver"] }, 201)).item).toMatchObject({ name, avatarUrl: "https://example.com/a.jpg", isActive: true, showInThanks: true });
+    expect((await req("POST", "/tracked-ups", { uid: "123", roles: ["archiver"] }, 201)).item).toMatchObject({ name, avatarUrl: "https://example.com/a.jpg", isActive: true, showInThanks: true, sourcePriority: 1 });
     name = "Updated";
     expect((await req("POST", "/tracked-ups/123/sync")).item.name).toBe(name);
     expect((await req("PATCH", "/tracked-ups/123", { isActive: false })).item).toMatchObject({ isActive: false, showInThanks: true });
@@ -38,12 +40,43 @@ it("creates and updates normalized roles and filters by each role", async () => 
     expect((await req("GET", "/tracked-ups?role=archiver")).items.map((item: { uid: string }) => item.uid).sort()).toEqual(["123", "124"]);
     expect((await req("GET", "/tracked-ups?role=clipper")).items.map((item: { uid: string }) => item.uid)).toEqual(["123"]);
     await req("PATCH", "/tracked-ups/123", { roles: [] }, 400);
-    expect((await req("PATCH", "/tracked-ups/123", { roles: ["clipper"] })).item.roles).toEqual(["clipper"]);
+    expect((await req("PATCH", "/tracked-ups/123", { roles: ["clipper"] })).item).toMatchObject({ roles: ["clipper"], sourcePriority: null });
     expect((await req("GET", "/tracked-ups?role=archiver")).items.map((item: { uid: string }) => item.uid)).toEqual(["124"]);
-    expect((await req("PATCH", "/tracked-ups/123", { roles: ["clipper", "archiver", "archiver"] })).item.roles).toEqual(roles);
+    expect((await req("PATCH", "/tracked-ups/123", { roles: ["clipper", "archiver", "archiver"] })).item).toMatchObject({ roles, sourcePriority: 3 });
     expect((await req("GET", "/tracked-ups?role=clipper")).items).toMatchObject([{ uid: "123", roles }]);
   } finally { db.close(); }
 });
+it("reorders archivers, preserves omitted order and rejects editors and invalid UIDs", async () => {
+  const { db, req } = setup();
+  try {
+    setBilibiliFetcherForTest((async () => Response.json({ code: 0, data: { card: { name: "Up" } } })) as typeof fetch);
+    for (const uid of ["30", "20", "10"]) await req("POST", "/tracked-ups", { uid, roles: ["archiver"] }, 201);
+    expect((await req("POST", "/tracked-ups", { uid: "5", roles: ["clipper"], isActive: false }, 201)).item.sourcePriority).toBeNull();
+    const path = "/tracked-ups/priority";
+    for (const uids of [["10", " 10 "], ["10", "5"], ["10", "404"]]) {
+      await req("PUT", path, { uids }, 400);
+    }
+    const env = { db: db.db, sqlite: db.sqlite, ADMIN_OWNER_UIDS: "1", SESSION_SECRET: "0123456789abcdef0123456789abcdef" };
+    db.db.insert(adminUsers).values({ uid: "2", name: "Editor", role: "editor", createdAt: "t", updatedAt: "t" }).run();
+    const cookie = createSessionCookieHeader({ uid: "2", authMode: "bilibili-qr" }, env).split(";")[0];
+    const forbidden = await app.request(`/api/admin${path}`, {
+      method: "PUT", headers: { Cookie: cookie, "content-type": "application/json" }, body: JSON.stringify({ uids: ["20"] }),
+    }, env);
+    expect(forbidden.status).toBe(403);
+    expect((await req("GET", "/tracked-ups?role=archiver&isActive=1")).items).toMatchObject([
+      { uid: "30", sourcePriority: 1 }, { uid: "20", sourcePriority: 2 }, { uid: "10", sourcePriority: 3 },
+    ]);
+    const result = await req("PUT", path, { uids: [" 10 "] });
+    expect(result.items).toMatchObject([
+      { uid: "10", sourcePriority: 1 }, { uid: "30", sourcePriority: 2 },
+      { uid: "20", sourcePriority: 3 }, { uid: "5", sourcePriority: null },
+    ]);
+    expect((await req("GET", "/tracked-ups")).items).toEqual(result.items);
+    expect(db.sqlite.query("SELECT target_type, target_id, target_label, detail_json FROM admin_audit_logs WHERE action = 'tracked_up.reorder'").all())
+      .toEqual([{ target_type: "tracked_up", target_id: "priority", target_label: "录播源优先级", detail_json: '{"uids":["10"]}' }]);
+  } finally { db.close(); }
+});
+
 it("blocking a UID cleans linked content but preserves works and streams", async () => {
   const { db, req } = setup();
   try {

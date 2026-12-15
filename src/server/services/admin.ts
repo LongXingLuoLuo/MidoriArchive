@@ -1,14 +1,14 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { normalizeBvid } from "../../shared/bilibili";
 import { formatMissingPartsSummary, getVideoUploaderGroupKey, groupStreamVideos } from "../../shared/videoSources";
 import { buildSlugBase, buildStreamSearchText } from "../../shared/searchText";
 import { normalizeTrackedUpRoles } from "../../shared/types";
-import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, IncompleteVideoScanResponse, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, WorkAnchor, WorkDto } from "../../shared/types";
+import type { BlocklistEntryDto, BlocklistTargetType, ChapterNotes, ClipDto, ContributorDto, IncompleteVideoScanResponse, StreamDetailDto, StreamSummaryDto, StreamVideoDto, TrackedUpDto, VideoSourcePriorityItem, WorkAnchor, WorkDto } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { blocklist, clips, contributors, streams, streamVideos, streamWorks, trackedUps, works } from "../db/schema";
 import type { AdminUser } from "../../shared/types";
 import { recordAdminAudit } from "./adminAudit";
-import { getVideoSourcePriorityConfig } from "./siteSettings";
+import { getSiteProfileConfig } from "./systemSettings";
 
 function parse<T>(value: string | null, fallback: T): T {
   try { return value == null ? fallback : JSON.parse(value) as T; } catch { return fallback; }
@@ -83,7 +83,23 @@ export function parseTrackedUpRoles(rolesJson: string): TrackedUpDto["roles"] {
   return Array.isArray(roles) ? normalizeTrackedUpRoles(roles) : [];
 }
 export const toTrackedUpDto = ({ rolesJson, ...row }: typeof trackedUps.$inferSelect): TrackedUpDto =>
-  ({ ...row, roles: parseTrackedUpRoles(rolesJson), isActive: !!row.isActive, showInThanks: !!row.showInThanks });
+  ({ ...row, sourcePriority: row.sourcePriority ?? null, roles: parseTrackedUpRoles(rolesJson), isActive: !!row.isActive, showInThanks: !!row.showInThanks });
+export const trackedUpPrioritySort = [sql`${trackedUps.sourcePriority} ASC NULLS LAST`, trackedUps.createdAt, trackedUps.uid];
+
+export async function getVideoSourcePriorityOrder(db: DbClient): Promise<VideoSourcePriorityItem[]> {
+  const { config: profile } = getSiteProfileConfig(db);
+  const rows = await db.select({ uid: trackedUps.uid, name: trackedUps.name, rolesJson: trackedUps.rolesJson })
+    .from(trackedUps)
+    .leftJoin(blocklist, and(eq(blocklist.targetType, "uid"), eq(blocklist.targetValue, trackedUps.uid)))
+    .where(sql`${blocklist.targetValue} IS NULL`)
+    .orderBy(...trackedUpPrioritySort);
+  return [
+    { uid: profile.streamerUid, name: profile.streamerName },
+    ...rows.filter(row => row.uid !== profile.streamerUid && parseTrackedUpRoles(row.rolesJson).includes("archiver"))
+      .map(({ uid, name }) => ({ uid, name })),
+  ];
+}
+
 export const toContributorDto = (row: typeof contributors.$inferSelect): ContributorDto => ({ ...row });
 export const toBlocklistEntryDto = (row: typeof blocklist.$inferSelect): BlocklistEntryDto =>
   ({ ...row, targetName: row.targetName ?? null, targetType: row.targetType as BlocklistTargetType });
@@ -108,7 +124,7 @@ export async function getStreamDetail(db: DbClient, id: string): Promise<StreamD
   const workDtos = await attachWorkStats(db, linked.map(x => x.work));
   const videoRows = await db.select().from(streamVideos).where(eq(streamVideos.streamId, id));
   const clipRows = await db.select().from(clips).where(eq(clips.streamId, id));
-  const { config: { uploaderOrder: priorityOrder } } = await getVideoSourcePriorityConfig(db);
+  const priorityOrder = await getVideoSourcePriorityOrder(db);
   const priority = (a: string, b: string) => Number(a !== "active") - Number(b !== "active");
   return { ...toStreamSummaryDto(stream), aiDraftJson: stream.aiDraftJson,
     works: linked.map(({ link, work }, i) => ({ ...link, episodeEnd: work.category === "game" ? null : link.episodeEnd, work: workDtos[i] })),
@@ -119,7 +135,7 @@ export async function getStreamDetail(db: DbClient, id: string): Promise<StreamD
 }
 export async function listStreamDetails(db: DbClient, rows: (typeof streams.$inferSelect)[]): Promise<StreamDetailDto[]> {
   if (!rows.length) return [];
-  const { config: { uploaderOrder: priorityOrder } } = await getVideoSourcePriorityConfig(db);
+  const priorityOrder = await getVideoSourcePriorityOrder(db);
   const ids = [...new Set(rows.map(row => row.id))];
   const linked: Array<{ link: typeof streamWorks.$inferSelect; work: typeof works.$inferSelect }> = [];
   const videoRows: (typeof streamVideos.$inferSelect)[] = [];

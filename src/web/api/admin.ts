@@ -37,7 +37,6 @@ import type {
   TrackedUpDto,
   TrackedUpRole,
   VideoAvailability,
-  VideoSourcePriorityConfig,
   WorkAnchor,
   WorkArtworkLookupResult,
   WorkCategory,
@@ -618,20 +617,6 @@ export async function getClipFilterSettings(
     customized: data.customized,
     updatedAt: data.updatedAt,
   };
-}
-
-const videoSourcePrioritySettingsPath = "/api/admin/settings/video-source-priority";
-
-export function getVideoSourcePrioritySettings(signal?: AbortSignal): Promise<SettingResponse<VideoSourcePriorityConfig>> {
-  return requestJson(videoSourcePrioritySettingsPath, { method: "GET", signal });
-}
-
-export function saveVideoSourcePrioritySettings(config: VideoSourcePriorityConfig): Promise<SettingResponse<VideoSourcePriorityConfig>> {
-  return requestJson(videoSourcePrioritySettingsPath, { method: "PUT", body: JSON.stringify(config) });
-}
-
-export function resetVideoSourcePrioritySettings(): Promise<SettingResponse<VideoSourcePriorityConfig>> {
-  return requestJson(videoSourcePrioritySettingsPath, { method: "DELETE" });
 }
 
 export async function saveClipFilterSettings(
@@ -1219,6 +1204,18 @@ export async function deleteTrackedUp(uid: string): Promise<string> {
     { method: "DELETE" },
   );
   return data.uid;
+}
+
+export async function reorderTrackedUpPriority(
+  uids: string[],
+): Promise<{ ok: true; items: TrackedUpDto[] }> {
+  return requestJson<{ ok: true; items: TrackedUpDto[] }>(
+    "/api/admin/tracked-ups/priority",
+    {
+      method: "PUT",
+      body: JSON.stringify({ uids }),
+    },
+  );
 }
 
 // ============================================================================

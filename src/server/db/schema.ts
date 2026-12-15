@@ -40,7 +40,7 @@ export const clips = sqliteTable("clips", {
   availability: text("availability").notNull().default("active"), lastCheckedAt: text("last_checked_at"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, t => [index("idx_clips_work_availability_pubdate").on(t.workId, t.availability, t.pubDate), index("idx_clips_stream").on(t.streamId), index("idx_clips_uploader_uid").on(t.uploaderUid)]);
 export const trackedUps = sqliteTable("tracked_ups", {
-  uid: text("uid").primaryKey(), name: text("name").notNull(), avatarUrl: text("avatar_url"), rolesJson: text("roles_json").notNull(), isActive: integer("is_active").notNull().default(1), showInThanks: integer("show_in_thanks").notNull().default(1), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
+  uid: text("uid").primaryKey(), name: text("name").notNull(), avatarUrl: text("avatar_url"), rolesJson: text("roles_json").notNull(), sourcePriority: integer("source_priority"), isActive: integer("is_active").notNull().default(1), showInThanks: integer("show_in_thanks").notNull().default(1), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 });
 export const contributors = sqliteTable("contributors", {
   id: text("id").primaryKey(), uid: text("uid").unique(), name: text("name").notNull(), avatarUrl: text("avatar_url"), role: text("role").notNull().default("特别鸣谢"), contributionNote: text("contribution_note"), linkUrl: text("link_url"), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),

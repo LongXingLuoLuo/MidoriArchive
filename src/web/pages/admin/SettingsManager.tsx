@@ -10,13 +10,10 @@ import {
 } from "react";
 import { useSearchParams } from "react-router";
 import {
-  ArrowDown,
-  ArrowUp,
   Bot,
   ChevronRight,
   Database,
   Globe,
-  ListOrdered,
   Loader2,
   Plus,
   Radio,
@@ -31,8 +28,6 @@ import {
   CLIP_SCORING_DEFAULTS,
   type ClipFilterConfig,
   type ClipScoringConfig,
-  type VideoSourcePriorityConfig,
-  type VideoSourcePriorityItem,
   type WorkArtworkProvider,
   type WorkCategory,
   type WorkLookupConfig,
@@ -40,15 +35,12 @@ import {
 import {
   getClipFilterSettings,
   getStreamQuickTags,
-  getVideoSourcePrioritySettings,
   getWorkLookupSettings,
   resetClipFilterSettings,
   resetStreamQuickTags,
-  resetVideoSourcePrioritySettings,
   resetWorkLookupSettings,
   saveClipFilterSettings,
   saveStreamQuickTags,
-  saveVideoSourcePrioritySettings,
   saveWorkLookupSettings,
   type SettingResponse,
 } from "@/web/api/admin";
@@ -76,7 +68,6 @@ import {
   isAbortError,
 } from "@/web/pages/admin/adminUtils";
 import { ArchiveSyncSettingsPanel } from "./ArchiveSyncSettingsPanel";
-import { IncompleteVideoScanPanel } from "./IncompleteVideoScanPanel";
 import { RuntimeOpsSettingsPanel } from "./RuntimeOpsSettingsPanel";
 import { SiteProfileSettingsPanel } from "./SiteProfileSettingsPanel";
 import { TrackerOpsPanel } from "./TrackerOpsPanel";
@@ -117,7 +108,6 @@ type SettingsSection =
   | "tags"
   | "clip"
   | "lookup"
-  | "video-priority"
   | "automation"
   | "runtime-ops"
   | "tracker";
@@ -137,7 +127,6 @@ const SETTINGS_SECTIONS: readonly {
   { id: "tags", label: "直播快捷标签", icon: Tag },
   { id: "clip", label: "切片过滤规则", icon: SlidersHorizontal },
   { id: "lookup", label: "外部作品库检索", icon: Database },
-  { id: "video-priority", label: "录播源与体检", icon: ListOrdered },
   { id: "automation", label: "自动采集与网关", icon: Bot },
   { id: "runtime-ops", label: "运行与安全", icon: ShieldCheck },
   { id: "tracker", label: "国内节点运维", icon: Radio },
@@ -281,15 +270,6 @@ export function SettingsManager() {
   const pendingLookupKeysRef = useRef<Set<string>>(new Set());
   const [pendingLookupCount, setPendingLookupCount] = useState(0);
 
-  const [priorityMeta, setPriorityMeta] =
-    useState<SettingResponse<VideoSourcePriorityConfig> | null>(null);
-  const [priorityLoadError, setPriorityLoadError] = useState<string | null>(null);
-  const [priorityDraft, setPriorityDraft] = useState<VideoSourcePriorityItem[]>([]);
-  const [priorityName, setPriorityName] = useState("");
-  const [priorityUid, setPriorityUid] = useState("");
-  const [priorityError, setPriorityError] = useState<{ field: "name" | "uid"; message: string } | null>(null);
-  const [savingPriority, setSavingPriority] = useState(false);
-
   // 恢复默认二次确认 AlertDialog
   const [resetTarget, setResetTarget] = useState<ResetTarget>(null);
   const [resetting, setResetting] = useState(false);
@@ -299,20 +279,6 @@ export function SettingsManager() {
   const [runtimeOpsDirty, setRuntimeOpsDirty] = useState(false);
   const [lookupSecretsDirty, setLookupSecretsDirty] = useState(false);
 
-  const loadPriority = useCallback(async (signal?: AbortSignal) => {
-    setPriorityLoadError(null);
-    try {
-      const result = await getVideoSourcePrioritySettings(signal);
-      if (signal?.aborted) return;
-      setPriorityMeta(result);
-      setPriorityDraft(result.config.uploaderOrder);
-    } catch (error) {
-      if (!signal?.aborted && !isAbortError(error)) {
-        setPriorityLoadError(extractErrorMessage(error));
-      }
-    }
-  }, []);
-
   const loadAll = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -320,7 +286,6 @@ export function SettingsManager() {
 
     setLoading(true);
     setLoadError(null);
-    void loadPriority(controller.signal);
     try {
       const [tagsRes, clipRes, lookupRes] = await Promise.all([
         getStreamQuickTags(controller.signal),
@@ -340,7 +305,7 @@ export function SettingsManager() {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [loadPriority]);
+  }, []);
 
   useEffect(() => {
     void loadAll();
@@ -457,20 +422,11 @@ export function SettingsManager() {
     );
   }, [clipForm, clipMeta]);
 
-  const priorityDirty = priorityMeta !== null && (
-    priorityDraft.length !== priorityMeta.config.uploaderOrder.length ||
-    priorityDraft.some((item, index) => {
-      const saved = priorityMeta.config.uploaderOrder[index];
-      return item.uid !== saved.uid || item.name !== saved.name;
-    })
-  );
-  const priorityBusy = savingPriority || (resetting && resetTarget === "video-priority");
   const dirtyBySection: Record<SettingsSection, boolean> = {
     "site-profile": siteProfileDirty,
     tags: tagsDirty,
     clip: clipDirty,
     lookup: lookupSecretsDirty,
-    "video-priority": priorityDirty,
     automation: false,
     "runtime-ops": runtimeOpsDirty,
     tracker: false,
@@ -798,56 +754,6 @@ export function SettingsManager() {
     }
   };
 
-  const handleAddPriority = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (priorityBusy || priorityDraft.length >= 50) return;
-    const name = priorityName.trim();
-    const uid = priorityUid.trim() || null;
-    if (!name) {
-      setPriorityError({ field: "name", message: "请输入 UP 主名称" });
-      return;
-    }
-    if (uid && !/^\d+$/.test(uid)) {
-      setPriorityError({ field: "uid", message: "B 站 UID 只能包含数字" });
-      return;
-    }
-    if (priorityDraft.some((item) => uid
-      ? item.uid === uid
-      : item.uid === null && item.name.toLowerCase() === name.toLowerCase())) {
-      setPriorityError({ field: uid ? "uid" : "name", message: "该 UP 主已在优先级列表中" });
-      return;
-    }
-    setPriorityDraft((previous) => [...previous, { name, uid }]);
-    setPriorityName("");
-    setPriorityUid("");
-    setPriorityError(null);
-  };
-
-  const movePriority = (index: number, offset: number) => {
-    setPriorityDraft((previous) => {
-      const next = [...previous];
-      const target = index + offset;
-      if (target < 0 || target >= next.length) return previous;
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-  };
-
-  const handleSavePriority = async () => {
-    if (!priorityDirty || priorityBusy) return;
-    setSavingPriority(true);
-    try {
-      const result = await saveVideoSourcePrioritySettings({ uploaderOrder: priorityDraft });
-      setPriorityMeta(result);
-      setPriorityDraft(result.config.uploaderOrder);
-      toast.success("已保存录播源优先级");
-    } catch (error) {
-      toast.error(extractErrorMessage(error));
-    } finally {
-      setSavingPriority(false);
-    }
-  };
-
   // ==================== 统一恢复默认确认 ====================
   const handleConfirmReset = async () => {
     if (!resetTarget) return;
@@ -871,14 +777,6 @@ export function SettingsManager() {
         const res = await resetWorkLookupSettings();
         setLookupMeta(res);
         toast.success("已恢复外部作品库检索默认配置");
-      } else if (resetTarget === "video-priority") {
-        const result = await resetVideoSourcePrioritySettings();
-        setPriorityMeta(result);
-        setPriorityDraft(result.config.uploaderOrder);
-        setPriorityName("");
-        setPriorityUid("");
-        setPriorityError(null);
-        toast.success("已恢复默认录播源优先级");
       }
       setResetTarget(null);
     } catch (err) {
@@ -971,10 +869,6 @@ export function SettingsManager() {
       title: "恢复默认外部作品库检索配置？",
       description:
         "将把 work_lookup_config 的数据源开关、分类优先级与排序权重恢复为系统默认设置。",
-    },
-    "video-priority": {
-      title: "恢复默认录播源优先级？",
-      description: "全局优先级将恢复为明前奶绿、虚拟JK，当前列表中的未保存调整将被清除。",
     },
   };
 
@@ -1994,101 +1888,6 @@ export function SettingsManager() {
             </section>
             </div>
           ) : null}
-          <div
-            id="settings-panel-video-priority"
-            role="tabpanel"
-            aria-labelledby="settings-tab-video-priority"
-            hidden={activeSection !== "video-priority"}
-          >
-            <section className="space-y-4 rounded-card border border-line bg-surface p-5">
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold text-ink">录播源 UP 主优先级</h2>
-                <p className="text-xs leading-relaxed text-ink-secondary">
-                  可用源优先 → 单场手动排序 → 完整优先于不全 → UP 主优先级 → 单条优先于多段 → 入库时间。
-                </p>
-              </div>
-              {priorityLoadError ? (
-                <AdminStateView variant="error" message={priorityLoadError} onRetry={() => void loadPriority(abortRef.current?.signal)} />
-              ) : !priorityMeta ? (
-                <div aria-busy="true" aria-label="正在加载录播源优先级" className="space-y-2">
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-20 w-full" />
-                </div>
-              ) : (
-                <>
-                  <form
-                    aria-label="添加优先 UP 主"
-                    onSubmit={handleAddPriority}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
-                    }}
-                    className="flex flex-wrap items-start gap-2"
-                  >
-                    <div className="min-w-40 flex-1 space-y-1">
-                      <label htmlFor="priority-name" className="block text-xs text-ink-secondary">UP 主名称（必填）</label>
-                      <Input id="priority-name" name="name" required maxLength={100}
-                        value={priorityName} disabled={priorityBusy}
-                        aria-invalid={priorityError?.field === "name"}
-                        aria-describedby={priorityError?.field === "name" ? "priority-error" : undefined}
-                        onChange={(event) => { setPriorityName(event.target.value); setPriorityError(null); }}
-                      />
-                      {priorityError?.field === "name" && <p id="priority-error" role="alert" className="text-xs text-status-danger">{priorityError.message}</p>}
-                    </div>
-                    <div className="min-w-36 flex-1 space-y-1">
-                      <label htmlFor="priority-uid" className="block text-xs text-ink-secondary">B 站 UID（可选）</label>
-                      <Input id="priority-uid" name="uid" inputMode="numeric" spellCheck={false}
-                        value={priorityUid} disabled={priorityBusy}
-                        aria-invalid={priorityError?.field === "uid"}
-                        aria-describedby={priorityError?.field === "uid" ? "priority-error" : undefined}
-                        onChange={(event) => { setPriorityUid(event.target.value); setPriorityError(null); }}
-                      />
-                      {priorityError?.field === "uid" && <p id="priority-error" role="alert" className="text-xs text-status-danger">{priorityError.message}</p>}
-                    </div>
-                    <Button type="submit" variant="outline" className="mt-5" disabled={priorityBusy || priorityDraft.length >= 50}>
-                      <Plus aria-hidden="true" /> 添加
-                    </Button>
-                  </form>
-                  {priorityDraft.length === 50 && <p className="text-xs text-ink-muted">最多添加 50 位 UP 主。</p>}
-                  {priorityDraft.length ? (
-                    <ol className="divide-y divide-line rounded-lg border border-line">
-                      {priorityDraft.map((item, index) => (
-                        <li key={item.uid ? `uid:${item.uid}` : `name:${item.name}`} className="flex items-center gap-3 px-3 py-2">
-                          <span className="text-xs tabular-nums text-ink-muted">{index + 1}</span>
-                          <span className="min-w-0 flex-1 break-words text-sm text-ink">
-                            {item.name}
-                            {item.uid && <span className="ml-2 text-xs tabular-nums text-ink-muted">{item.uid}</span>}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <Button type="button" variant="ghost" size="icon" aria-label={`上移 ${item.name}`} title="上移" disabled={priorityBusy || index === 0} onClick={() => movePriority(index, -1)}>
-                              <ArrowUp aria-hidden="true" />
-                            </Button>
-                            <Button type="button" variant="ghost" size="icon" aria-label={`下移 ${item.name}`} title="下移" disabled={priorityBusy || index === priorityDraft.length - 1} onClick={() => movePriority(index, 1)}>
-                              <ArrowDown aria-hidden="true" />
-                            </Button>
-                            <Button type="button" variant="ghost" size="icon" aria-label={`移除 ${item.name}`} title="移除" disabled={priorityBusy} onClick={() => setPriorityDraft((previous) => previous.filter((entry) => entry !== item))}>
-                              <X aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p className="text-sm text-ink-muted">尚未设置优先 UP 主。</p>
-                  )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" disabled={!priorityDirty || priorityBusy} onClick={() => void handleSavePriority()}>
-                      {savingPriority && <Loader2 className="animate-spin" aria-hidden="true" />}
-                      保存优先级
-                    </Button>
-                    <Button type="button" variant="outline" disabled={priorityBusy} onClick={() => setResetTarget("video-priority")}>
-                      <RotateCcw aria-hidden="true" /> 恢复默认
-                    </Button>
-                  </div>
-                </>
-              )}
-            </section>
-            <IncompleteVideoScanPanel />
-          </div>
 
           {activeSection === "automation" ? (
             <div

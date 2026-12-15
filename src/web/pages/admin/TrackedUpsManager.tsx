@@ -7,6 +7,8 @@ import {
   type FormEvent,
 } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   Copy,
   ExternalLink,
@@ -35,9 +37,11 @@ import {
   createTrackedUp,
   deleteTrackedUp,
   listTrackedUps,
+  reorderTrackedUpPriority,
   syncTrackedUp,
   updateTrackedUp,
 } from "@/web/api/admin";
+import { useAdminSession } from "@/web/contexts/AdminHeaderContext";
 import { UploaderAvatar } from "@/web/components/UploaderAvatar";
 import {
   AdminConfirmDialog,
@@ -117,6 +121,9 @@ function formatRolesLabel(roles: readonly TrackedUpRole[]): string {
 }
 
 export function TrackedUpsManager() {
+  const { user: adminUser } = useAdminSession();
+  const isOwner = adminUser?.role === "owner";
+
   const [roleFilter, setRoleFilter] = useState<TrackedUpRole | "">("");
   const roleFilterRef = useRef<TrackedUpRole | "">(roleFilter);
   roleFilterRef.current = roleFilter;
@@ -141,6 +148,7 @@ export function TrackedUpsManager() {
 
   // 行内操作态与 UID 复制反馈
   const [syncingUid, setSyncingUid] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [savingRolesUids, setSavingRolesUids] = useState<Set<string>>(
     () => new Set(),
   );
@@ -214,6 +222,29 @@ export function TrackedUpsManager() {
         up.name.toLowerCase().includes(q) || up.uid.toLowerCase().includes(q),
     );
   }, [items, searchInput]);
+
+  const archiverItems = useMemo(
+    () =>
+      items
+        .filter((up) => normalizeTrackedUpRoles(up.roles).includes("archiver"))
+        .sort((a, b) => {
+          const pa = a.sourcePriority ?? Number.MAX_SAFE_INTEGER;
+          const pb = b.sourcePriority ?? Number.MAX_SAFE_INTEGER;
+          return pa - pb;
+        }),
+    [items],
+  );
+
+  const archiverIndexByUid = useMemo(
+    () => new Map(archiverItems.map((up, index) => [up.uid, index])),
+    [archiverItems],
+  );
+
+  const canReorder =
+    isOwner &&
+    roleFilter !== "clipper" &&
+    activeFilter === "" &&
+    searchInput.trim() === "";
 
   const normalizedUid = uidInput.trim()
     ? normalizeBilibiliUid(uidInput)
@@ -451,6 +482,34 @@ export function TrackedUpsManager() {
     }
   };
 
+  const handleMoveArchiver = async (index: number, offset: -1 | 1) => {
+    if (reordering) return;
+    const targetIndex = index + offset;
+    if (targetIndex < 0 || targetIndex >= archiverItems.length) return;
+    const nextArchivers = [...archiverItems];
+    [nextArchivers[index], nextArchivers[targetIndex]] = [
+      nextArchivers[targetIndex],
+      nextArchivers[index],
+    ];
+    const nextUids = nextArchivers.map((up) => up.uid);
+    setReordering(true);
+    try {
+      const res = await reorderTrackedUpPriority(nextUids);
+      const currentRoleFilter = roleFilterRef.current;
+      const syncedItems = currentRoleFilter
+        ? res.items.filter((row) =>
+            normalizeTrackedUpRoles(row.roles).includes(currentRoleFilter),
+          )
+        : res.items;
+      setItems(syncedItems);
+      toast.success("已更新录播源优先级");
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setReordering(false);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -622,6 +681,12 @@ export function TrackedUpsManager() {
         }
       />
 
+      {roleFilter !== "clipper" ? (
+        <p className="text-xs leading-relaxed text-ink-muted">
+          主播官方回放默认最高优先；录播 UP 顺序决定同场多录播源时的默认首选。
+        </p>
+      ) : null}
+
       {/* 高密度紧凑行列表 */}
       <section
         className={cn(
@@ -711,6 +776,13 @@ export function TrackedUpsManager() {
               const isSavingRoles = savingRolesUids.has(up.uid);
               const isCopied = copiedUid === up.uid;
               const profileUrl = resolveUserProfileUrl({ uid: up.uid });
+              const activeRoles = normalizeTrackedUpRoles(up.roles);
+              const isArchiver = activeRoles.includes("archiver");
+              const archiverIndex = archiverIndexByUid.get(up.uid);
+              const showPriorityRank =
+                roleFilter !== "clipper" &&
+                isArchiver &&
+                archiverIndex !== undefined;
 
               return (
                 <article
@@ -731,6 +803,14 @@ export function TrackedUpsManager() {
 
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
+                        {showPriorityRank ? (
+                          <span
+                            title={`录播源优先级第 ${archiverIndex + 1} 位`}
+                            className="inline-flex items-center rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums text-accent-soft-text shrink-0"
+                          >
+                            #{archiverIndex + 1}
+                          </span>
+                        ) : null}
                         {profileUrl ? (
                           <a
                             href={profileUrl}
@@ -929,8 +1009,55 @@ export function TrackedUpsManager() {
                       </div>
                     </div>
 
-                    {/* 行尾操作：高频刷新快捷图标 + 更多操作菜单 */}
+                    {/* 行尾操作：优先级调序（仅 owner）+ 高频刷新快捷图标 + 更多操作菜单 */}
                     <div className="flex items-center gap-0.5 shrink-0 ml-auto @[620px]:ml-0">
+                      {canReorder && isArchiver && archiverIndex !== undefined ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={
+                              reordering || isSyncing || archiverIndex === 0
+                            }
+                            title="上移录播源优先级"
+                            aria-label={`上移「${up.name}」录播源优先级`}
+                            onClick={() =>
+                              void handleMoveArchiver(archiverIndex, -1)
+                            }
+                            className="size-7 text-ink-muted hover:text-ink"
+                          >
+                            <ArrowUp
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={
+                              reordering ||
+                              isSyncing ||
+                              archiverIndex === archiverItems.length - 1
+                            }
+                            title="下移录播源优先级"
+                            aria-label={`下移「${up.name}」录播源优先级`}
+                            onClick={() =>
+                              void handleMoveArchiver(archiverIndex, 1)
+                            }
+                            className="size-7 text-ink-muted hover:text-ink"
+                          >
+                            <ArrowDown
+                              className="size-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </>
+                      ) : null}
+
                       <Button
                         type="button"
                         variant="ghost"
