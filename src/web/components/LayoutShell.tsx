@@ -30,7 +30,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { siteConfig } from "@/config/site.config";
 import type { AdminAuthMode, AdminUser } from "@/shared/types";
 import { AmbientBackdrop } from "@/web/components/AmbientBackdrop";
 import { FeedbackDialog } from "@/web/components/domain";
@@ -805,29 +804,9 @@ function LayoutShellInner() {
             <Outlet />
           </main>
 
-          <footer className="mt-auto border-t border-line bg-surface/60">
-            <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-ink-muted">
-              <p className="leading-relaxed max-w-3xl">
-                {siteMeta.disclaimer}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
-                <span>北京时间记录</span>
-                <span aria-hidden="true">·</span>
-                <span>{siteConfig.license} 开源</span>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => setFeedbackOpen(true)}
-                  className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink underline-offset-4 hover:underline cursor-pointer transition-colors duration-150 ui-focus-ring rounded-sm"
-                >
-                  <MessageSquarePlus
-                    className="size-3.5 shrink-0"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <span>反馈与协助</span>
-                </button>
-              </div>
+          <footer className="mt-auto">
+            <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3 text-center text-[11px] text-ink-muted/75">
+              非官方粉丝索引 · 仅提供 B 站原稿外链
             </div>
           </footer>
 
