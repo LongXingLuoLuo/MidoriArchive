@@ -66,15 +66,17 @@ function formatCompactDuration(durationSec: number | null): string | null {
 
 /**
  * 封面优先级（作品封面优先）：
- * 1. 首个带横版 coverUrl 的关联作品（同作品 posterUrl 与 firstVideoCoverUrl 兜底）
+ * 1. 首个带横版 coverUrl 的关联作品（依次以同作品 posterUrl、直播封面、录播封面兜底）
  * 2. 首个带竖版 posterUrl 的关联作品（交由 CoverMedia 虚化铺底居中展示）
- * 3. stream.firstVideoCoverUrl（录播封面）
- * 4. 全无图时返回 null，交由极简排版占位块渲染
+ * 3. stream.liveCoverUrl（直播封面）
+ * 4. stream.firstVideoCoverUrl（录播封面）
+ * 5. 全无图时两个 URL 均返回 null，交由极简排版占位块渲染
  */
 function resolveStreamCover(stream: PublicStreamSummaryDto): {
   coverUrl: string | null;
   posterUrl: string | null;
 } {
+  const liveCover = stream.liveCoverUrl?.trim();
   const videoCover = stream.firstVideoCoverUrl?.trim() || null;
 
   const workWithLandscape = stream.works.find(
@@ -83,7 +85,7 @@ function resolveStreamCover(stream: PublicStreamSummaryDto): {
   if (workWithLandscape) {
     return {
       coverUrl: workWithLandscape.coverUrl!.trim(),
-      posterUrl: workWithLandscape.posterUrl?.trim() || videoCover,
+      posterUrl: workWithLandscape.posterUrl?.trim() || liveCover || videoCover,
     };
   }
 
@@ -97,14 +99,7 @@ function resolveStreamCover(stream: PublicStreamSummaryDto): {
     };
   }
 
-  if (videoCover) {
-    return {
-      coverUrl: videoCover,
-      posterUrl: null,
-    };
-  }
-
-  return { coverUrl: null, posterUrl: null };
+  return { coverUrl: liveCover || videoCover, posterUrl: null };
 }
 
 export function StreamTimelineCard({

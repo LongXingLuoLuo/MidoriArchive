@@ -2,6 +2,29 @@ import { expect, it } from "bun:test";
 import { app } from "../src/server/index";
 import { createTestDb } from "./helpers/testDb";
 
+it("returns normalized live covers or null for published streams", async () => {
+  const db = createTestDb();
+  try {
+    db.sqlite.exec(`
+      INSERT INTO streams(id,title,status,stream_date,external_live_id,created_at,updated_at) VALUES
+        ('covered','Covered','published','2026-01-03','live-covered','t','t'),
+        ('empty','Empty','published','2026-01-02','live-empty','t','t'),
+        ('missing','Missing','published','2026-01-01','live-missing','t','t');
+      INSERT INTO live_sessions(live_id,source,streamer_uid,title,cover_url,start_ms,stream_date,start_time,created_at,updated_at) VALUES
+        ('live-covered','tracker','42','Covered','  http://i0.hdslb.com/bfs/live/cover.jpg@320w_180h.webp  ',0,'2026-01-03','20:00','t','t'),
+        ('live-empty','tracker','42','Empty','',0,'2026-01-02','20:00','t','t');
+    `);
+    const response = await app.request("/api/public/streams", {}, { db: db.db, sqlite: db.sqlite });
+    expect(response.status).toBe(200);
+    const { items } = await response.json() as { items: Array<{ id: string; liveCoverUrl: string | null }> };
+    expect(items.map(({ id, liveCoverUrl }) => ({ id, liveCoverUrl }))).toEqual([
+      { id: "covered", liveCoverUrl: "https://i0.hdslb.com/bfs/live/cover.jpg" },
+      { id: "empty", liveCoverUrl: null },
+      { id: "missing", liveCoverUrl: null },
+    ]);
+  } finally { db.close(); }
+});
+
 it("aggregates stream activity independently of date and month filters", async () => {
   const db = createTestDb();
   try {

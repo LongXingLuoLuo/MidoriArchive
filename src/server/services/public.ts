@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
+import { stripBilibiliImageParams } from "../../shared/bilibiliImage";
 import { groupStreamVideos, isVideoIncludedForWork, selectPrimaryWorkVideo } from "../../shared/videoSources";
 import { normalizeSearchText } from "../../shared/searchText";
 import { WORK_CATEGORY_VALUES, WORK_STATUS_VALUES, type WorkStatus } from "../../shared/types";
 import type { ClipDto, PublicCalendarDayDto, PublicStreamActivityDayDto, PublicStreamDetailDto, PublicStreamSummaryDto, PublicWorkDetailDto, PublicWorkSummaryDto, WorkCategory } from "../../shared/types";
 import type { DbClient } from "../db";
-import { blocklist, clips, streams, streamVideos, streamWorks, works } from "../db/schema";
+import { blocklist, clips, liveSessions, streams, streamVideos, streamWorks, works } from "../db/schema";
 import { getVideoSourcePriorityOrder, toStreamSummaryDto, toStreamVideoDto, toWorkDto } from "./admin";
 import { getStreamQuickTags } from "./siteSettings";
 import { getAboutPageConfig, mergeAboutPageConfig } from "./siteSettings";
@@ -46,11 +47,19 @@ export async function getPublicAbout(db?: DbClient): Promise<PublicAboutDto> {
 
 // Build every public projection from the same published-only, blocklist-filtered snapshot.
 async function snapshot(db: DbClient) {
-  const [workRows, streamRows, links, videoRows, clipRows, blockedRows, priorityOrder] = await Promise.all([
+  const [workRows, streamRows, links, videoRows, clipRows, blockedRows, priorityOrder, liveCoverRows] = await Promise.all([
     db.select().from(works), db.select().from(streams).where(eq(streams.status, "published")),
     db.select().from(streamWorks), db.select().from(streamVideos), db.select().from(clips), db.select().from(blocklist),
     getVideoSourcePriorityOrder(db),
+    db.select({ liveId: liveSessions.liveId, coverUrl: liveSessions.coverUrl }).from(liveSessions),
   ]);
+  const liveCoverByExternalId = new Map<string, string>();
+  for (const { liveId, coverUrl } of liveCoverRows) {
+    const trimmedUrl = coverUrl?.trim();
+    if (trimmedUrl) {
+      liveCoverByExternalId.set(liveId, stripBilibiliImageParams(trimmedUrl.replace(/^http:\/\//i, "https://")));
+    }
+  }
   const ids = new Set(streamRows.map(x => x.id));
   const uids = new Set(blockedRows.filter(x => x.targetType === "uid").map(x => x.targetValue));
   const bvids = new Set(blockedRows.filter(x => x.targetType === "bvid").map(x => x.targetValue));
@@ -80,6 +89,7 @@ async function snapshot(db: DbClient) {
       .flatMap(link => { const w = workRows.find(x => x.id === link.workId); return w ? [{ id: w.id, slug: w.slug, title: w.title, category: w.category as WorkCategory, isCommentary: w.category !== "game" && w.isCommentary === 1, coverUrl: w.coverUrl, posterUrl: w.posterUrl, episodeEnd: link.episodeEnd, progressNote: link.progressNote }] : []; }),
       activeVideoCount: vs.filter(x => x.availability === "active").length, totalVideoCount: vs.length,
       clipCount: publicClips.filter(x => x.streamId === row.id && x.availability === "active").length,
+      liveCoverUrl: (row.externalLiveId ? liveCoverByExternalId.get(row.externalLiveId) : null) ?? null,
       firstVideoCoverUrl: activeGroups.flatMap(group => group.activeVideos).find(video => video.coverUrl)?.coverUrl ?? vs[0]?.coverUrl ?? null,
       allActiveVideosIncomplete: activeGroups.length > 0 && activeGroups.every(group => group.isIncomplete) };
   };

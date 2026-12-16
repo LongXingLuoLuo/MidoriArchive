@@ -435,6 +435,55 @@ describe("ClipCollectionPanel", () => {
   });
 });
 
+const { StreamTimelineCard } = await import("../src/web/components/domain/StreamTimelineCard");
+
+describe("StreamTimelineCard cover priority", () => {
+  const liveCoverUrl = "https://example.com/live-cover.jpg";
+  const firstVideoCoverUrl = "https://example.com/recording-cover.jpg";
+  type Stream = ComponentProps<typeof StreamTimelineCard>["stream"];
+  const stream: Stream = {
+    id: "stream-1",
+    streamDate: "2026-04-12",
+    startTime: null,
+    durationSec: null,
+    title: "测试直播",
+    quickTags: [],
+    externalLiveId: null,
+    status: "published",
+    createdAt: "",
+    updatedAt: "",
+    works: [],
+    activeVideoCount: 1,
+    totalVideoCount: 1,
+    clipCount: 0,
+    firstVideoCoverUrl,
+    allActiveVideosIncomplete: false,
+  };
+  const renderCard = (overrides: Partial<Stream>) =>
+    render(createElement(StreamTimelineCard, { stream: { ...stream, ...overrides }, onOpenDetail: () => {} }));
+
+  it("prefers the live cover over the recording cover without linked works", () => {
+    const markup = renderCard({ liveCoverUrl: ` ${liveCoverUrl} ` });
+    expect(markup).toContain(`src="${liveCoverUrl}"`);
+    expect(markup).not.toContain(firstVideoCoverUrl);
+  });
+
+  it("falls back to the recording cover when the live cover is blank or omitted", () => {
+    expect(renderCard({ liveCoverUrl: " " })).toContain(`src="${firstVideoCoverUrl}"`);
+    expect(renderCard({})).toContain(`src="${firstVideoCoverUrl}"`);
+  });
+
+  it("prefers the linked work landscape cover over live and recording covers", () => {
+    const markup = renderCard({
+      liveCoverUrl,
+      works: [{ ...work, episodeEnd: null, progressNote: null }],
+    });
+    expect(markup).toContain(`src="${work.coverUrl}"`);
+    expect(markup).not.toContain(liveCoverUrl);
+    expect(markup).not.toContain(firstVideoCoverUrl);
+  });
+});
+
 describe("StreamDetailDialog tabs and chapter preview", () => {
   const streamDetail: PublicStreamDetailDto = {
     id: watchlistEntry.streamId, title: watchlistEntry.title,
