@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { siteConfig } from "../../config/site.config";
 import type {
-  RuntimeOpsConfigView, SiteProfileConfig, SiteProfileResponse, WorkLookupSecretsView,
+  RecapEntryConfig, RecapEntryConfigResponse, RuntimeOpsConfigView, SiteProfileConfig, SiteProfileResponse, WorkLookupSecretsView,
 } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { siteSettings } from "../db/schema";
@@ -12,6 +12,17 @@ import { buildSecretView, decryptSecretValue, encryptSecretValue } from "./secre
 const WORK_LOOKUP_KEY = "work_lookup_secrets";
 const RUNTIME_OPS_KEY = "runtime_ops_config";
 const SITE_PROFILE_KEY = "site_profile_config";
+const RECAP_ENTRY_KEY = "recap_entry_config";
+const recapEntryDefaults: RecapEntryConfig = { visibilityMode: "window", windowStart: "12-15", windowEnd: "01-15" };
+const monthDay = z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine(value => {
+  const [month, day] = value.split("-").map(Number);
+  return day <= new Date(Date.UTC(2000, month, 0)).getUTCDate();
+}, "请输入有效的 MM-DD 日期");
+export const recapEntryConfigSchema = z.object({
+  visibilityMode: z.enum(["window", "always", "hidden"]),
+  windowStart: monthDay,
+  windowEnd: monthDay,
+}).strict();
 const MB = 1024 * 1024;
 const secret = z.string().trim().max(8192).optional();
 const flag = z.boolean().optional();
@@ -240,4 +251,25 @@ export function saveSiteProfileConfig(db: SettingsDb, raw: unknown): SiteProfile
 export function resetSiteProfileConfig(db: SettingsDb): SiteProfileResponse {
   db.delete(siteSettings).where(eq(siteSettings.key, SITE_PROFILE_KEY)).run();
   return getSiteProfileConfig();
+}
+
+export function getRecapEntryConfigResponse(db?: SettingsDb): RecapEntryConfigResponse {
+  const { stored, updatedAt } = db ? readSetting(db, RECAP_ENTRY_KEY) : { stored: {}, updatedAt: null };
+  const parsed = recapEntryConfigSchema.safeParse(stored);
+  return { config: parsed.success ? parsed.data : { ...recapEntryDefaults }, customized: updatedAt !== null, updatedAt };
+}
+
+export function getRecapEntryConfig(db?: SettingsDb): RecapEntryConfig {
+  return getRecapEntryConfigResponse(db).config;
+}
+
+export function saveRecapEntryConfig(db: SettingsDb, raw: unknown): RecapEntryConfigResponse {
+  const config = recapEntryConfigSchema.parse(raw);
+  const updatedAt = writeSetting(db, RECAP_ENTRY_KEY, config);
+  return { config, customized: true, updatedAt };
+}
+
+export function resetRecapEntryConfig(db: SettingsDb): RecapEntryConfigResponse {
+  db.delete(siteSettings).where(eq(siteSettings.key, RECAP_ENTRY_KEY)).run();
+  return getRecapEntryConfigResponse();
 }

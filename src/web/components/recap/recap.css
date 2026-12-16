@@ -1,0 +1,215 @@
+/* ============================================================================
+ * MidoriArchive Annual Recap — 专属图表色槽、杂志质感与交互动效
+ * ----------------------------------------------------------------------------
+ * 1. 所有 8+1 堆叠柱状图色槽按亮色（默认暖奶油）与 [data-theme="dark"] 分别定义，
+ *    采用莫兰迪 / 编辑部出版物低饱和高区分度色系，与明前抹茶主色自然协调。
+ * 2. 全部动画尊重 prefers-reduced-motion: reduce。
+ * ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  /* 堆叠柱状图底部「其他作品 / 杂谈」轻盈低对比柔灰与极淡斜纹 (colorSlot = -1) */
+  --recap-slot-other: color-mix(in srgb, var(--border-strong) 55%, var(--bg-surface-muted));
+  --recap-slot-other-bg: color-mix(in srgb, var(--bg-surface-muted) 82%, transparent);
+  --recap-slot-other-stripe: color-mix(in srgb, var(--border-strong) 48%, transparent);
+  --recap-slot-other-hover: color-mix(in srgb, var(--border-strong) 68%, var(--bg-surface-muted));
+
+  /* 8 个主力作品色槽 (colorSlot = 0..7) — 亮色编辑部色盘 */
+  --recap-slot-0: #1D8263; /* 抹茶青绿 */
+  --recap-slot-1: #C97A42; /* 暖陶橘褐 */
+  --recap-slot-2: #3F769E; /* 霁青灰蓝 */
+  --recap-slot-3: #B55B6E; /* 胭脂豆沙 */
+  --recap-slot-4: #7A67A8; /* 藕荷淡紫 */
+  --recap-slot-5: #B8933A; /* 姜黄琥珀 */
+  --recap-slot-6: #4A8B8B; /* 黛绿青瓷 */
+  --recap-slot-7: #8E6D53; /* 胡桃暖棕 */
+
+  /* 玻璃态年份切换条与浮层 */
+  --recap-glass-bg: color-mix(in srgb, var(--bg-surface) 84%, transparent);
+  --recap-glass-border: color-mix(in srgb, var(--border-strong) 72%, transparent);
+  --recap-hero-tint: color-mix(in srgb, var(--accent-soft) 52%, var(--bg-surface));
+  --recap-grid-line: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  --recap-highlight-ring: color-mix(in srgb, var(--accent-primary) 26%, transparent);
+  --recap-bar-muted: color-mix(in srgb, var(--border-strong) 48%, transparent);
+}
+
+[data-theme="dark"] {
+  /* 暗色主题底部「其他作品 / 杂谈」轻盈低对比石板灰与极淡斜纹 (colorSlot = -1) */
+  --recap-slot-other: color-mix(in srgb, var(--border-strong) 58%, var(--bg-surface-elevated));
+  --recap-slot-other-bg: color-mix(in srgb, var(--bg-surface-elevated) 55%, transparent);
+  --recap-slot-other-stripe: color-mix(in srgb, var(--border-strong) 45%, transparent);
+  --recap-slot-other-hover: color-mix(in srgb, var(--border-strong) 72%, var(--bg-surface-elevated));
+
+  /* 8 个主力作品色槽 (colorSlot = 0..7) — 暗色低眩光高对比色盘 */
+  --recap-slot-0: #42C598; /* 清透薄荷 */
+  --recap-slot-1: #E0935A; /* 暖杏陶橙 */
+  --recap-slot-2: #629FD0; /* 晴岚天青 */
+  --recap-slot-3: #D97B8E; /* 干枯玫瑰 */
+  --recap-slot-4: #A28ED4; /* 烟紫丁香 */
+  --recap-slot-5: #D8B458; /* 暖金麦穗 */
+  --recap-slot-6: #5FB3B3; /* 青碧玉色 */
+  --recap-slot-7: #B58E6E; /* 焙茶浅棕 */
+
+  --recap-glass-bg: color-mix(in srgb, var(--bg-surface-elevated) 82%, transparent);
+  --recap-glass-border: color-mix(in srgb, var(--border-strong) 82%, transparent);
+  --recap-hero-tint: color-mix(in srgb, var(--accent-soft) 36%, var(--bg-surface));
+  --recap-grid-line: color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  --recap-highlight-ring: color-mix(in srgb, var(--accent-primary) 34%, transparent);
+  --recap-bar-muted: color-mix(in srgb, var(--border-strong) 54%, transparent);
+}
+
+/* 顶部极细阅读进度条 */
+.recap-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 60;
+  pointer-events: none;
+  background: transparent;
+}
+
+.recap-progress-bar {
+  height: 100%;
+  width: 100%;
+  transform-origin: 0 50%;
+  background: var(--accent-primary);
+  transition: transform 80ms linear;
+}
+
+/* 玻璃拟态年份胶囊栏 */
+.recap-glass-bar {
+  background: var(--recap-glass-bg);
+  border: 1px solid var(--recap-glass-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* 滚动渐入揭示 (Scroll Reveal) */
+.recap-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 540ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--recap-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.recap-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* 堆叠柱状图自底向上生长动画 */
+.recap-bar-grow {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+  opacity: 0.25;
+  transition:
+    transform 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease-out;
+  transition-delay: var(--recap-bar-delay, 0ms);
+}
+
+.recap-bar-grow[data-visible="true"] {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+/* 横向进度条进入视口平滑展开 */
+.recap-hbar-fill {
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--recap-bar-delay, 0ms);
+}
+
+.recap-hbar-fill[data-visible="true"] {
+  transform: scaleX(1);
+}
+
+/* SVG 色块悬停高亮与其余柔化 */
+.recap-chart-seg {
+  transition:
+    opacity 180ms ease-out,
+    filter 180ms ease-out;
+}
+
+.recap-chart-seg[data-dimmed="true"] {
+  opacity: 0.2;
+}
+
+.recap-chart-seg[data-highlighted="true"] {
+  filter: brightness(1.06);
+}
+
+/* 年份切换柔和过渡态 */
+.recap-switching {
+  opacity: 0.56;
+  transition: opacity 180ms ease-out;
+}
+
+/* 时间轴目标月份点击定位后的短暂高亮 */
+@keyframes recap-month-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--recap-highlight-ring);
+    border-color: var(--accent-primary);
+  }
+  40% {
+    box-shadow: 0 0 0 6px var(--recap-highlight-ring);
+    border-color: var(--accent-primary);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    border-color: var(--border-subtle);
+  }
+}
+
+.recap-month-focused {
+  animation: recap-month-pulse 1500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 编辑部章节编号标签 */
+.recap-eyebrow {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+/* 尊重系统减弱动态偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .recap-progress-bar {
+    transition: none;
+  }
+
+  .recap-reveal,
+  .recap-reveal[data-visible="true"] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .recap-bar-grow,
+  .recap-bar-grow[data-visible="true"] {
+    transform: none;
+    opacity: 1;
+    transition: none;
+  }
+
+  .recap-hbar-fill,
+  .recap-hbar-fill[data-visible="true"] {
+    transform: none;
+    transition: none;
+  }
+
+  .recap-chart-seg {
+    transition: none;
+  }
+
+  .recap-month-focused {
+    animation: none;
+    border-color: var(--accent-primary);
+  }
+}

@@ -18,6 +18,8 @@ function applyDocumentTitle(meta: PublicMetaResponse): void {
 }
 
 function updateSiteMetaStore(next: PublicMetaResponse): void {
+  const currentRecap = currentMeta.recapEntry;
+  const nextRecap = next.recapEntry;
   const changed =
     currentMeta.name !== next.name ||
     currentMeta.subtitle !== next.subtitle ||
@@ -28,7 +30,14 @@ function updateSiteMetaStore(next: PublicMetaResponse): void {
     currentMeta.disclaimer !== next.disclaimer ||
     currentMeta.repositoryUrl !== next.repositoryUrl ||
     currentMeta.timezone !== next.timezone ||
-    currentMeta.phase !== next.phase;
+    currentMeta.phase !== next.phase ||
+    currentRecap.visibilityMode !== nextRecap.visibilityMode ||
+    currentRecap.windowStart !== nextRecap.windowStart ||
+    currentRecap.windowEnd !== nextRecap.windowEnd ||
+    currentRecap.isEntryVisible !== nextRecap.isEntryVisible ||
+    currentRecap.defaultYear !== nextRecap.defaultYear ||
+    currentRecap.availableYears.length !== nextRecap.availableYears.length ||
+    currentRecap.availableYears.some((year, index) => year !== nextRecap.availableYears[index]);
 
   currentMeta = next;
   applyDocumentTitle(next);

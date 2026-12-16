@@ -34,6 +34,7 @@ import { AboutAssetError, parseAboutAssetForm, saveAboutAsset } from "../service
 import { clearImageCache, getImageCacheStats } from "../services/mediaProxy";
 import {
   getEffectiveImageCacheMaxBytes, getSiteProfileConfig, invalidateImageCacheLimit, resetSiteProfileConfig,
+  getRecapEntryConfigResponse, recapEntryConfigSchema, resetRecapEntryConfig, saveRecapEntryConfig,
   resolveEffectiveRuntimeOpsConfig, resolveEffectiveWorkLookupSecrets, runtimeOpsConfigPatchSchema,
   saveRuntimeOpsConfig, saveSiteProfileConfig, saveWorkLookupSecrets, siteProfileConfigSchema, workLookupSecretsPatchSchema,
 } from "../services/systemSettings";
@@ -542,6 +543,25 @@ adminRoutes.delete("/settings/site-profile", c => {
   const result = db(c).transaction(tx => {
     const reset = resetSiteProfileConfig(tx);
     audit(c, "settings.reset", "settings", "site-profile", "站点基础身份", undefined, tx);
+    return reset;
+  });
+  return c.json({ ok: true, ...result });
+});
+
+adminRoutes.get("/settings/recap-entry", c => c.json({ ok: true, ...getRecapEntryConfigResponse(db(c)) }));
+adminRoutes.put("/settings/recap-entry", async c => {
+  const config = await body(c, recapEntryConfigSchema);
+  const result = db(c).transaction(tx => {
+    const saved = saveRecapEntryConfig(tx, config);
+    audit(c, "settings.update", "settings", "recap-entry", "年度回顾显示设置", undefined, tx);
+    return saved;
+  });
+  return c.json({ ok: true, ...result });
+});
+adminRoutes.delete("/settings/recap-entry", c => {
+  const result = db(c).transaction(tx => {
+    const reset = resetRecapEntryConfig(tx);
+    audit(c, "settings.reset", "settings", "recap-entry", "年度回顾显示设置", undefined, tx);
     return reset;
   });
   return c.json({ ok: true, ...result });

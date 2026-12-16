@@ -22,7 +22,8 @@ import { suggestionsRoutes } from "./routes/suggestions";
 import { startLivePollScheduler } from "./services/livePollScheduler";
 import { ArchiveSyncScheduler, resolveEffectiveArchiveSyncSettings } from "./services/archiveSync";
 import { pruneImageCache } from "./services/mediaProxy";
-import { getSiteProfileConfig, resolveEffectiveRuntimeOpsConfig } from "./services/systemSettings";
+import { getRecapEntryConfig, getSiteProfileConfig, resolveEffectiveRuntimeOpsConfig } from "./services/systemSettings";
+import { isRecapWindowActive, listRecapYears, resolveDefaultRecapYear } from "./services/recap";
 
 export function createServerApp(options?: { db?: DbClient; sqlite?: Database; env?: Partial<AppBindings>; staticDir?: string }) {
   const app = new Hono<AppEnv>();
@@ -45,9 +46,17 @@ export function createServerApp(options?: { db?: DbClient; sqlite?: Database; en
   app.route("/api/ingest", ingestRoutes);
   app.route("/api/suggestions", suggestionsRoutes);
   app.get("/api/public/meta", (c) => {
+    const db = getRequestDb(c);
+    const now = new Date();
+    const config = getRecapEntryConfig(db);
+    const availableYears = db ? listRecapYears(db) : [];
     const response: PublicMetaResponse = {
-      ...getSiteProfileConfig(getRequestDb(c)).config,
+      ...getSiteProfileConfig(db).config,
       timezone: siteConfig.timezone, phase: siteConfig.phase,
+      recapEntry: {
+        ...config, availableYears, defaultYear: resolveDefaultRecapYear(availableYears, now),
+        isEntryVisible: availableYears.length > 0 && isRecapWindowActive(config, now),
+      },
     };
     return c.json(response);
   });

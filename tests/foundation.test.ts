@@ -56,6 +56,14 @@ describe("foundation", () => {
       timezone: siteConfig.timezone, phase: siteConfig.phase, defaultTheme: siteConfig.defaultTheme,
       streamerUid: siteConfig.streamerUid, streamerRoomId: siteConfig.streamerRoomId,
       disclaimer: siteConfig.disclaimer, repositoryUrl: siteConfig.repositoryUrl,
+      recapEntry: {
+        visibilityMode: "window",
+        windowStart: "12-15",
+        windowEnd: "01-15",
+        isEntryVisible: false,
+        defaultYear: expect.any(Number),
+        availableYears: [],
+      },
     };
     for (const bindings of [{ db: test.db, sqlite: test.sqlite }, {}]) {
       const meta = await app.request("/api/public/meta", undefined, bindings);

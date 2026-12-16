@@ -7,6 +7,7 @@ import { AboutPage } from "@/web/pages/AboutPage";
 import { CreditsPage } from "@/web/pages/CreditsPage";
 import { FaqPage } from "@/web/pages/FaqPage";
 import { GamesPage } from "@/web/pages/GamesPage";
+import { RecapPage } from "@/web/pages/RecapPage";
 import { SearchPage } from "@/web/pages/SearchPage";
 import { StreamsPage } from "@/web/pages/StreamsPage";
 import { WorkDetailPage } from "@/web/pages/WorkDetailPage";
@@ -90,6 +91,8 @@ export function App() {
         <Route path="search" element={<LegacySearchRedirect />} />
         <Route path="works/:slug" element={<WorkDetailPage />} />
         <Route path="streams" element={<StreamsPage />} />
+        <Route path="recap" element={<RecapPage />} />
+        <Route path="recap/:year" element={<RecapPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="credits" element={<CreditsPage />} />
         <Route path="faq" element={<FaqPage />} />

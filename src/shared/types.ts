@@ -230,6 +230,23 @@ export interface ImageCachePruneResultDto {
   freedBytes: number;
   stats: ImageCacheStatsDto;
 }
+export type RecapVisibilityMode = "window" | "always" | "hidden";
+export interface RecapEntryConfig {
+  visibilityMode: RecapVisibilityMode;
+  windowStart: string;
+  windowEnd: string;
+}
+export interface RecapEntryConfigResponse {
+  config: RecapEntryConfig;
+  customized: boolean;
+  updatedAt: string | null;
+}
+export interface PublicRecapEntryMeta extends RecapEntryConfig {
+  isEntryVisible: boolean;
+  defaultYear: number;
+  availableYears: number[];
+}
+
 export interface SiteProfileConfig {
   name: string;
   subtitle: string;
@@ -241,4 +258,120 @@ export interface SiteProfileConfig {
   repositoryUrl: string;
 }
 export interface SiteProfileResponse { config: SiteProfileConfig; customized: boolean; updatedAt: string | null }
-export interface PublicMetaResponse extends SiteProfileConfig { timezone: string; phase: string }
+export interface PublicMetaResponse extends SiteProfileConfig {
+  timezone: string;
+  phase: string;
+  recapEntry: PublicRecapEntryMeta;
+}
+
+export interface RecapStreamRef {
+  id: string;
+  streamDate: string;
+  startTime: string;
+  durationSec: number;
+  title: string;
+}
+export interface RecapRecordItem {
+  durationSec: number;
+  label: string;
+  streams: RecapStreamRef[];
+}
+export interface RecapStreakRecord {
+  days: number;
+  startDate: string;
+  endDate: string;
+}
+export interface RecapContentMixItem {
+  key: string;
+  label: string;
+  kind: "category" | "tag";
+  streamCount: number;
+  sharePct: number;
+}
+export interface RecapMonthlySegment {
+  workId: string;
+  slug: string | null;
+  title: string;
+  category: WorkCategory | null;
+  coverUrl: string | null;
+  posterUrl: string | null;
+  colorSlot: number;
+  durationSec: number;
+  streamCount: number;
+  yearSharePct: number;
+  monthSharePct: number;
+}
+export interface RecapMonthlyItem {
+  month: number;
+  streamCount: number;
+  totalDurationSec: number;
+  yearSharePct: number;
+  segments: RecapMonthlySegment[];
+  topTags: string[];
+  highlightStream: RecapStreamRef | null;
+}
+export interface RecapScheduleStats {
+  byHour: Array<{ hour: number; count: number }>;
+  byWeekday: Array<{ weekday: number; label: string; count: number; totalDurationSec: number }>;
+  peakHour: number | null;
+  peakWeekday: number | null;
+  latestEndStream: (RecapStreamRef & { endTimeLabel: string }) | null;
+}
+export interface RecapWorkItem {
+  id: string;
+  slug: string;
+  title: string;
+  category: WorkCategory;
+  status: WorkStatus;
+  coverUrl: string | null;
+  posterUrl: string | null;
+  currentEpisode: number;
+  totalEpisodes: number | null;
+  progressSummary: string | null;
+  streamCount: number;
+  estimatedDurationSec: number;
+  monthlyCounts: number[];
+  colorSlot: number | null;
+}
+export interface RecapOverview {
+  totalStreams: number;
+  totalDurationSec: number;
+  avgDurationSec: number;
+  activeDays: number;
+  uniqueGamesCount: number;
+  uniqueWatchCount: number;
+  prevYear: {
+    year: number;
+    totalStreams: number;
+    totalDurationSec: number;
+    streamsDeltaPct: number | null;
+    durationDeltaPct: number | null;
+  } | null;
+  records: {
+    longestStream: RecapRecordItem | null;
+    longestCalendarDay: RecapRecordItem | null;
+    longestSliding24h: RecapRecordItem | null;
+    longestStreak: RecapStreakRecord | null;
+  };
+}
+export interface PublicRecapResponse {
+  year: number;
+  availableYears: number[];
+  generatedAt: string;
+  overview: RecapOverview;
+  contentMix: RecapContentMixItem[];
+  featuredWorksLegend: Array<{
+    workId: string;
+    slug: string;
+    title: string;
+    category: WorkCategory;
+    coverUrl: string | null;
+    colorSlot: number;
+    streamCount: number;
+    estimatedDurationSec: number;
+  }>;
+  monthly: RecapMonthlyItem[];
+  schedule: RecapScheduleStats;
+  topGames: RecapWorkItem[];
+  watchWorks: RecapWorkItem[];
+}

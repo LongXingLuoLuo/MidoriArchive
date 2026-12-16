@@ -410,7 +410,19 @@ it("publishes updated site identity, inherits it in the default about page and r
     expect(await response.json()).toEqual({ ok: true, config, customized, updatedAt: customized ? expect.any(String) : null });
     const meta = await app.request("/api/public/meta", undefined, test.bindings);
     expect(meta.status).toBe(200);
-    expect(await meta.json()).toEqual({ ...config, timezone: siteConfig.timezone, phase: siteConfig.phase });
+    expect(await meta.json()).toEqual({
+      ...config,
+      timezone: siteConfig.timezone,
+      phase: siteConfig.phase,
+      recapEntry: {
+        visibilityMode: "window",
+        windowStart: "12-15",
+        windowEnd: "01-15",
+        isEntryVisible: false,
+        defaultYear: expect.any(Number),
+        availableYears: [],
+      },
+    });
     expect(await getAboutPageConfig(test.db)).toMatchObject({
       customized: false, updatedAt: null,
       config: {

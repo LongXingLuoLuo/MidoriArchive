@@ -25,6 +25,7 @@ import {
   Settings,
   Shield,
   ShieldBan,
+  Sparkles,
   Sun,
   UserCog,
   type LucideIcon,
@@ -68,6 +69,11 @@ const PUBLIC_NAV_ITEMS: readonly NavItem[] = [
   { to: "/watch", label: "影音", icon: Film, end: false },
   { to: "/games", label: "游戏", icon: Gamepad2, end: false },
   { to: "/streams", label: "直播记录", icon: CalendarDays, end: false },
+];
+
+const PUBLIC_NAV_WITH_RECAP: readonly NavItem[] = [
+  ...PUBLIC_NAV_ITEMS,
+  { to: "/recap", label: "年度回顾", icon: Sparkles, end: false },
 ];
 
 const ADMIN_PRIMARY_NAV_ITEMS: readonly NavItem[] = [
@@ -436,7 +442,10 @@ function LayoutShellInner() {
   const isPublicMoreActive = isAboutActive || isCreditsActive || isFaqActive;
   const isAdminMoreActive = Boolean(activeAdminMoreItem);
 
-  const primaryNavItems = isAdminRoute ? adminPrimaryItems : PUBLIC_NAV_ITEMS;
+  const publicNavItems = siteMeta.recapEntry?.isEntryVisible
+    ? PUBLIC_NAV_WITH_RECAP
+    : PUBLIC_NAV_ITEMS;
+  const primaryNavItems = isAdminRoute ? adminPrimaryItems : publicNavItems;
   const isMoreActive = isAdminRoute ? isAdminMoreActive : isPublicMoreActive;
   const showNav = !isAdminRoute || Boolean(adminUser);
 
@@ -807,6 +816,10 @@ function LayoutShellInner() {
           <footer className="mt-auto">
             <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3 text-center text-[11px] text-ink-muted/75">
               非官方粉丝索引 · 仅提供 B 站原稿外链
+              <span aria-hidden="true"> · </span>
+              <Link to="/recap" className="ui-focus-ring underline-offset-2 hover:text-ink hover:underline">
+                年度回顾
+              </Link>
             </div>
           </footer>
 

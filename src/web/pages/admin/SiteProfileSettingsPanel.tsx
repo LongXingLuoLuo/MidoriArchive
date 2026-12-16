@@ -1,21 +1,38 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Globe, Loader2, Moon, RotateCcw, Sun } from "lucide-react";
-import type { SiteProfileConfig, SiteProfileResponse, ThemeId } from "@/shared/types";
+import { Globe, Loader2, Moon, RotateCcw, Sparkles, Sun } from "lucide-react";
+import type {
+  RecapEntryConfig,
+  RecapEntryConfigResponse,
+  SiteProfileConfig,
+  SiteProfileResponse,
+  ThemeId,
+} from "@/shared/types";
 import {
   getSiteProfileConfig,
   resetSiteProfileConfig,
   updateSiteProfileConfig,
 } from "@/web/api/admin";
+import { isRecapMonthDay } from "@/web/api/public";
+import {
+  fetchRecapEntryConfig,
+  resetRecapEntryConfig,
+  updateRecapEntryConfig,
+} from "@/web/api/recap";
 import { AdminConfirmDialog, AdminStateView } from "@/web/components/admin";
 import {
   Badge,
   Button,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
   Textarea,
   toast,
 } from "@/web/components/ui";
-import { refreshSiteMeta } from "@/web/hooks/useSiteMeta";
+import { refreshSiteMeta, useSiteMeta } from "@/web/hooks/useSiteMeta";
 import { cn } from "@/web/lib/utils";
 import {
   extractErrorMessage,
@@ -43,11 +60,223 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+const RECAP_DATE_FIELDS = [
+  { key: "windowStart", label: "窗口开始日期", placeholder: "12-15" },
+  { key: "windowEnd", label: "窗口结束日期", placeholder: "01-15" },
+] as const;
+
+function RecapEntrySettingsCard({ onDirtyChange }: SiteProfileSettingsPanelProps) {
+  const { recapEntry } = useSiteMeta();
+  const [data, setData] = useState<RecapEntryConfigResponse | null>(null);
+  const [form, setForm] = useState<RecapEntryConfig | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [validateDates, setValidateDates] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [pending, setPending] = useState<"save" | "reset" | null>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoadError(null);
+    try {
+      const response = await fetchRecapEntryConfig(signal);
+      if (signal?.aborted) return;
+      setData(response);
+      setForm(response.config);
+    } catch (err) {
+      if (!signal?.aborted && !isAbortError(err)) {
+        setLoadError(extractErrorMessage(err));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const isDirty = Boolean(data && form && (
+    form.visibilityMode !== data.config.visibilityMode ||
+    form.windowStart !== data.config.windowStart ||
+    form.windowEnd !== data.config.windowEnd
+  ));
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+
+  const commit = async (action: "save" | "reset", config: RecapEntryConfig) => {
+    if (pending) return;
+    setPending(action);
+    try {
+      const response = action === "reset"
+        ? await resetRecapEntryConfig()
+        : await updateRecapEntryConfig(config);
+      setData(response);
+      setForm(response.config);
+      setValidateDates(false);
+      setConfirmReset(false);
+      await refreshSiteMeta();
+      toast.success(action === "reset" ? "已恢复年度回顾入口默认设置" : "年度回顾入口设置已保存");
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!form || !isDirty || pending) return;
+    setValidateDates(true);
+    if (RECAP_DATE_FIELDS.some(({ key }) => !isRecapMonthDay(form[key]))) return;
+    void commit("save", form);
+  };
+
+  return (
+    <section className="min-w-0 overflow-hidden rounded-card border border-line bg-surface">
+      <div className="space-y-1 border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Sparkles className="size-4 shrink-0 text-ink-secondary" strokeWidth={1.75} aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-ink">年度回顾入口显示</h2>
+          {data && (
+            <Badge variant={recapEntry.isEntryVisible ? "accent" : "default"}>
+              {recapEntry.isEntryVisible ? "顶部导航已显示" : "顶部导航已隐藏"}
+            </Badge>
+          )}
+        </div>
+        <p className="text-xs text-ink-muted">
+          窗口期外仅隐藏顶部导航入口，直接访问 <code>/recap</code> 或使用页脚入口依然可用。
+        </p>
+      </div>
+      {data && form ? (
+        <>
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="space-y-2 px-5 py-4">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                <div className="min-w-0 space-y-1">
+                  <label htmlFor="recap-visibility" className="block text-xs font-medium text-ink-secondary">
+                    显示模式
+                  </label>
+                  <Select
+                    value={form.visibilityMode}
+                    disabled={pending !== null}
+                    onValueChange={(visibilityMode: RecapEntryConfig["visibilityMode"]) =>
+                      setForm({ ...form, visibilityMode })
+                    }
+                  >
+                    <SelectTrigger id="recap-visibility" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="window">按时间窗口自动显示</SelectItem>
+                      <SelectItem value="always">始终显示</SelectItem>
+                      <SelectItem value="hidden">始终隐藏</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {RECAP_DATE_FIELDS.map(({ key, label, placeholder }) => {
+                  const id = `recap-${key}`;
+                  const invalid = validateDates && !isRecapMonthDay(form[key]);
+                  return (
+                    <div key={key} className="min-w-0 space-y-1">
+                      <label htmlFor={id} className="block text-xs font-medium text-ink-secondary">
+                        {label}（MM-DD）
+                      </label>
+                      <Input
+                        id={id}
+                        className="font-mono tabular-nums"
+                        value={form[key]}
+                        placeholder={placeholder}
+                        maxLength={5}
+                        spellCheck={false}
+                        disabled={pending !== null}
+                        aria-invalid={invalid}
+                        aria-describedby={invalid ? `${id}-error recap-window-hint` : "recap-window-hint"}
+                        onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+                      />
+                      {invalid && (
+                        <p id={`${id}-error`} className="text-xs text-status-danger" role="alert">
+                          请输入有效的 MM-DD 日期
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <p id="recap-window-hint" className="text-xs text-ink-muted">
+                支持跨年窗口，如 12-15 至 01-15（北京时间）
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/30 px-5 py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={pending !== null || !data.customized}
+                onClick={() => setConfirmReset(true)}
+              >
+                <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                恢复默认
+              </Button>
+              <Button type="submit" size="sm" disabled={!isDirty || pending !== null}>
+                {pending === "save" && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                保存设置
+              </Button>
+            </div>
+          </form>
+          <AdminConfirmDialog
+            open={confirmReset}
+            onOpenChange={setConfirmReset}
+            title="恢复年度回顾入口默认设置？"
+            description="显示模式将恢复为按时间窗口自动显示，窗口为 12-15 至 01-15（北京时间）。"
+            confirmLabel="恢复默认"
+            variant="default"
+            busy={pending === "reset"}
+            onConfirm={() => commit("reset", form)}
+          />
+        </>
+      ) : loadError ? (
+        <AdminStateView
+          variant="error"
+          title="加载年度回顾入口设置失败"
+          message={loadError}
+          retryLabel="重新加载"
+          onRetry={() => void load()}
+        />
+      ) : (
+        <div aria-busy="true" className="grid grid-cols-1 gap-3.5 px-5 py-4 sm:grid-cols-3">
+          {RECAP_DATE_FIELDS.map(({ key }) => <Skeleton key={key} className="h-12 w-full" />)}
+          <Skeleton className="h-12 w-full" />
+        </div>
+      )}
+    </section>
+  );
+}
+
 export interface SiteProfileSettingsPanelProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function SiteProfileSettingsPanel({
+export function SiteProfileSettingsPanel({ onDirtyChange }: SiteProfileSettingsPanelProps) {
+  const [profileDirty, setProfileDirty] = useState(false);
+  const [recapDirty, setRecapDirty] = useState(false);
+  const isDirty = profileDirty || recapDirty;
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+
+  return (
+    <div className="space-y-4">
+      <SiteProfileCard onDirtyChange={setProfileDirty} />
+      <RecapEntrySettingsCard onDirtyChange={setRecapDirty} />
+    </div>
+  );
+}
+
+function SiteProfileCard({
   onDirtyChange,
 }: SiteProfileSettingsPanelProps) {
   const [data, setData] = useState<SiteProfileResponse | null>(null);

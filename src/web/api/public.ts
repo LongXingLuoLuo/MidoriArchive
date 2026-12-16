@@ -3,6 +3,7 @@ import { DEFAULT_ABOUT_PAGE_CONFIG, getWorkStatusLabel, siteConfig } from "@/con
 import type {
   PublicAboutDto,
   PublicMetaResponse,
+  PublicRecapEntryMeta,
   PublicStreamDetailDto,
   PublicStreamListResponse,
   PublicWorkDetailDto,
@@ -158,6 +159,22 @@ export async function fetchPublicStreamDetail(
   return payload.item;
 }
 
+const FALLBACK_RECAP_ENTRY: PublicRecapEntryMeta = {
+  visibilityMode: "window",
+  windowStart: "12-15",
+  windowEnd: "01-15",
+  isEntryVisible: false,
+  defaultYear: new Date().getFullYear(),
+  availableYears: [],
+};
+
+export function isRecapMonthDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{2}-\d{2}$/.test(value)) return false;
+  const [month, day] = value.split("-").map(Number);
+  return month >= 1 && month <= 12 && day >= 1 &&
+    day <= new Date(Date.UTC(2000, month, 0)).getUTCDate();
+}
+
 export const FALLBACK_PUBLIC_META: PublicMetaResponse = {
   name: siteConfig.name,
   subtitle: siteConfig.subtitle,
@@ -169,6 +186,7 @@ export const FALLBACK_PUBLIC_META: PublicMetaResponse = {
   repositoryUrl: siteConfig.repositoryUrl,
   timezone: siteConfig.timezone,
   phase: siteConfig.phase,
+  recapEntry: FALLBACK_RECAP_ENTRY,
 };
 
 export async function fetchPublicMeta(
@@ -178,7 +196,25 @@ export async function fetchPublicMeta(
     "/api/public/meta",
     signal,
   );
+  const recap = payload.recapEntry;
+  const mode = recap?.visibilityMode;
   return {
+    recapEntry: {
+      visibilityMode: mode === "always" || mode === "hidden" ? mode : "window",
+      windowStart: isRecapMonthDay(recap?.windowStart)
+        ? recap.windowStart
+        : FALLBACK_RECAP_ENTRY.windowStart,
+      windowEnd: isRecapMonthDay(recap?.windowEnd)
+        ? recap.windowEnd
+        : FALLBACK_RECAP_ENTRY.windowEnd,
+      isEntryVisible: recap?.isEntryVisible === true,
+      defaultYear: recap && Number.isInteger(recap.defaultYear)
+        ? recap.defaultYear
+        : FALLBACK_RECAP_ENTRY.defaultYear,
+      availableYears: Array.isArray(recap?.availableYears)
+        ? recap.availableYears.filter(Number.isInteger)
+        : FALLBACK_RECAP_ENTRY.availableYears,
+    },
     name:
       typeof payload.name === "string" && payload.name.trim()
         ? payload.name
