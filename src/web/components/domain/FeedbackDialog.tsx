@@ -105,6 +105,7 @@ export interface FeedbackDialogProps {
   context: FeedbackContext;
   initialTab?: "submit" | "receipts";
   defaultType?: Exclude<SuggestionType, "site_feedback">;
+  defaultSiteTopic?: SuggestionTopic;
 }
 
 type FeedbackTab = "submit" | "receipts";
@@ -175,7 +176,7 @@ const SITE_TOPICS: ReadonlyArray<{
   {
     value: "other",
     label: "其他反馈",
-    hint: "常规建议与协作联系",
+    hint: "常规建议、协作联系或 UP 主隐藏/移除外链申请",
   },
 ];
 
@@ -381,6 +382,7 @@ export function FeedbackDialog({
   context,
   initialTab = "submit",
   defaultType,
+  defaultSiteTopic,
 }: FeedbackDialogProps) {
   const idPrefix = useId();
   const { theme } = useTheme();
@@ -441,7 +443,9 @@ export function FeedbackDialog({
   const [correctionReason, setCorrectionReason] = useState("");
 
   // site_feedback state
-  const [siteTopic, setSiteTopic] = useState<SuggestionTopic>("missing_stream");
+  const [siteTopic, setSiteTopic] = useState<SuggestionTopic>(
+    defaultSiteTopic ?? "missing_stream",
+  );
   const [siteStreamDate, setSiteStreamDate] = useState("");
   const [siteSummary, setSiteSummary] = useState("");
 
@@ -641,7 +645,7 @@ export function FeedbackDialog({
       setChapterBvid(preferredVideo?.bvid ?? "");
       setCorrectionField(STREAM_CORRECTION_FIELDS[0]);
     } else {
-      setSiteTopic(SUGGESTION_TOPIC_VALUES[0]);
+      setSiteTopic(defaultSiteTopic ?? SUGGESTION_TOPIC_VALUES[0]);
     }
 
     setAddSourceBvid("");
@@ -662,7 +666,7 @@ export function FeedbackDialog({
     setUseMathFallback(false);
     setTurnstileToken("");
     setChallengeAnswer("");
-  }, [open, contextKey, initialTab, defaultType]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, contextKey, initialTab, defaultType, defaultSiteTopic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-refresh receipts when switching to or opening the receipts tab
   useEffect(() => {
