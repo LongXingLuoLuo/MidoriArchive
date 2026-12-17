@@ -1,61 +1,173 @@
 /* ============================================================================
  * MidoriArchive Annual Recap — 专属图表色槽、杂志质感与交互动效
  * ----------------------------------------------------------------------------
- * 1. 所有 8+1 堆叠柱状图色槽按亮色（默认暖奶油）与 [data-theme="dark"] 分别定义，
+ * 1. 所有 10+1 堆叠柱状图色槽按亮色（默认暖奶油）与 [data-theme="dark"] 分别定义，
  *    采用莫兰迪 / 编辑部出版物低饱和高区分度色系，与明前抹茶主色自然协调。
  * 2. 全部动画尊重 prefers-reduced-motion: reduce。
  * ========================================================================== */
 
 :root,
 [data-theme="light"] {
-  /* 堆叠柱状图底部「其他作品 / 杂谈」轻盈低对比柔灰与极淡斜纹 (colorSlot = -1) */
-  --recap-slot-other: color-mix(in srgb, var(--border-strong) 55%, var(--bg-surface-muted));
-  --recap-slot-other-bg: color-mix(in srgb, var(--bg-surface-muted) 82%, transparent);
-  --recap-slot-other-stripe: color-mix(in srgb, var(--border-strong) 48%, transparent);
-  --recap-slot-other-hover: color-mix(in srgb, var(--border-strong) 68%, var(--bg-surface-muted));
+  /* 堆叠柱状图底部「其他作品与日常」— 清透浅石板灰蓝实色基底 (colorSlot = -1) */
+  --recap-slot-other: #C0CCD6;
+  --recap-slot-other-hover: #AAB8C5;
+  --recap-slot-other-fg: #3A342C;
 
-  /* 8 个主力作品色槽 (colorSlot = 0..7) — 亮色编辑部色盘 */
-  --recap-slot-0: #1D8263; /* 抹茶青绿 */
-  --recap-slot-1: #C97A42; /* 暖陶橘褐 */
-  --recap-slot-2: #3F769E; /* 霁青灰蓝 */
-  --recap-slot-3: #B55B6E; /* 胭脂豆沙 */
-  --recap-slot-4: #7A67A8; /* 藕荷淡紫 */
-  --recap-slot-5: #B8933A; /* 姜黄琥珀 */
-  --recap-slot-6: #4A8B8B; /* 黛绿青瓷 */
-  --recap-slot-7: #8E6D53; /* 胡桃暖棕 */
+  /* 10 个主力作品色槽 (colorSlot = 0..9) — 明快纯净、色相清晰拉开 */
+  --recap-slot-0: #169C72; /* 明前翡翠绿 */
+  --recap-slot-1: #E56B2D; /* 活力暖橘 */
+  --recap-slot-2: #2B7CD3; /* 清澈钴蓝 */
+  --recap-slot-3: #D9466E; /* 洋红莓果 */
+  --recap-slot-4: #7C5CE6; /* 明朗紫罗兰 */
+  --recap-slot-5: #D49412; /* 鎏金琥珀 */
+  --recap-slot-6: #0D9E9D; /* 清透青碧 */
+  --recap-slot-7: #B55436; /* 赤陶赭红 */
+  --recap-slot-8: #6E9E2A; /* 青苔橄榄 */
+  --recap-slot-9: #AF4696; /* 桑葚梅紫 */
+  --recap-slot-on-color: #FFFDF9;
+
+  /* 年度内容与主题分布圆环 — 暖调低饱和专属色盘 */
+  --recap-mix-0: #2E8568; /* 温润抹茶绿 */
+  --recap-mix-1: #C67D52; /* 暖焦糖陶土 */
+  --recap-mix-2: #587FA1; /* 柔雾青灰蓝 */
+  --recap-mix-3: #B76E7D; /* 烟粉豆沙 */
+  --recap-mix-4: #BFA04C; /* 暖麦芽赭黄 */
+  --recap-mix-other: #CFC7BA; /* 暖亚麻浅灰 */
+
+  /* 4 个无作品「日常形态」色槽 (colorSlot = 0..3) — 柔和底色 + 细腻 45° 同色系斜纹材质 */
+  --recap-tag-slot-0: #3A8C7B; /* 青黛松绿 */
+  --recap-tag-slot-1: #BE7442; /* 焦糖肉桂 */
+  --recap-tag-slot-2: #4A77A8; /* 雾岚钢蓝 */
+  --recap-tag-slot-3: #A35F82; /* 梅紫烟霞 */
+
+  --recap-tag-bg-0: color-mix(in srgb, var(--recap-tag-slot-0) 22%, var(--bg-canvas));
+  --recap-tag-bg-1: color-mix(in srgb, var(--recap-tag-slot-1) 22%, var(--bg-canvas));
+  --recap-tag-bg-2: color-mix(in srgb, var(--recap-tag-slot-2) 22%, var(--bg-canvas));
+  --recap-tag-bg-3: color-mix(in srgb, var(--recap-tag-slot-3) 22%, var(--bg-canvas));
+
+  --recap-tag-stripe-0: color-mix(in srgb, var(--recap-tag-slot-0) 70%, var(--bg-surface));
+  --recap-tag-stripe-1: color-mix(in srgb, var(--recap-tag-slot-1) 70%, var(--bg-surface));
+  --recap-tag-stripe-2: color-mix(in srgb, var(--recap-tag-slot-2) 70%, var(--bg-surface));
+  --recap-tag-stripe-3: color-mix(in srgb, var(--recap-tag-slot-3) 70%, var(--bg-surface));
+
+  --recap-tag-swatch-border: color-mix(in srgb, var(--border-strong) 62%, transparent);
+
+  /* 柱状图整列光柱、焦点描边与极淡背景氛围 */
+  --recap-col-highlight: color-mix(in srgb, var(--accent-primary) 7%, var(--bg-surface-muted));
+  --recap-seg-focus-stroke: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  --recap-plot-ambient-top: transparent;
+  --recap-quarter-line: color-mix(in srgb, var(--border-strong) 34%, transparent);
 
   /* 玻璃态年份切换条与浮层 */
   --recap-glass-bg: color-mix(in srgb, var(--bg-surface) 84%, transparent);
   --recap-glass-border: color-mix(in srgb, var(--border-strong) 72%, transparent);
   --recap-hero-tint: color-mix(in srgb, var(--accent-soft) 52%, var(--bg-surface));
-  --recap-grid-line: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  --recap-grid-line: color-mix(in srgb, var(--border-strong) 56%, transparent);
   --recap-highlight-ring: color-mix(in srgb, var(--accent-primary) 26%, transparent);
   --recap-bar-muted: color-mix(in srgb, var(--border-strong) 48%, transparent);
+
+  /* 年度作品海报墙 / 中轴时间轴 / 档案弹层专属语义变量（亮色） */
+  --recap-axis-line: color-mix(in srgb, var(--border-strong) 78%, transparent);
+  --recap-poster-scrim-strong: color-mix(in srgb, var(--media-badge-bg) 92%, transparent);
+  --recap-poster-scrim-mid: color-mix(in srgb, var(--media-badge-bg) 52%, transparent);
+  --recap-poster-pill-bg: color-mix(in srgb, var(--media-badge-bg) 78%, transparent);
+  --recap-poster-pill-border: var(--media-badge-border);
+  --recap-poster-track-bg: color-mix(in srgb, var(--media-badge-fg) 22%, transparent);
+  --recap-bookcover-bg: color-mix(in srgb, var(--bg-surface-muted) 92%, var(--bg-surface));
+  --recap-bookcover-border: color-mix(in srgb, var(--border-strong) 68%, transparent);
+  --recap-bookcover-pill-bg: color-mix(in srgb, var(--bg-surface) 84%, transparent);
+  --recap-bookcover-track-bg: color-mix(in srgb, var(--border-strong) 36%, transparent);
+  --recap-modal-hero-scrim-bottom: color-mix(in srgb, var(--media-badge-bg) 95%, transparent);
+  --recap-modal-hero-scrim-mid: color-mix(in srgb, var(--media-badge-bg) 56%, transparent);
+  --recap-modal-hero-scrim-top: color-mix(in srgb, var(--media-badge-bg) 22%, transparent);
+
+  /* 年度主力游戏榜 · 编辑部舞台与无框榜单行（亮色） */
+  --recap-top1-bg: color-mix(in srgb, var(--bg-surface) 74%, var(--bg-canvas));
+  --recap-top1-bg-hover: color-mix(in srgb, var(--bg-surface) 94%, var(--bg-canvas));
+  --recap-top1-border: color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  --recap-row-hover-bg: color-mix(in srgb, var(--bg-surface) 62%, transparent);
+  --recap-ratio-track: color-mix(in srgb, var(--border-strong) 28%, transparent);
 }
 
 [data-theme="dark"] {
-  /* 暗色主题底部「其他作品 / 杂谈」轻盈低对比石板灰与极淡斜纹 (colorSlot = -1) */
-  --recap-slot-other: color-mix(in srgb, var(--border-strong) 58%, var(--bg-surface-elevated));
-  --recap-slot-other-bg: color-mix(in srgb, var(--bg-surface-elevated) 55%, transparent);
-  --recap-slot-other-stripe: color-mix(in srgb, var(--border-strong) 45%, transparent);
-  --recap-slot-other-hover: color-mix(in srgb, var(--border-strong) 72%, var(--bg-surface-elevated));
+  /* 暗色主题底部「其他作品与日常」— 沉稳通透石板灰蓝实色基底 (colorSlot = -1) */
+  --recap-slot-other: #5C6D7E;
+  --recap-slot-other-hover: #6E8194;
+  --recap-slot-other-fg: #E9E4DB;
 
-  /* 8 个主力作品色槽 (colorSlot = 0..7) — 暗色低眩光高对比色盘 */
-  --recap-slot-0: #42C598; /* 清透薄荷 */
-  --recap-slot-1: #E0935A; /* 暖杏陶橙 */
-  --recap-slot-2: #629FD0; /* 晴岚天青 */
-  --recap-slot-3: #D97B8E; /* 干枯玫瑰 */
-  --recap-slot-4: #A28ED4; /* 烟紫丁香 */
-  --recap-slot-5: #D8B458; /* 暖金麦穗 */
-  --recap-slot-6: #5FB3B3; /* 青碧玉色 */
-  --recap-slot-7: #B58E6E; /* 焙茶浅棕 */
+  /* 10 个主力作品色槽 (colorSlot = 0..9) — 清亮通透不刺眼 */
+  --recap-slot-0: #2FD19B; /* 清透翡翠 */
+  --recap-slot-1: #F2884B; /* 明快橘橙 */
+  --recap-slot-2: #52A5F7; /* 晴岚钴蓝 */
+  --recap-slot-3: #F06A90; /* 明媚玫瑰 */
+  --recap-slot-4: #A287F5; /* 柔和紫晶 */
+  --recap-slot-5: #ECBA44; /* 暖金麦穗 */
+  --recap-slot-6: #33C6C2; /* 青碧玉色 */
+  --recap-slot-7: #DA7F5C; /* 暖陶浅棕 */
+  --recap-slot-8: #94C64E; /* 嫩苔青绿 */
+  --recap-slot-9: #D874C0; /* 柔雾梅紫 */
+  --recap-slot-on-color: #141210;
+
+  /* 年度内容与主题分布圆环 — 暗色暖调低饱和专属色盘 */
+  --recap-mix-0: #4AB893;
+  --recap-mix-1: #D69168;
+  --recap-mix-2: #729CC0;
+  --recap-mix-3: #CE8696;
+  --recap-mix-4: #D0B264;
+  --recap-mix-other: #5A5650;
+
+  /* 4 个无作品「日常形态」色槽 (colorSlot = 0..3) — 暗色柔和底 + 细腻 45° 同色斜纹 */
+  --recap-tag-slot-0: #5EB59E; /* 柔雾薄荷 */
+  --recap-tag-slot-1: #D9976C; /* 柔焙肉桂 */
+  --recap-tag-slot-2: #76A4D4; /* 暮岚钢蓝 */
+  --recap-tag-slot-3: #C986A8; /* 暮霞烟粉 */
+
+  --recap-tag-bg-0: color-mix(in srgb, var(--recap-tag-slot-0) 20%, var(--bg-canvas));
+  --recap-tag-bg-1: color-mix(in srgb, var(--recap-tag-slot-1) 20%, var(--bg-canvas));
+  --recap-tag-bg-2: color-mix(in srgb, var(--recap-tag-slot-2) 20%, var(--bg-canvas));
+  --recap-tag-bg-3: color-mix(in srgb, var(--recap-tag-slot-3) 20%, var(--bg-canvas));
+
+  --recap-tag-stripe-0: color-mix(in srgb, var(--recap-tag-slot-0) 64%, var(--bg-surface));
+  --recap-tag-stripe-1: color-mix(in srgb, var(--recap-tag-slot-1) 64%, var(--bg-surface));
+  --recap-tag-stripe-2: color-mix(in srgb, var(--recap-tag-slot-2) 64%, var(--bg-surface));
+  --recap-tag-stripe-3: color-mix(in srgb, var(--recap-tag-slot-3) 64%, var(--bg-surface));
+
+  --recap-tag-swatch-border: color-mix(in srgb, var(--border-strong) 68%, transparent);
+
+  /* 柱状图整列光柱、焦点描边与极淡背景氛围 */
+  --recap-col-highlight: rgba(255, 248, 238, 0.068);
+  --recap-seg-focus-stroke: rgba(255, 252, 245, 0.36);
+  --recap-plot-ambient-top: transparent;
+  --recap-quarter-line: rgba(255, 244, 224, 0.07);
 
   --recap-glass-bg: color-mix(in srgb, var(--bg-surface-elevated) 82%, transparent);
   --recap-glass-border: color-mix(in srgb, var(--border-strong) 82%, transparent);
   --recap-hero-tint: color-mix(in srgb, var(--accent-soft) 36%, var(--bg-surface));
-  --recap-grid-line: color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  --recap-grid-line: color-mix(in srgb, var(--border-strong) 62%, transparent);
   --recap-highlight-ring: color-mix(in srgb, var(--accent-primary) 34%, transparent);
   --recap-bar-muted: color-mix(in srgb, var(--border-strong) 54%, transparent);
+
+  /* 年度作品海报墙 / 中轴时间轴 / 档案弹层专属语义变量（暗色） */
+  --recap-axis-line: color-mix(in srgb, var(--border-strong) 84%, transparent);
+  --recap-poster-scrim-strong: color-mix(in srgb, var(--media-badge-bg) 94%, transparent);
+  --recap-poster-scrim-mid: color-mix(in srgb, var(--media-badge-bg) 58%, transparent);
+  --recap-poster-pill-bg: color-mix(in srgb, var(--media-badge-bg) 82%, transparent);
+  --recap-poster-pill-border: var(--media-badge-border);
+  --recap-poster-track-bg: color-mix(in srgb, var(--media-badge-fg) 18%, transparent);
+  --recap-bookcover-bg: color-mix(in srgb, var(--bg-surface-elevated) 88%, var(--bg-surface));
+  --recap-bookcover-border: color-mix(in srgb, var(--border-strong) 76%, transparent);
+  --recap-bookcover-pill-bg: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  --recap-bookcover-track-bg: color-mix(in srgb, var(--border-strong) 44%, transparent);
+  --recap-modal-hero-scrim-bottom: color-mix(in srgb, var(--media-badge-bg) 95%, transparent);
+  --recap-modal-hero-scrim-mid: color-mix(in srgb, var(--media-badge-bg) 56%, transparent);
+  --recap-modal-hero-scrim-top: color-mix(in srgb, var(--media-badge-bg) 22%, transparent);
+
+  /* 年度主力游戏榜 · 编辑部舞台与无框榜单行（暗色） */
+  --recap-top1-bg: color-mix(in srgb, var(--bg-surface) 62%, var(--bg-canvas));
+  --recap-top1-bg-hover: color-mix(in srgb, var(--bg-surface-elevated) 72%, var(--bg-surface));
+  --recap-top1-border: color-mix(in srgb, var(--border-subtle) 88%, transparent);
+  --recap-row-hover-bg: color-mix(in srgb, var(--bg-surface) 58%, transparent);
+  --recap-ratio-track: color-mix(in srgb, var(--border-strong) 38%, transparent);
 }
 
 /* 顶部极细阅读进度条 */
@@ -119,23 +231,21 @@
   opacity: 1;
 }
 
-/* 横向进度条进入视口平滑展开 */
-.recap-hbar-fill {
-  transform-origin: 0 50%;
-  transform: scaleX(0);
-  transition: transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
-  transition-delay: var(--recap-bar-delay, 0ms);
-}
-
-.recap-hbar-fill[data-visible="true"] {
-  transform: scaleX(1);
-}
-
 /* SVG 色块悬停高亮与其余柔化 */
 .recap-chart-seg {
+  outline: none;
   transition:
-    opacity 180ms ease-out,
-    filter 180ms ease-out;
+    opacity 160ms ease-out,
+    filter 160ms ease-out;
+}
+
+.recap-chart-seg:focus {
+  outline: none;
+}
+
+.recap-chart-seg:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
 }
 
 .recap-chart-seg[data-dimmed="true"] {
@@ -144,6 +254,210 @@
 
 .recap-chart-seg[data-highlighted="true"] {
   filter: brightness(1.06);
+}
+
+/* 整列光柱平滑显现 */
+.recap-col-beam {
+  transition: opacity 150ms ease-out;
+}
+
+/* Steam 式随动悬浮海报明细卡 */
+.recap-monthly-popover {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+  transition:
+    opacity 140ms ease-out,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 「其他」L 形无缝焦点画布（左列通高封面 + 右下明细区一体同色，亮暗双主题自然可读） */
+.recap-other-l-canvas {
+  background: color-mix(in srgb, var(--recap-slot-other) 18%, var(--bg-surface));
+}
+
+[data-theme="dark"] .recap-other-l-canvas {
+  background: color-mix(in srgb, var(--recap-slot-other) 24%, var(--bg-surface));
+}
+
+/* 「其他」L 形左列竖向错落小封面 */
+.recap-other-stack-card {
+  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
+  box-shadow: var(--shadow-card);
+}
+
+/* 底部迷你封面索引项 */
+.recap-mini-index-btn {
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease-out,
+    color 150ms ease-out,
+    background-color 150ms ease-out;
+}
+
+.recap-mini-index-btn:hover {
+  transform: translateY(-1.5px);
+}
+
+/* 底部单排纯海报封面廊 */
+.recap-gallery-item {
+  position: relative;
+  outline: none;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out,
+    filter 180ms ease-out;
+}
+
+.recap-gallery-item:hover,
+.recap-gallery-item:focus-visible {
+  z-index: 20;
+  transform: translateY(-4px);
+}
+
+.recap-gallery-item[data-locked="true"] {
+  z-index: 15;
+  transform: translateY(-3px);
+}
+
+.recap-gallery-item[data-dimmed="true"] {
+  opacity: 0.42;
+  filter: saturate(0.35);
+}
+
+.recap-gallery-item[data-dimmed="true"]:hover,
+.recap-gallery-item[data-dimmed="true"]:focus-visible {
+  opacity: 1;
+  filter: none;
+}
+
+.recap-gallery-poster {
+  box-shadow: var(--shadow-card);
+  transition:
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease-out;
+}
+
+.recap-gallery-item:hover .recap-gallery-poster,
+.recap-gallery-item:focus-visible .recap-gallery-poster {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--gallery-slot-color, var(--accent-primary)) 58%, transparent),
+    var(--shadow-popover);
+}
+
+.recap-gallery-item[data-locked="true"] .recap-gallery-poster {
+  box-shadow:
+    0 0 0 2px var(--gallery-slot-color, var(--accent-primary)),
+    0 0 0 4px color-mix(in srgb, var(--gallery-slot-color, var(--accent-primary)) 26%, transparent),
+    var(--shadow-popover);
+}
+
+.recap-gallery-item:focus-visible .recap-gallery-poster {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.recap-gallery-tooltip {
+  background: color-mix(in srgb, var(--media-badge-bg) 96%, transparent);
+  border: 1px solid var(--media-badge-border);
+  color: var(--media-badge-fg);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    opacity 140ms ease-out,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.recap-gallery-tooltip-arrow {
+  background: color-mix(in srgb, var(--media-badge-bg) 96%, transparent);
+  border-right: 1px solid var(--media-badge-border);
+  border-bottom: 1px solid var(--media-badge-border);
+}
+
+/* 年度内容与主题分布饼图：入场缩放与扇区联动 */
+.recap-pie-svg {
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.recap-pie-svg[data-visible="true"] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.recap-pie-slice {
+  transform: translate(0px, 0px);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out,
+    filter 180ms ease-out;
+  outline: none;
+}
+
+.recap-pie-slice[data-highlighted="true"] {
+  transform: translate(var(--pie-tx, 0px), var(--pie-ty, 0px));
+  filter: brightness(1.06);
+}
+
+.recap-pie-slice[data-dimmed="true"] {
+  opacity: 0.35;
+}
+
+.recap-pie-slice:focus-visible {
+  filter: brightness(1.08);
+}
+
+/* 圆环中心焦点数字柔和淡入 */
+@keyframes recap-center-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.recap-center-fade {
+  animation: recap-center-fade-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 年度内容与主题分布：点击翻彩蛋文案淡入微动效 */
+@keyframes recap-story-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.recap-story-fade {
+  animation: recap-story-fade-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 年度内容与主题分布：克制版层叠抽卡海报 */
+.recap-mix-poster {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@media (min-width: 640px) {
+  .recap-mix-poster {
+    transform: translate3d(var(--poster-tx, 0px), var(--poster-ty, 0px), 0)
+      rotate(var(--poster-rot, 0deg))
+      scale(var(--poster-scale, 1));
+  }
 }
 
 /* 年份切换柔和过渡态 */
@@ -178,8 +492,469 @@
   letter-spacing: 0.08em;
 }
 
+/* ============================================================================
+ * 年度作品足迹 — 中轴时间轴 + 2:3 竖版海报卡 + 排版书封兜底
+ * ========================================================================== */
+
+.recap-timeline-spine {
+  background: linear-gradient(
+    to bottom,
+    var(--recap-axis-line) 0%,
+    var(--recap-axis-line) calc(100% - 36px),
+    transparent 100%
+  );
+}
+
+.recap-poster-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  outline: none;
+}
+
+.recap-poster-card:hover,
+.recap-poster-card:focus-within,
+.recap-poster-card:focus-visible {
+  z-index: 30;
+}
+
+.recap-poster-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-muted);
+  transition:
+    border-color 180ms ease-out,
+    box-shadow 200ms ease-out;
+}
+
+.recap-poster-card:hover .recap-poster-frame {
+  border-color: var(--accent-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.recap-poster-card:focus-visible .recap-poster-frame {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* 顶部骑跨实心「YYYY 新坑」铭牌 */
+.recap-poster-new-plaque {
+  background: var(--accent-primary);
+  color: var(--accent-ink);
+  border: 1px solid color-mix(in srgb, var(--accent-ink) 22%, var(--accent-primary));
+  box-shadow: var(--shadow-card);
+}
+
+/* 底部骑跨高对比双格实体铭牌（时长 | 场次） */
+.recap-poster-plaque {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.recap-poster-plaque-session {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  border-left: 1px solid var(--border-subtle);
+}
+
+/* 网格视图高对比实体排名徽章 */
+.recap-poster-rank-solid {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+/* 悬停 / 聚焦高对比自定义 Tooltip 气泡 */
+.recap-poster-tooltip {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-drawer);
+}
+
+.recap-poster-tooltip-arrow {
+  background: var(--bg-surface-elevated);
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.recap-poster-session-pill {
+  background: var(--recap-poster-pill-bg);
+  border: 1px solid var(--recap-poster-pill-border);
+  color: var(--media-badge-fg);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.recap-poster-new-badge {
+  background: color-mix(in srgb, var(--accent-primary) 88%, var(--media-badge-bg));
+  border: 1px solid color-mix(in srgb, var(--accent-ink) 20%, transparent);
+  color: var(--accent-ink);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.recap-poster-rank-top {
+  background: var(--accent-primary);
+  border: 1px solid color-mix(in srgb, var(--accent-ink) 22%, var(--accent-primary));
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-card);
+}
+
+/* 无图作品 2:3 编辑部「排版书封」兜底 */
+.recap-poster-bookcover {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--poster-accent, var(--accent-primary)) 13%, var(--recap-bookcover-bg)) 0%,
+    color-mix(in srgb, var(--poster-accent, var(--accent-primary)) 5%, var(--recap-bookcover-bg)) 52%,
+    var(--recap-bookcover-bg) 100%
+  );
+}
+
+.recap-poster-bookcover-rule {
+  background: linear-gradient(
+    to right,
+    var(--poster-accent, var(--accent-primary)),
+    color-mix(in srgb, var(--poster-accent, var(--accent-primary)) 25%, transparent)
+  );
+}
+
+.recap-poster-bookcover-pill {
+  background: var(--recap-bookcover-pill-bg);
+  border: 1px solid var(--recap-bookcover-border);
+  color: var(--text-secondary);
+}
+
+/* 单作品年度档案弹层有图 Hero 影院护底渐变（亮/暗双主题统一高对比暗底，顶部近透明展示封面主体） */
+.recap-modal-hero-scrim {
+  background: linear-gradient(
+    to top,
+    var(--recap-modal-hero-scrim-bottom) 0%,
+    var(--recap-modal-hero-scrim-bottom) 24%,
+    var(--recap-modal-hero-scrim-mid) 62%,
+    var(--recap-modal-hero-scrim-top) 100%
+  );
+}
+
+.recap-modal-hero-pill {
+  background: var(--media-badge-bg);
+  border: 1px solid var(--media-badge-border);
+  color: var(--media-badge-fg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.recap-modal-hero-pill-btn {
+  background: var(--media-badge-bg);
+  border: 1px solid var(--media-badge-border);
+  color: var(--media-badge-fg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+
+.recap-modal-hero-pill-btn:hover {
+  background: var(--media-badge-bg-hover);
+  border-color: var(--media-badge-border-hover);
+}
+
+.recap-modal-hero-title {
+  color: var(--media-badge-fg);
+  text-shadow: var(--media-meta-shadow);
+}
+
+.recap-modal-hero-sub {
+  color: var(--media-meta-detail-fg);
+}
+
+.recap-modal-hero-fallback {
+  background: radial-gradient(
+    circle at 18% 15%,
+    color-mix(in srgb, var(--work-accent, var(--accent-primary)) 22%, var(--bg-surface-muted)) 0%,
+    color-mix(in srgb, var(--work-accent, var(--accent-primary)) 8%, var(--bg-surface)) 58%,
+    var(--bg-surface) 100%
+  );
+}
+
+/* 时间轴目标月份定位高亮（去卡片壳版本） */
+@keyframes recap-month-node-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--recap-highlight-ring);
+  }
+  45% {
+    box-shadow: 0 0 0 8px var(--recap-highlight-ring);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.recap-month-node-focused {
+  animation: recap-month-node-pulse 1500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 年度主力游戏榜 · Top 1 编辑部舞台与 Top 2–5 无框榜单行 */
+.recap-top1-stage {
+  background: var(--recap-top1-bg);
+  border: 1px solid var(--recap-top1-border);
+  transition:
+    background-color 200ms ease-out,
+    border-color 200ms ease-out;
+}
+
+.recap-top1-stage:hover {
+  background: var(--recap-top1-bg-hover);
+  border-color: var(--border-accent);
+}
+
+.recap-rank-row {
+  background: transparent;
+  transition: background-color 180ms ease-out;
+}
+
+.recap-rank-row:hover {
+  background: var(--recap-row-hover-bg);
+}
+
+.recap-rank-ratio-track {
+  background: var(--recap-ratio-track);
+}
+
+/* 01 年度总览：高定出版物衬线标题栈（仅用于年度回顾大标题，不动正文无衬线界面） */
+.recap-hero-serif {
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
+  font-feature-settings: "tnum" 1, "zero" 0;
+}
+
+/* 01 年度总览：365/366 天全年开播微缩点阵 */
+.recap-heatmap-cell {
+  border-radius: 2.5px;
+  transition:
+    transform 120ms ease-out,
+    box-shadow 120ms ease-out,
+    filter 120ms ease-out;
+}
+
+.recap-heatmap-cell:hover {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  z-index: 5;
+}
+
+.recap-heatmap-cell:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+  z-index: 6;
+}
+
+.recap-heatmap-tooltip {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+/* ============================================================================
+ * 01 极简暖纸流光名牌 + 优雅斜体衬线大年份
+ * ========================================================================== */
+
+.recap-hero-year-serif {
+  font-family: "Cormorant Garamond", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  font-style: italic;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum" 1, "tnum" 1, "zero" 0;
+}
+
+@property --recap-plaque-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes recap-plaque-orbit {
+  to {
+    --recap-plaque-angle: 360deg;
+  }
+}
+
+@keyframes recap-plaque-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.recap-streamer-plaque {
+  --recap-plaque-sheen-color: color-mix(in srgb, var(--accent-soft) 68%, transparent);
+  --recap-plaque-ring: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  position: relative;
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 82%, transparent);
+  box-shadow:
+    var(--shadow-card),
+    inset 0 1px 0 color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms ease,
+    background-color 320ms ease,
+    box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] .recap-streamer-plaque {
+  --recap-plaque-sheen-color: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  --recap-plaque-ring: color-mix(in srgb, var(--accent-primary) 26%, transparent);
+}
+
+/* 沿名牌胶囊 1px 细边缓缓游走的抹茶绿流光环 */
+.recap-plaque-border-glow {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--recap-plaque-angle),
+    transparent 0deg,
+    transparent 230deg,
+    color-mix(in srgb, var(--accent-primary) 72%, transparent) 295deg,
+    var(--accent-primary) 330deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 380ms ease;
+}
+
+.recap-streamer-plaque:hover,
+.recap-streamer-plaque:focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--border-accent) 72%, var(--border-strong));
+  background: var(--bg-surface);
+  box-shadow:
+    var(--shadow-popover),
+    0 0 0 3px var(--recap-plaque-ring);
+}
+
+.recap-streamer-plaque:hover .recap-plaque-border-glow,
+.recap-streamer-plaque:focus-visible .recap-plaque-border-glow {
+  opacity: 1;
+  animation: recap-plaque-orbit 3.6s linear infinite;
+}
+
+.recap-streamer-plaque:active {
+  transform: translateY(0px) scale(0.99);
+}
+
+.recap-plaque-sheen {
+  position: absolute;
+  inset: -10%;
+  width: 44%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--recap-plaque-sheen-color) 50%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.recap-streamer-plaque:hover .recap-plaque-sheen,
+.recap-streamer-plaque:focus-visible .recap-plaque-sheen {
+  animation: recap-plaque-sheen 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.recap-plaque-avatar {
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms ease,
+    box-shadow 440ms ease;
+}
+
+.recap-streamer-plaque:hover .recap-plaque-avatar,
+.recap-streamer-plaque:focus-visible .recap-plaque-avatar {
+  transform: scale(1.055);
+  border-color: var(--border-accent);
+  box-shadow: 0 0 0 2.5px var(--recap-plaque-ring);
+}
+
+.recap-plaque-name {
+  transition: color 300ms ease;
+}
+
+.recap-streamer-plaque:hover .recap-plaque-name,
+.recap-streamer-plaque:focus-visible .recap-plaque-name {
+  color: var(--accent-primary);
+}
+
 /* 尊重系统减弱动态偏好 */
 @media (prefers-reduced-motion: reduce) {
+  .recap-plaque-border-glow,
+  .recap-streamer-plaque,
+  .recap-plaque-avatar,
+  .recap-plaque-name {
+    transition: none;
+  }
+
+  .recap-plaque-border-glow,
+  .recap-plaque-sheen {
+    animation: none;
+  }
+
+  .recap-streamer-plaque:hover,
+  .recap-streamer-plaque:focus-visible,
+  .recap-streamer-plaque:active,
+  .recap-streamer-plaque:hover .recap-plaque-avatar,
+  .recap-streamer-plaque:focus-visible .recap-plaque-avatar {
+    transform: none;
+  }
+
+  .recap-heatmap-cell {
+    transition: none;
+  }
+
+  .recap-heatmap-cell:hover {
+    transform: none;
+  }
+
+  .recap-top1-stage,
+  .recap-rank-row {
+    transition: none;
+  }
+  .recap-poster-frame {
+    transition: none;
+  }
+
+  .recap-month-node-focused {
+    animation: none;
+  }
   .recap-progress-bar {
     transition: none;
   }
@@ -198,13 +973,43 @@
     transition: none;
   }
 
-  .recap-hbar-fill,
-  .recap-hbar-fill[data-visible="true"] {
+  .recap-chart-seg,
+  .recap-col-beam,
+  .recap-monthly-popover,
+  .recap-mini-index-btn,
+  .recap-gallery-item,
+  .recap-gallery-poster,
+  .recap-gallery-tooltip {
+    transition: none;
+  }
+
+  .recap-mini-index-btn:hover,
+  .recap-gallery-item:hover,
+  .recap-gallery-item:focus-visible,
+  .recap-gallery-item[data-locked="true"] {
+    transform: none;
+  }
+
+  .recap-pie-svg,
+  .recap-pie-svg[data-visible="true"] {
+    opacity: 1;
     transform: none;
     transition: none;
   }
 
-  .recap-chart-seg {
+  .recap-pie-slice,
+  .recap-pie-slice[data-highlighted="true"] {
+    transform: none;
+    transition: none;
+  }
+
+  .recap-story-fade,
+  .recap-center-fade {
+    animation: none;
+  }
+
+  .recap-mix-poster {
+    transform: none;
     transition: none;
   }
 

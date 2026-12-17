@@ -106,7 +106,7 @@ export const toBlocklistEntryDto = (row: typeof blocklist.$inferSelect): Blockli
 export const toStreamSummaryDto = (row: typeof streams.$inferSelect): StreamSummaryDto => ({
   id: row.id, streamDate: row.streamDate, startTime: row.startTime, durationSec: row.durationSec,
   title: row.title, quickTags: strings(row.quickTagsJson), externalLiveId: row.externalLiveId,
-  status: row.status as StreamSummaryDto["status"], createdAt: row.createdAt, updatedAt: row.updatedAt,
+  status: row.status as StreamSummaryDto["status"], autoPublished: Boolean(row.autoPublished), createdAt: row.createdAt, updatedAt: row.updatedAt,
 });
 export function toStreamVideoDto(row: typeof streamVideos.$inferSelect): StreamVideoDto {
   const { pagesJson, workAnchorsJson, chapterNotesJson, ...rest } = row;

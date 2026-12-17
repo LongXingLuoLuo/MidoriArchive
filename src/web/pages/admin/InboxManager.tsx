@@ -122,7 +122,8 @@ Activity,
 Archive,
 Check,
 Plus,
-RotateCcw
+RotateCcw,
+Sparkles
 } from "lucide-react";
 
 const STATUS_TABS: readonly { value: StreamStatus; label: string }[] = [
@@ -955,6 +956,7 @@ export function InboxManager() {
   }, [searchParams, setSearchParams]);
 
   const [statusTab, setStatusTab] = useState<StreamStatus>("draft");
+  const [autoPublishedOnly, setAutoPublishedOnly] = useState(false);
   const [quickTagFilter, setQuickTagFilter] = useState("");
   const [dateRange, setDateRange] = useState<DateRangeValue>(EMPTY_DATE_RANGE);
   const [searchInput, setSearchInput] = useState("");
@@ -1069,6 +1071,8 @@ export function InboxManager() {
           quickTag: quickTagFilter,
           dateFrom: dateRange.from || undefined,
           dateTo: dateRange.to || undefined,
+          autoPublished:
+            statusTab === "published" && autoPublishedOnly ? true : undefined,
           page,
           pageSize: PAGE_SIZE,
         },
@@ -1097,6 +1101,7 @@ export function InboxManager() {
     }
   }, [
     statusTab,
+    autoPublishedOnly,
     debouncedQuery,
     quickTagFilter,
     dateRange.from,
@@ -1231,6 +1236,7 @@ export function InboxManager() {
     setDebouncedQuery("");
     setQuickTagFilter("");
     setDateRange(EMPTY_DATE_RANGE);
+    setAutoPublishedOnly(false);
     setPage(1);
   };
 
@@ -1703,7 +1709,11 @@ export function InboxManager() {
   );
 
   const hasFilters = Boolean(
-    searchInput.trim() || quickTagFilter || dateRange.from || dateRange.to,
+    searchInput.trim() ||
+      quickTagFilter ||
+      dateRange.from ||
+      dateRange.to ||
+      (statusTab === "published" && autoPublishedOnly),
   );
 
   return (
@@ -1809,6 +1819,9 @@ export function InboxManager() {
                     onClick={() => {
                       if (statusTab !== tab.value) {
                         setStatusTab(tab.value);
+                        if (tab.value !== "published" && autoPublishedOnly) {
+                          setAutoPublishedOnly(false);
+                        }
                         setPage(1);
                       }
                     }}
@@ -1929,6 +1942,32 @@ export function InboxManager() {
               }
               className="border-transparent bg-surface-muted/75 shadow-none hover:border-transparent hover:bg-surface-muted"
             />
+
+            {/* 已发布视图下：仅看自动发布快捷筛选 */}
+            {statusTab === "published" ? (
+              <button
+                type="button"
+                aria-pressed={autoPublishedOnly}
+                onClick={() => {
+                  setAutoPublishedOnly((prev) => !prev);
+                  setPage(1);
+                }}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,border-color,color] duration-150",
+                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                  autoPublishedOnly
+                    ? "border-line bg-accent-soft text-accent-soft-text"
+                    : "border-transparent bg-surface-muted/75 text-ink-secondary hover:bg-surface-muted hover:text-ink",
+                )}
+              >
+                <Sparkles
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>仅看自动发布</span>
+              </button>
+            ) : null}
           </div>
         }
       />

@@ -3,6 +3,8 @@ import { Globe, Loader2, Moon, RotateCcw, Sparkles, Sun } from "lucide-react";
 import type {
   RecapEntryConfig,
   RecapEntryConfigResponse,
+  RecapRecordsConfig,
+  RecapRecordsConfigResponse,
   SiteProfileConfig,
   SiteProfileResponse,
   ThemeId,
@@ -15,8 +17,11 @@ import {
 import { isRecapMonthDay } from "@/web/api/public";
 import {
   fetchRecapEntryConfig,
+  fetchRecapRecordsConfig,
   resetRecapEntryConfig,
+  resetRecapRecordsConfig,
   updateRecapEntryConfig,
+  updateRecapRecordsConfig,
 } from "@/web/api/recap";
 import { AdminConfirmDialog, AdminStateView } from "@/web/components/admin";
 import {
@@ -254,6 +259,197 @@ function RecapEntrySettingsCard({ onDirtyChange }: SiteProfileSettingsPanelProps
   );
 }
 
+const RECAP_RECORDS_FIELDS = [
+  {
+    key: "dayCutoffHour",
+    label: "作息日切线（小时）",
+    max: 12,
+    hint: "例如 8 表示 08:00 至次日 08:00 记为同一直播作息日，用于计算最晚下播与最晚开播",
+  },
+  {
+    key: "mergeGapMin",
+    label: "重开合并阈值（分钟）",
+    max: 360,
+    hint: "相邻两场间隔不超过该时长视为同轮断流/换区重开，不计入最晚开播与最短休整间隔；设为 0 表示不合并",
+  },
+] as const;
+
+function toRecapRecordsForm(config: RecapRecordsConfig) {
+  return {
+    dayCutoffHour: String(config.dayCutoffHour),
+    mergeGapMin: String(config.mergeGapMin),
+  };
+}
+
+function RecapRecordsSettingsCard({ onDirtyChange }: SiteProfileSettingsPanelProps) {
+  const [data, setData] = useState<RecapRecordsConfigResponse | null>(null);
+  const [form, setForm] = useState<ReturnType<typeof toRecapRecordsForm> | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [validateFields, setValidateFields] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [pending, setPending] = useState<"save" | "reset" | null>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoadError(null);
+    try {
+      const response = await fetchRecapRecordsConfig(signal);
+      if (signal?.aborted) return;
+      setData(response);
+      setForm(toRecapRecordsForm(response.config));
+    } catch (err) {
+      if (!signal?.aborted && !isAbortError(err)) {
+        setLoadError(extractErrorMessage(err));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const isDirty = Boolean(data && form && RECAP_RECORDS_FIELDS.some(
+    ({ key }) => form[key] !== String(data.config[key]),
+  ));
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+
+  const commit = async (config?: RecapRecordsConfig) => {
+    if (pending) return;
+    setPending(config ? "save" : "reset");
+    try {
+      const response = config
+        ? await updateRecapRecordsConfig(config)
+        : await resetRecapRecordsConfig();
+      setData(response);
+      setForm(toRecapRecordsForm(response.config));
+      setValidateFields(false);
+      setConfirmReset(false);
+      toast.success(config ? "年度回顾统计口径已保存" : "已恢复年度回顾默认统计口径");
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!form || !isDirty || pending) return;
+    setValidateFields(true);
+    const invalidInput = event.currentTarget.querySelector<HTMLInputElement>("input:invalid");
+    if (invalidInput) {
+      invalidInput.focus();
+      return;
+    }
+    void commit({
+      dayCutoffHour: Number(form.dayCutoffHour),
+      mergeGapMin: Number(form.mergeGapMin),
+    });
+  };
+
+  return (
+    <section className="min-w-0 overflow-hidden rounded-card border border-line bg-surface">
+      <div className="space-y-1 border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Sparkles className="size-4 shrink-0 text-ink-secondary" strokeWidth={1.75} aria-hidden="true" />
+          <h2 id="recap-records-heading" className="text-sm font-semibold text-ink">年度回顾最肝统计口径</h2>
+          {data && (
+            <Badge variant={data.customized ? "accent" : "default"}>
+              {data.customized ? "已自定义" : "默认值"}
+            </Badge>
+          )}
+        </div>
+      </div>
+      {data && form ? (
+        <>
+          <form aria-labelledby="recap-records-heading" onSubmit={handleSubmit} noValidate>
+            <div className="grid grid-cols-1 gap-3.5 px-5 py-4 sm:grid-cols-2">
+              {RECAP_RECORDS_FIELDS.map(({ key, label, max, hint }) => {
+                const id = `recap-records-${key}`;
+                const value = Number(form[key]);
+                const invalid = validateFields && (
+                  form[key] === "" || !Number.isInteger(value) || value < 0 || value > max
+                );
+                return (
+                  <div key={key} className="min-w-0 space-y-1">
+                    <label htmlFor={id} className="block text-xs font-medium text-ink-secondary">
+                      {label}
+                    </label>
+                    <Input
+                      id={id}
+                      name={key}
+                      type="number"
+                      min={0}
+                      max={max}
+                      step={1}
+                      required
+                      className="font-mono tabular-nums"
+                      value={form[key]}
+                      disabled={pending !== null}
+                      aria-invalid={invalid}
+                      aria-describedby={invalid ? `${id}-hint ${id}-error` : `${id}-hint`}
+                      onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+                    />
+                    {invalid && (
+                      <p id={`${id}-error`} className="text-xs text-status-danger" role="alert">
+                        请输入 0 至 {max} 的整数
+                      </p>
+                    )}
+                    <p id={`${id}-hint`} className="text-xs text-ink-muted">{hint}</p>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/30 px-5 py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={pending !== null || !data.customized}
+                onClick={() => setConfirmReset(true)}
+              >
+                <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                恢复默认
+              </Button>
+              <Button type="submit" size="sm" disabled={!isDirty || pending !== null}>
+                {pending === "save" && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                保存设置
+              </Button>
+            </div>
+          </form>
+          <AdminConfirmDialog
+            open={confirmReset}
+            onOpenChange={setConfirmReset}
+            title="恢复年度回顾默认统计口径？"
+            description="作息日切线将恢复为 8 小时，重开合并阈值将恢复为 60 分钟。"
+            confirmLabel="恢复默认"
+            variant="default"
+            busy={pending === "reset"}
+            onConfirm={() => commit()}
+          />
+        </>
+      ) : loadError ? (
+        <AdminStateView
+          variant="error"
+          title="加载年度回顾统计口径失败"
+          message={loadError}
+          retryLabel="重新加载"
+          onRetry={() => void load()}
+        />
+      ) : (
+        <div aria-busy="true" className="grid grid-cols-1 gap-3.5 px-5 py-4 sm:grid-cols-2">
+          {RECAP_RECORDS_FIELDS.map(({ key }) => <Skeleton key={key} className="h-12 w-full" />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export interface SiteProfileSettingsPanelProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -261,7 +457,8 @@ export interface SiteProfileSettingsPanelProps {
 export function SiteProfileSettingsPanel({ onDirtyChange }: SiteProfileSettingsPanelProps) {
   const [profileDirty, setProfileDirty] = useState(false);
   const [recapDirty, setRecapDirty] = useState(false);
-  const isDirty = profileDirty || recapDirty;
+  const [recapRecordsDirty, setRecapRecordsDirty] = useState(false);
+  const isDirty = profileDirty || recapDirty || recapRecordsDirty;
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -272,6 +469,7 @@ export function SiteProfileSettingsPanel({ onDirtyChange }: SiteProfileSettingsP
     <div className="space-y-4">
       <SiteProfileCard onDirtyChange={setProfileDirty} />
       <RecapEntrySettingsCard onDirtyChange={setRecapDirty} />
+      <RecapRecordsSettingsCard onDirtyChange={setRecapRecordsDirty} />
     </div>
   );
 }

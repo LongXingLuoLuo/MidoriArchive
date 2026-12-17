@@ -23,6 +23,9 @@ export interface LlmPricingConfig {
 export interface ArchiveSyncSettingsView {
   enabled: boolean;
   disableClips: boolean;
+  autoPublishEnabled: boolean;
+  autoPublishDelayHours: number;
+  autoPublishAllowNewWorks: boolean;
   intervalMs: number;
   archiveLookbackDays: number;
   clipLookbackDays: number;
@@ -42,6 +45,9 @@ export interface ArchiveSyncSettingsView {
 export interface StoredArchiveSyncSettings {
   enabled?: boolean;
   disableClips?: boolean;
+  autoPublishEnabled?: boolean;
+  autoPublishDelayHours?: number;
+  autoPublishAllowNewWorks?: boolean;
   intervalMs?: number;
   archiveLookbackDays?: number;
   clipLookbackDays?: number;
@@ -80,6 +86,9 @@ export interface ArchiveSyncLlmMetrics {
 export const archiveSyncSettingsPatchSchema = z.object({
   enabled: z.boolean().optional(),
   disableClips: z.boolean().optional(),
+  autoPublishEnabled: z.boolean().optional(),
+  autoPublishDelayHours: z.number().int().min(0).max(72).optional(),
+  autoPublishAllowNewWorks: z.boolean().optional(),
   intervalMs: z.number().int().min(300_000).max(86_400_000).optional(),
   archiveLookbackDays: z.number().int().min(1).max(90).optional(),
   clipLookbackDays: z.number().int().min(1).max(30).optional(),
@@ -134,6 +143,9 @@ export async function resolveEffectiveArchiveSyncSettings(
   const runtime: ArchiveSyncConfig = {
     enabled: stored.enabled ?? base.enabled,
     disableClips: !CLIPS_ENABLED || (stored.disableClips ?? base.disableClips),
+    autoPublishEnabled: stored.autoPublishEnabled ?? base.autoPublishEnabled,
+    autoPublishDelayHours: stored.autoPublishDelayHours ?? base.autoPublishDelayHours,
+    autoPublishAllowNewWorks: stored.autoPublishAllowNewWorks ?? base.autoPublishAllowNewWorks,
     intervalMs: stored.intervalMs ?? base.intervalMs,
     archiveLookbackDays: stored.archiveLookbackDays ?? base.archiveLookbackDays,
     clipLookbackDays: stored.clipLookbackDays ?? base.clipLookbackDays,
@@ -161,6 +173,9 @@ export async function resolveEffectiveArchiveSyncSettings(
   const view: ArchiveSyncSettingsView = {
     enabled: runtime.enabled,
     disableClips: runtime.disableClips,
+    autoPublishEnabled: runtime.autoPublishEnabled,
+    autoPublishDelayHours: runtime.autoPublishDelayHours,
+    autoPublishAllowNewWorks: runtime.autoPublishAllowNewWorks,
     intervalMs: runtime.intervalMs,
     archiveLookbackDays: runtime.archiveLookbackDays,
     clipLookbackDays: runtime.clipLookbackDays,
@@ -190,6 +205,9 @@ export async function saveArchiveSyncSettings(
 
   if (patch.enabled !== undefined) next.enabled = patch.enabled;
   if (patch.disableClips !== undefined) next.disableClips = patch.disableClips;
+  if (patch.autoPublishEnabled !== undefined) next.autoPublishEnabled = patch.autoPublishEnabled;
+  if (patch.autoPublishDelayHours !== undefined) next.autoPublishDelayHours = patch.autoPublishDelayHours;
+  if (patch.autoPublishAllowNewWorks !== undefined) next.autoPublishAllowNewWorks = patch.autoPublishAllowNewWorks;
   if (patch.intervalMs !== undefined) next.intervalMs = patch.intervalMs;
   if (patch.archiveLookbackDays !== undefined) next.archiveLookbackDays = patch.archiveLookbackDays;
   if (patch.clipLookbackDays !== undefined) next.clipLookbackDays = patch.clipLookbackDays;

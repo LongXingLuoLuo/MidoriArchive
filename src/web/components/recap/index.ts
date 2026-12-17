@@ -12,10 +12,6 @@ export {
   type RecapTimelineSectionProps,
 } from "./RecapTimelineSection";
 export {
-  RecapScheduleSection,
-  type RecapScheduleSectionProps,
-} from "./RecapScheduleSection";
-export {
   RecapWorksShowcaseSection,
   type RecapWorksShowcaseSectionProps,
 } from "./RecapWorksShowcaseSection";
@@ -27,3 +23,7 @@ export {
   ScrollReveal,
   type RecapSectionAnchor,
 } from "./RecapMotion";
+export {
+  RecapShareDialog,
+  type RecapShareDialogProps,
+} from "./RecapShareDialog";

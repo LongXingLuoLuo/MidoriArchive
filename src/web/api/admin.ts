@@ -736,6 +736,7 @@ export async function listStreams(
     quickTag?: string;
     dateFrom?: string;
     dateTo?: string;
+    autoPublished?: boolean;
     page?: number;
     pageSize?: number;
   },
@@ -747,6 +748,7 @@ export async function listStreams(
     quickTag: params?.quickTag,
     dateFrom: params?.dateFrom,
     dateTo: params?.dateTo,
+    autoPublished: params?.autoPublished ? "1" : undefined,
     page: params?.page !== undefined ? String(params.page) : undefined,
     pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
   });
@@ -764,6 +766,7 @@ export async function listStreamsWithDetail(
     quickTag?: string;
     dateFrom?: string;
     dateTo?: string;
+    autoPublished?: boolean;
     page?: number;
     pageSize?: number;
   },
@@ -775,6 +778,7 @@ export async function listStreamsWithDetail(
     quickTag: params?.quickTag,
     dateFrom: params?.dateFrom,
     dateTo: params?.dateTo,
+    autoPublished: params?.autoPublished ? "1" : undefined,
     page: params?.page !== undefined ? String(params.page) : undefined,
     pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
     includeDetail: "1",
@@ -793,6 +797,7 @@ export async function listStreamsWithDetailAndCounts(
     quickTag?: string;
     dateFrom?: string;
     dateTo?: string;
+    autoPublished?: boolean;
     page?: number;
     pageSize?: number;
   },
@@ -804,6 +809,7 @@ export async function listStreamsWithDetailAndCounts(
     quickTag: params?.quickTag,
     dateFrom: params?.dateFrom,
     dateTo: params?.dateTo,
+    autoPublished: params?.autoPublished ? "1" : undefined,
     page: params?.page !== undefined ? String(params.page) : undefined,
     pageSize: params?.pageSize !== undefined ? String(params.pageSize) : undefined,
     includeDetail: "1",
@@ -1431,6 +1437,9 @@ export interface ArchiveSyncLlmPricingDto {
 export interface ArchiveSyncSettingsDto {
   enabled: boolean;
   disableClips: boolean;
+  autoPublishEnabled: boolean;
+  autoPublishDelayHours: number;
+  autoPublishAllowNewWorks: boolean;
   intervalMs: number;
   archiveLookbackDays: number;
   clipLookbackDays: number;
@@ -1450,6 +1459,9 @@ export interface ArchiveSyncSettingsDto {
 export interface ArchiveSyncSettingsPatchInput {
   enabled?: boolean;
   disableClips?: boolean;
+  autoPublishEnabled?: boolean;
+  autoPublishDelayHours?: number;
+  autoPublishAllowNewWorks?: boolean;
   intervalMs?: number;
   archiveLookbackDays?: number;
   clipLookbackDays?: number;

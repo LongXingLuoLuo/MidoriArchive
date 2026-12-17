@@ -4,10 +4,14 @@ import {
   ArrowUp,
   CalendarOff,
   RotateCcw,
-  Sparkles,
+  Share2,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
-import type { PublicRecapResponse, PublicStreamDetailDto } from "@/shared/types";
+import type {
+  PublicRecapResponse,
+  PublicStreamDetailDto,
+  RecapWorkItem,
+} from "@/shared/types";
 import {
   fetchPublicStreamDetail,
   isAbortError,
@@ -20,12 +24,22 @@ import {
   RecapContentMixSection,
   RecapHeroSection,
   RecapMonthlyChartSection,
-  RecapScheduleSection,
   RecapSectionNav,
+  RecapShareDialog,
   RecapTimelineSection,
   RecapWorksShowcaseSection,
   type RecapSectionAnchor,
 } from "@/web/components/recap";
+import {
+  buildRecapShareUrl,
+  type RecapShareContext,
+} from "@/web/components/recap/recapShareUtils";
+import type {
+  RecapDomainFilter,
+  RecapTimelineViewMode,
+} from "@/web/components/recap/RecapTimelineSection";
+import { RecapHeroTitle } from "@/web/components/recap/RecapHeroSection";
+import { RecapWorkArchiveModal } from "@/web/components/recap/RecapWorkArchiveModal";
 import "@/web/components/recap/recap.css";
 import { Button, Skeleton } from "@/web/components/ui";
 import { useSiteMeta } from "@/web/hooks/useSiteMeta";
@@ -45,39 +59,34 @@ function RecapPageSkeleton() {
   return (
     <div
       aria-label="正在加载年度报告"
-      className="max-w-5xl mx-auto px-3 sm:px-6 py-6 sm:py-9 space-y-8"
+      className="max-w-5xl mx-auto px-3 sm:px-6 py-6 sm:py-9 space-y-10"
     >
-      {/* 顶部年份条骨架 */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-9 w-64 rounded-pill" />
-      </div>
-
-      {/* Hero 大卡片骨架 */}
-      <div className="rounded-card border border-line bg-surface overflow-hidden shadow-card">
-        <div className="p-6 sm:p-8 border-b border-line space-y-3">
-          <Skeleton className="h-3.5 w-32" />
-          <Skeleton className="h-10 w-3/4 max-w-md" />
-          <Skeleton className="h-4 w-2/3 max-w-lg" />
+      {/* 01 无框开篇与全年点阵骨架 */}
+      <div className="pt-2 sm:pt-4 space-y-6">
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <Skeleton className="h-11 w-11 sm:h-13 sm:w-13 rounded-pill shrink-0" />
+            <Skeleton className="h-9 sm:h-11 w-64 sm:w-[420px]" />
+          </div>
+          <Skeleton className="h-5 w-full max-w-2xl" />
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-line">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="p-5 sm:p-6 space-y-2.5">
-              <Skeleton className="h-3.5 w-20" />
-              <Skeleton className="h-8 w-24" />
-              <Skeleton className="h-3.5 w-28" />
-            </div>
-          ))}
+        <div className="space-y-2.5 pt-2">
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-28 sm:h-32 w-full rounded-control" />
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-3 w-32" />
+          </div>
         </div>
       </div>
 
-      {/* 纪录卡骨架 */}
-      <div className="rounded-card border border-line bg-surface p-5 sm:p-6 space-y-4">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-8 w-44" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
+      {/* 纪录速记骨架 */}
+      <div className="space-y-4">
+        <Skeleton className="h-3.5 w-32" />
+        <div className="space-y-3">
+          <Skeleton className="h-5 w-4/5 max-w-2xl" />
+          <Skeleton className="h-5 w-3/4 max-w-xl" />
+          <Skeleton className="h-5 w-2/3 max-w-lg" />
         </div>
       </div>
 
@@ -109,9 +118,28 @@ export function RecapPage() {
   const [notFoundYear, setNotFoundYear] = useState<number | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
+  // 年度作品足迹视图与筛选状态（供 03 月度柱图联动与主力游戏快捷跳转）
+  const [timelineViewMode, setTimelineViewMode] =
+    useState<RecapTimelineViewMode>("timeline");
+  const [timelineDomainFilter, setTimelineDomainFilter] =
+    useState<RecapDomainFilter>("all");
+
+  // 分享海报弹窗状态
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
+
   // 月度时间轴高亮定位状态
   const [focusedMonth, setFocusedMonth] = useState<number | null>(null);
   const focusTimerRef = useRef<number | null>(null);
+
+  // 单作品年度档案浮层状态
+  const [activeWorkState, setActiveWorkState] = useState<{
+    workId: string;
+    list: RecapWorkItem[];
+  } | null>(null);
+  const suspendedWorkRef = useRef<{
+    workId: string;
+    list: RecapWorkItem[];
+  } | null>(null);
 
   // 单场直播详情弹窗状态（复用 StreamDetailDialog）
   const [activeStreamId, setActiveStreamId] = useState<string | null>(null);
@@ -231,6 +259,13 @@ export function RecapPage() {
     return () => controller.abort();
   }, [activeStreamId, streamReloadTick]);
 
+  // 切换年份时重置作品浮层与分享弹窗
+  useEffect(() => {
+    setActiveWorkState(null);
+    suspendedWorkRef.current = null;
+    setShareDialogOpen(false);
+  }, [requestedYear]);
+
   // 清理月份高亮定时器
   useEffect(() => {
     return () => {
@@ -249,16 +284,20 @@ export function RecapPage() {
   );
 
   const handleJumpToMonth = useCallback((month: number) => {
+    setTimelineViewMode("timeline");
     setFocusedMonth(month);
     if (focusTimerRef.current !== null) {
       window.clearTimeout(focusTimerRef.current);
     }
 
+    // 双帧等待，确保从网格视图切回时间轴后目标月份 DOM 已挂载
     window.requestAnimationFrame(() => {
-      const el = document.getElementById(`recap-month-${month}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById(`recap-month-${month}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
     });
 
     focusTimerRef.current = window.setTimeout(() => {
@@ -267,9 +306,70 @@ export function RecapPage() {
     }, 1800);
   }, []);
 
+  const handleViewAllGames = useCallback(() => {
+    setTimelineViewMode("grid");
+    setTimelineDomainFilter("game");
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById("recap-timeline");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }, []);
+
+  const handleOpenWork = useCallback(
+    (workId: string, list: RecapWorkItem[]) => {
+      suspendedWorkRef.current = null;
+      setActiveWorkState({ workId, list });
+    },
+    [],
+  );
+
+  const handleSelectWorkInModal = useCallback((workId: string) => {
+    setActiveWorkState((prev) => (prev ? { ...prev, workId } : null));
+  }, []);
+
   const handleOpenStream = useCallback((streamId: string) => {
+    suspendedWorkRef.current = null;
     setActiveStreamId(streamId);
   }, []);
+
+  const handleOpenStreamFromWork = useCallback(
+    (streamId: string) => {
+      if (activeWorkState) {
+        suspendedWorkRef.current = activeWorkState;
+        setActiveWorkState(null);
+      }
+      setActiveStreamId(streamId);
+    },
+    [activeWorkState],
+  );
+
+  const activeWork = useMemo(() => {
+    if (!activeWorkState) return null;
+    return (
+      activeWorkState.list.find((w) => w.id === activeWorkState.workId) ?? null
+    );
+  }, [activeWorkState]);
+
+  const handleOpenShare = useCallback(() => {
+    setShareDialogOpen(true);
+  }, []);
+
+  const shareContext = useMemo<RecapShareContext | null>(() => {
+    if (!data || data.overview.totalStreams === 0) return null;
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    return {
+      data,
+      siteName: siteMeta.name,
+      streamerName: siteMeta.streamerName,
+      shareUrl: buildRecapShareUrl(data.year, origin),
+    };
+  }, [data, siteMeta.name, siteMeta.streamerName]);
+
+  const gamesSectionIndex = "04";
+  const timelineSectionIndex = data && data.topGames.length > 0 ? "05" : "04";
 
   const sectionAnchors = useMemo<RecapSectionAnchor[]>(() => {
     if (!data || data.overview.totalStreams === 0) return [];
@@ -280,22 +380,16 @@ export function RecapPage() {
       list.push({ id: "recap-mix", index: "02", label: "内容分布" });
     }
     list.push({ id: "recap-monthly-chart", index: "03", label: "月度柱图" });
-    list.push({ id: "recap-timeline", index: "04", label: "月度时间轴" });
-    if (data.schedule.byHour.some((h) => h.count > 0)) {
-      list.push({ id: "recap-schedule", index: "05", label: "作息时段" });
-    }
     if (data.topGames.length > 0) {
-      list.push({ id: "recap-games", index: "06", label: "年度游戏" });
+      list.push({ id: "recap-games", index: gamesSectionIndex, label: "主力游戏" });
     }
-    if (data.watchWorks.length > 0) {
-      list.push({
-        id: "recap-watch",
-        index: data.topGames.length > 0 ? "07" : "06",
-        label: "年度影音",
-      });
-    }
+    list.push({
+      id: "recap-timeline",
+      index: timelineSectionIndex,
+      label: "作品足迹",
+    });
     return list;
-  }, [data]);
+  }, [data, gamesSectionIndex, timelineSectionIndex]);
 
   const isCurrentStreamDetail =
     Boolean(activeStreamId) && streamDetailState.streamId === activeStreamId;
@@ -384,7 +478,14 @@ export function RecapPage() {
   return (
     <>
       <ReadingProgressBar />
-      <RecapSectionNav sections={sectionAnchors} />
+      <RecapSectionNav
+        sections={sectionAnchors}
+        year={data.year}
+        availableYears={data.availableYears}
+        switching={switching}
+        onSelectYear={handleSelectYear}
+        onOpenShare={shareContext ? handleOpenShare : undefined}
+      />
 
       <div
         className={cn(
@@ -393,50 +494,16 @@ export function RecapPage() {
         )}
       >
         {isEmptyYear ? (
-          <div className="space-y-6">
-            {/* 保留顶部年份切换条 */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs text-ink-muted">
-                <Sparkles
-                  className="size-3.5 text-accent"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="font-mono uppercase tracking-wider recap-eyebrow">
-                  Annual Archive
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{siteMeta.streamerName}</span>
-              </div>
-
-              {data.availableYears.length > 0 && (
-                <div
-                  role="tablist"
-                  aria-label="选择年度报告年份"
-                  className="recap-glass-bar inline-flex self-start sm:self-auto w-fit max-w-full items-center gap-1 rounded-pill p-1 overflow-x-auto ui-scrollbar-none"
-                >
-                  {[...new Set([...data.availableYears, data.year])]
-                    .sort((a, b) => b - a)
-                    .map((y) => (
-                      <button
-                        key={y}
-                        type="button"
-                        role="tab"
-                        aria-selected={y === data.year}
-                        onClick={() => handleSelectYear(y)}
-                        className={cn(
-                          "shrink-0 rounded-pill px-3.5 py-1 text-xs sm:text-sm font-medium tabular-nums transition-colors cursor-pointer",
-                          y === data.year
-                            ? "bg-accent text-accent-ink shadow-card"
-                            : "text-ink-secondary hover:text-ink hover:bg-surface-muted/70",
-                        )}
-                      >
-                        {y}
-                      </button>
-                    ))}
-                </div>
-              )}
-            </div>
+          <div className="pt-2 sm:pt-4 space-y-8">
+            <RecapHeroTitle
+              year={data.year}
+              availableYears={data.availableYears}
+              streamerName={siteMeta.streamerName}
+              streamerUid={siteMeta.streamerUid}
+              streamerAvatarUrl={data.streamerAvatarUrl}
+              switching={switching}
+              onSelectYear={handleSelectYear}
+            />
 
             {/* 优雅空态 */}
             <div className="rounded-card border border-line bg-surface px-6 py-14 text-center space-y-3 shadow-card">
@@ -445,9 +512,9 @@ export function RecapPage() {
                 strokeWidth={1.6}
                 aria-hidden="true"
               />
-              <h1 className="text-lg font-semibold text-ink">
+              <h2 className="text-lg font-semibold text-ink">
                 {data.year} 年暂无公开直播档案
-              </h1>
+              </h2>
               <p className="text-xs sm:text-sm text-ink-secondary max-w-md mx-auto leading-relaxed">
                 当前年度尚未收录已发布的直播记录，你可以切换到其他有归档数据的年份查看完整回顾。
               </p>
@@ -469,21 +536,28 @@ export function RecapPage() {
           </div>
         ) : (
           <div className="space-y-12 sm:space-y-16">
-            {/* 01. Hero + 年份切换 + 核心统计 + 最肝纪录复合卡 */}
+            {/* 01. 无框年度总览开篇 + 全年开播点阵 + 最肝纪录速记 */}
             <RecapHeroSection
               year={data.year}
               availableYears={data.availableYears}
               streamerName={siteMeta.streamerName}
+              streamerUid={siteMeta.streamerUid}
+              streamerAvatarUrl={data.streamerAvatarUrl}
               overview={data.overview}
+              dailyActivity={data.dailyActivity}
               switching={switching}
               onSelectYear={handleSelectYear}
               onOpenStream={handleOpenStream}
+              onOpenShare={shareContext ? handleOpenShare : undefined}
             />
 
             {/* 02. 年度内容与主题分布 */}
             <RecapContentMixSection
               items={data.contentMix}
               totalStreams={data.overview.totalStreams}
+              works={[...data.topGames, ...data.watchWorks]}
+              monthly={data.monthly}
+              onOpenWork={handleOpenWork}
             />
 
             {/* 03. Steam 同款每月直播时间交互式堆叠柱状图 */}
@@ -491,31 +565,36 @@ export function RecapPage() {
               year={data.year}
               monthly={data.monthly}
               featuredWorksLegend={data.featuredWorksLegend}
+              featuredTagsLegend={data.featuredTagsLegend}
               onJumpToMonth={handleJumpToMonth}
             />
 
-            {/* 04. 年度月度时间轴 */}
-            <RecapTimelineSection
-              year={data.year}
-              monthly={data.monthly}
-              focusedMonth={focusedMonth}
-              onOpenStream={handleOpenStream}
-            />
-
-            {/* 05. 作息与开播时段分布 */}
-            <RecapScheduleSection
-              schedule={data.schedule}
-              onOpenStream={handleOpenStream}
-            />
-
-            {/* 06 & 07. 年度游戏盘点 + 年度影音海报墙 */}
+            {/* 04. 年度主力游戏 Top 5 深度榜 */}
             <RecapWorksShowcaseSection
+              index={gamesSectionIndex}
               year={data.year}
               topGames={data.topGames}
-              watchWorks={data.watchWorks}
+              onOpenWork={handleOpenWork}
+              onViewAllGames={handleViewAllGames}
             />
 
-            {/* 页脚落款与快速返回顶部 */}
+            {/* 年度作品足迹（有主力游戏时为 05，否则为 04）（压轴：中轴竖版海报时间轴 + 网格海报墙） */}
+            <RecapTimelineSection
+              index={timelineSectionIndex}
+              year={data.year}
+              monthly={data.monthly}
+              topGames={data.topGames}
+              watchWorks={data.watchWorks}
+              focusedMonth={focusedMonth}
+              viewMode={timelineViewMode}
+              onViewModeChange={setTimelineViewMode}
+              domainFilter={timelineDomainFilter}
+              onDomainFilterChange={setTimelineDomainFilter}
+              onOpenStream={handleOpenStream}
+              onOpenWork={handleOpenWork}
+            />
+
+            {/* 页脚落款（桌面宽屏由右侧浮动栏承载分享与回到顶部，窄屏在页脚提供轻量入口） */}
             <footer className="pt-6 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-ink-muted">
               <div className="space-y-0.5">
                 <p>
@@ -525,26 +604,62 @@ export function RecapPage() {
                   数据基于本站公开收录的已发布直播场次与作品关联统计，部分历史场次时长为估算值。
                 </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-                className="self-start sm:self-center gap-1.5"
-              >
-                <ArrowUp className="size-3.5" aria-hidden="true" />
-                <span>回到顶部</span>
-              </Button>
+              <div className="flex items-center gap-2 self-start sm:self-center min-[1360px]:hidden">
+                {shareContext && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenShare}
+                    className="gap-1.5"
+                  >
+                    <Share2 className="size-3.5" aria-hidden="true" />
+                    <span>分享</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                  className="gap-1.5"
+                >
+                  <ArrowUp className="size-3.5" aria-hidden="true" />
+                  <span>回到顶部</span>
+                </Button>
+              </div>
             </footer>
           </div>
         )}
       </div>
 
-      {/* 单场直播详情弹窗（复用站内标准件） */}
+      {/* 单作品年度档案浮层 */}
+      <RecapWorkArchiveModal
+        open={Boolean(activeWork)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setActiveWorkState(null);
+          }
+        }}
+        year={data.year}
+        work={activeWork}
+        worksList={activeWorkState?.list ?? []}
+        onSelectWork={handleSelectWorkInModal}
+        onOpenStream={handleOpenStreamFromWork}
+      />
+
+      {/* 单场直播详情弹窗（复用站内标准件，关闭后若由作品弹层触发则平滑回到作品弹层） */}
       <StreamDetailDialog
         open={Boolean(activeStreamId)}
         onOpenChange={(open) => {
-          if (!open) setActiveStreamId(null);
+          if (!open) {
+            setActiveStreamId(null);
+            if (suspendedWorkRef.current) {
+              const restored = suspendedWorkRef.current;
+              suspendedWorkRef.current = null;
+              setActiveWorkState(restored);
+            }
+          }
         }}
         detail={isCurrentStreamDetail ? streamDetailState.detail : null}
         loading={
@@ -553,6 +668,13 @@ export function RecapPage() {
         }
         error={isCurrentStreamDetail ? streamDetailState.error : null}
         onRetry={() => setStreamReloadTick((n) => n + 1)}
+      />
+
+      {/* 年度成绩单海报预览与导出弹窗 */}
+      <RecapShareDialog
+        open={shareDialogOpen && Boolean(shareContext)}
+        onOpenChange={setShareDialogOpen}
+        shareContext={shareContext}
       />
     </>
   );

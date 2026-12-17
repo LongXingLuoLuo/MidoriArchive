@@ -1,4 +1,8 @@
-import type { WorkCategory } from "@/shared/types";
+import type {
+  RecapMonthlySegment,
+  RecapMonthlySegmentKind,
+  WorkCategory,
+} from "@/shared/types";
 import { siteConfig } from "@/config/site.config";
 
 export const RECAP_MONTH_LABELS = [
@@ -47,15 +51,50 @@ export const RECAP_MONTH_EN = [
 ] as const;
 
 /**
- * 将后端下发的 colorSlot (-1 或 0..7) 映射为 CSS 语义色槽变量。
+ * 将后端下发的 colorSlot 映射为 CSS 语义色槽变量：
+ * - kind === "other" 或 colorSlot < 0 -> var(--recap-slot-other)
+ * - kind === "tag" -> var(--recap-tag-slot-0..3)
+ * - 默认 "work" -> var(--recap-slot-0..9)
  * 绝不在 TSX 中硬编码十六进制颜色。
  */
-export function resolveSlotColorVar(colorSlot: number | null | undefined): string {
-  if (typeof colorSlot !== "number" || !Number.isInteger(colorSlot) || colorSlot < 0) {
+export function resolveSlotColorVar(
+  colorSlot: number | null | undefined,
+  kind: RecapMonthlySegmentKind = "work",
+): string {
+  if (
+    kind === "other" ||
+    typeof colorSlot !== "number" ||
+    !Number.isInteger(colorSlot) ||
+    colorSlot < 0
+  ) {
     return "var(--recap-slot-other)";
   }
-  const slot = colorSlot % 8;
+  if (kind === "tag") {
+    const slot = colorSlot % 4;
+    return `var(--recap-tag-slot-${slot})`;
+  }
+  const slot = colorSlot % 10;
   return `var(--recap-slot-${slot})`;
+}
+
+/** 归一化日常形态色槽索引 (0..3) */
+export function resolveTagSlotIndex(colorSlot: number | null | undefined): number {
+  if (typeof colorSlot !== "number" || !Number.isInteger(colorSlot) || colorSlot < 0) {
+    return 0;
+  }
+  return colorSlot % 4;
+}
+
+/** 返回日常形态 45° 细斜纹色块 CSS 背景样式（与图表 SVG 材质一致，零硬编码色值） */
+export function resolveTagSwatchStyle(colorSlot: number | null | undefined): {
+  backgroundImage: string;
+  borderColor: string;
+} {
+  const slot = resolveTagSlotIndex(colorSlot);
+  return {
+    backgroundImage: `repeating-linear-gradient(-45deg, var(--recap-tag-bg-${slot}) 0px, var(--recap-tag-bg-${slot}) 2.5px, var(--recap-tag-stripe-${slot}) 2.5px, var(--recap-tag-stripe-${slot}) 4px)`,
+    borderColor: `var(--recap-tag-slot-${slot})`,
+  };
 }
 
 /** 将秒数格式化为可读中文时长，如 `142 小时 30 分` 或 `58 分钟` */
@@ -114,15 +153,40 @@ export function getCategoryLabel(category: WorkCategory | null | undefined): str
   return siteConfig.workCategories[category]?.label ?? "作品";
 }
 
-/** 格式化小时为 24 小时制时段标签，如 20 -> `20:00` */
-export function formatHourLabel(hour: number): string {
-  const normalized = ((Math.floor(hour) % 24) + 24) % 24;
-  return `${String(normalized).padStart(2, "0")}:00`;
+type SegmentKindInput = Pick<
+  RecapMonthlySegment,
+  "workId" | "colorSlot"
+> & {
+  kind?: RecapMonthlySegmentKind;
+};
+
+/** 判断某月分段是否为“其他作品与日常”聚合块 */
+export function isOtherSegment(seg: SegmentKindInput): boolean;
+export function isOtherSegment(workId: string, colorSlot: number): boolean;
+export function isOtherSegment(
+  segOrWorkId: SegmentKindInput | string,
+  colorSlot?: number,
+): boolean {
+  if (typeof segOrWorkId === "string") {
+    return segOrWorkId === "__other__" || (colorSlot ?? -1) < 0;
+  }
+  return (
+    segOrWorkId.kind === "other" ||
+    segOrWorkId.workId === "__other__" ||
+    segOrWorkId.colorSlot < 0
+  );
 }
 
-/** 判断某月分段是否为“其他 / 杂谈”聚合块 */
-export function isOtherSegment(workId: string, colorSlot: number): boolean {
-  return workId === "__other__" || colorSlot < 0;
+/** 判断某月分段是否为无作品“日常形态”标签段 */
+export function isTagSegment(seg: SegmentKindInput): boolean {
+  if (seg.kind !== undefined) return seg.kind === "tag";
+  return seg.workId.startsWith("tag:") && seg.colorSlot >= 0;
+}
+
+/** 判断某月分段是否为主力作品段 */
+export function isWorkSegment(seg: SegmentKindInput): boolean {
+  if (seg.kind !== undefined) return seg.kind === "work";
+  return !isOtherSegment(seg) && !isTagSegment(seg);
 }
 
 /**

@@ -115,6 +115,7 @@ const SERVER_STAT_LABELS: ReadonlyArray<{
   { key: "streamsCreated", label: "新建场次" },
   { key: "streamsUpdated", label: "更新场次" },
   { key: "streamsProtected", label: "已保护场次" },
+  { key: "streamsAutoPublished", label: "自动发布" },
   { key: "videosInserted", label: "新增录播" },
   { key: "videosUpdated", label: "更新录播" },
   { key: "videosSkippedBlocked", label: "屏蔽录播" },
@@ -175,6 +176,9 @@ function buildCompactRowSummary(
   if (stats) {
     if (stats.streamsCreated && stats.streamsCreated > 0) {
       parts.push(`新建 ${stats.streamsCreated} 场`);
+    }
+    if (stats.streamsAutoPublished && stats.streamsAutoPublished > 0) {
+      parts.push(`自动发布 ${stats.streamsAutoPublished} 场`);
     }
     const videoChanges =
       (stats.videosInserted ?? 0) + (stats.videosUpdated ?? 0);

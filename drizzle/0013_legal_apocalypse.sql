@@ -1,0 +1,1 @@
+ALTER TABLE `streams` ADD `auto_published` integer DEFAULT 0 NOT NULL;

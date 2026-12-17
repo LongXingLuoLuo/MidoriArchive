@@ -102,7 +102,7 @@ export interface WorkLookupConfig { providers: Record<WorkArtworkProvider, WorkP
 export interface WorkArtworkOption { url: string; provider: WorkArtworkProvider; label: string; width: number | null; height: number | null }
 export interface WorkArtworkLookupResult { landscapes: WorkArtworkOption[]; portraits: WorkArtworkOption[]; tmdbConfigured: boolean; igdbConfigured?: boolean; steamGridDbConfigured?: boolean; warnings: string[] }
 export type AdminRole = "owner" | "editor";
-export type AdminAuthMode = "bilibili-qr" | "one-time-code" | "emergency-password" | "dev-bypass";
+export type AdminAuthMode = "bilibili-qr" | "one-time-code" | "emergency-password" | "dev-bypass" | "system";
 export interface AdminUser { uid: string | null; name: string; avatarUrl: string | null; role: AdminRole; authMode: AdminAuthMode }
 export interface AdminUserRecordDto {
   uid: string; name: string; avatarUrl: string | null; role: AdminRole; isActive: boolean; isEnvOwner: boolean;
@@ -141,7 +141,7 @@ export interface BatchMarkIncompleteInput { items: Array<{ videoIds: string[]; i
 export interface BatchMarkIncompleteResponse { ok: true; updatedCount: number }
 export interface StreamVideoDto { id: string; streamId: string; bvid: string; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; partIndex: number | null; partLabel: string | null; sortOrder: number | null; isIncomplete: boolean; incompleteNote: string | null; availability: VideoAvailability; pages: VideoSourcePage[]; workAnchors: Record<string, WorkAnchor>; chapterNotes: ChapterNotes | null; lastCheckedAt: string | null; createdAt: string; updatedAt: string }
 export interface ClipDto { id: string; bvid: string; workId: string | null; streamId: string | null; title: string; uploaderUid: string | null; uploaderName: string; coverUrl: string | null; durationSec: number | null; pubDate: string | null; availability: VideoAvailability; lastCheckedAt?: string | null; createdAt: string; updatedAt: string }
-export interface StreamSummaryDto { id: string; streamDate: string; startTime: string | null; durationSec: number | null; title: string; quickTags: string[]; externalLiveId: string | null; status: StreamStatus; createdAt: string; updatedAt: string }
+export interface StreamSummaryDto { id: string; streamDate: string; startTime: string | null; durationSec: number | null; title: string; quickTags: string[]; externalLiveId: string | null; status: StreamStatus; autoPublished?: boolean; createdAt: string; updatedAt: string }
 export interface ClaimedIngestVideoDto { streamId: string; streamTitle: string; streamDate: string }
 export interface DanmakusLiveDto { liveId: string; title: string; streamDate: string; startTime: string; durationSec: number; startMs: number; stopMs: number; existingStreamId: string | null; source?: string; area?: string | null; coverUrl?: string | null; titleHistory?: Array<{ title: string; area?: string | null; at: number }> }
 export type LiveSessionDto = DanmakusLiveDto;
@@ -241,6 +241,15 @@ export interface RecapEntryConfigResponse {
   customized: boolean;
   updatedAt: string | null;
 }
+export interface RecapRecordsConfig {
+  dayCutoffHour: number;
+  mergeGapMin: number;
+}
+export interface RecapRecordsConfigResponse {
+  config: RecapRecordsConfig;
+  customized: boolean;
+  updatedAt: string | null;
+}
 export interface PublicRecapEntryMeta extends RecapEntryConfig {
   isEntryVisible: boolean;
   defaultYear: number;
@@ -281,14 +290,30 @@ export interface RecapStreakRecord {
   startDate: string;
   endDate: string;
 }
+export interface RecapClockRecord {
+  clock: string;
+  effectiveSec: number;
+  isNextDay: boolean;
+  stream: RecapStreamRef;
+}
+export interface RecapShortestRestRecord {
+  gapSec: number;
+  previousEndClock: string;
+  nextStartClock: string;
+  previousStream: RecapStreamRef;
+  nextStream: RecapStreamRef;
+}
 export interface RecapContentMixItem {
   key: string;
   label: string;
   kind: "category" | "tag";
   streamCount: number;
   sharePct: number;
+  monthlyCounts?: number[];
 }
+export type RecapMonthlySegmentKind = "work" | "tag" | "other";
 export interface RecapMonthlySegment {
+  kind: RecapMonthlySegmentKind;
   workId: string;
   slug: string | null;
   title: string;
@@ -301,21 +326,36 @@ export interface RecapMonthlySegment {
   yearSharePct: number;
   monthSharePct: number;
 }
+export interface RecapFeaturedTagLegendItem {
+  tagId: string;
+  label: string;
+  colorSlot: number;
+  streamCount: number;
+  estimatedDurationSec: number;
+}
+export interface RecapMonthlyWorkEntry {
+  workId: string;
+  slug: string;
+  title: string;
+  category: WorkCategory;
+  coverUrl: string | null;
+  posterUrl: string | null;
+  colorSlot: number | null;
+  streamCount: number;
+  durationSec: number;
+  monthSharePct: number;
+  isFirstMonthInYear: boolean;
+  isNewInYear: boolean;
+}
 export interface RecapMonthlyItem {
   month: number;
   streamCount: number;
   totalDurationSec: number;
   yearSharePct: number;
   segments: RecapMonthlySegment[];
+  works: RecapMonthlyWorkEntry[];
   topTags: string[];
   highlightStream: RecapStreamRef | null;
-}
-export interface RecapScheduleStats {
-  byHour: Array<{ hour: number; count: number }>;
-  byWeekday: Array<{ weekday: number; label: string; count: number; totalDurationSec: number }>;
-  peakHour: number | null;
-  peakWeekday: number | null;
-  latestEndStream: (RecapStreamRef & { endTimeLabel: string }) | null;
 }
 export interface RecapWorkItem {
   id: string;
@@ -330,7 +370,15 @@ export interface RecapWorkItem {
   progressSummary: string | null;
   streamCount: number;
   estimatedDurationSec: number;
+  yearSharePct: number;
   monthlyCounts: number[];
+  monthlyDurationSec: number[];
+  firstStreamDate: string | null;
+  lastStreamDate: string | null;
+  allTimeFirstStreamDate: string | null;
+  isNewInYear: boolean;
+  clipCount: number;
+  streams: RecapStreamRef[];
   colorSlot: number | null;
 }
 export interface RecapOverview {
@@ -352,13 +400,23 @@ export interface RecapOverview {
     longestCalendarDay: RecapRecordItem | null;
     longestSliding24h: RecapRecordItem | null;
     longestStreak: RecapStreakRecord | null;
+    latestEnd: RecapClockRecord | null;
+    latestStart: RecapClockRecord | null;
+    shortestRest: RecapShortestRestRecord | null;
   };
+}
+export interface RecapDailyActivityItem {
+  date: string;
+  streamCount: number;
+  durationSec: number;
 }
 export interface PublicRecapResponse {
   year: number;
   availableYears: number[];
   generatedAt: string;
+  streamerAvatarUrl: string | null;
   overview: RecapOverview;
+  dailyActivity: RecapDailyActivityItem[];
   contentMix: RecapContentMixItem[];
   featuredWorksLegend: Array<{
     workId: string;
@@ -370,8 +428,8 @@ export interface PublicRecapResponse {
     streamCount: number;
     estimatedDurationSec: number;
   }>;
+  featuredTagsLegend: RecapFeaturedTagLegendItem[];
   monthly: RecapMonthlyItem[];
-  schedule: RecapScheduleStats;
   topGames: RecapWorkItem[];
   watchWorks: RecapWorkItem[];
 }

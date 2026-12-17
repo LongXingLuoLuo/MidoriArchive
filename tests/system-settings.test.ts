@@ -98,6 +98,7 @@ it("requires an owner for every system settings route", async () => {
       ["GET", "runtime-ops"], ["PUT", "runtime-ops", { liveIngestToken: dbWebhookToken }],
       ["GET", "image-cache/stats"], ["POST", "image-cache/prune", { mode: "all" }],
       ["GET", "site-profile"], ["PUT", "site-profile", profile], ["DELETE", "site-profile"],
+      ["GET", "recap-records"], ["PUT", "recap-records", { dayCutoffHour: 8, mergeGapMin: 60 }], ["DELETE", "recap-records"],
     ] as const) {
       expect({ method, path, status: (await test.admin(method, `settings/${path}`, value, "editor")).status })
         .toEqual({ method, path, status: 403 });
@@ -105,6 +106,40 @@ it("requires an owner for every system settings route", async () => {
     }
     expect(test.auditRows()).toEqual([]);
     expect(test.db.select().from(siteSettings).all()).toEqual([]);
+  } finally { test.close(); }
+});
+
+it("validates, saves, audits and resets recap records settings", async () => {
+  const test = setup();
+  const path = "settings/recap-records";
+  const defaults = { ok: true, config: { dayCutoffHour: 8, mergeGapMin: 60 }, customized: false, updatedAt: null };
+  const read = async () => (await test.admin("GET", path)).json();
+  try {
+    expect(await read()).toEqual(defaults);
+    for (const config of [{ dayCutoffHour: 0, mergeGapMin: 0 }, { dayCutoffHour: 12, mergeGapMin: 360 }]) {
+      const saved = await test.writeSetting("PUT", "recap-records", config);
+      expect(saved).toEqual({ ok: true, config, customized: true, updatedAt: expect.any(String) });
+      expect(await read()).toEqual(saved);
+      const row = test.db.select().from(siteSettings).where(eq(siteSettings.key, "recap_records_config")).get();
+      expect(JSON.parse(row!.valueJson)).toEqual(config);
+    }
+
+    const saved = await read();
+    for (const [key, values] of [
+      ["dayCutoffHour", [-1, 13, 8.5, "8"]],
+      ["mergeGapMin", [-1, 361, 60.5, "60"]],
+    ] as const) {
+      for (const value of values) {
+        const response = await test.admin("PUT", path, { ...defaults.config, [key]: value });
+        expect(response.status).toBe(400);
+      }
+    }
+    expect(await read()).toEqual(saved);
+    expect(test.auditRows()).toHaveLength(2);
+    expect(await test.writeSetting("DELETE", "recap-records")).toEqual(defaults);
+    expect(await read()).toEqual(defaults);
+    expect(test.db.select().from(siteSettings).where(eq(siteSettings.key, "recap_records_config")).get()).toBeUndefined();
+    expect(test.auditRows().map(row => row.targetLabel)).toEqual(Array(3).fill("年度回顾统计口径设置"));
   } finally { test.close(); }
 });
 

@@ -3,11 +3,20 @@ import { normalizeBvid } from "../../shared/bilibili";
 import { stripBilibiliImageParams } from "../../shared/bilibiliImage";
 import { buildStreamSearchText } from "../../shared/searchText";
 import { parseTimelineText } from "../../shared/timelineParser";
-import type { ChapterNotes, IngestJobStatus, VideoSourcePage, WorkAnchor } from "../../shared/types";
+import type { AdminUser, ChapterNotes, IngestJobStatus, VideoSourcePage, WorkAnchor } from "../../shared/types";
 import type { DbClient } from "../db";
 import { blocklist, clips, ingestJobs, streams, streamVideos, streamWorks, works } from "../db/schema";
 import { rebuildStreamSearchText } from "./admin";
+import { recordAdminAudit } from "./adminAudit";
 import { getClipFilterConfig, resolveEffectiveClipFilterConfig } from "./siteSettings";
+
+const SYSTEM_AUTO_PUBLISH_ACTOR: AdminUser = {
+  uid: "system:archive-sync",
+  name: "自动采集",
+  avatarUrl: null,
+  role: "owner",
+  authMode: "system",
+};
 
 export type IngestChapterNotesInput =
   | { authorName: string; authorUid?: string | null; rawText: string }
@@ -23,6 +32,9 @@ export interface IngestSyncStreamInput {
   works: Array<{ workId: string; episodeEnd?: number | null; progressNote?: string | null; sortOrder?: number }>;
   videos: IngestSyncVideoInput[];
   aiDraft?: { summary?: string; autoCreatedWorkIds?: string[]; unresolvedNewWorks?: unknown[]; [key: string]: unknown } | null;
+  autoPublish?: boolean;
+  promoteDraftOnly?: boolean;
+  autoPublishMeta?: { delayHours?: number };
 }
 export interface IngestSyncClipInput {
   bvid: string; workId?: string | null; streamId?: string | null; externalLiveId?: string | null;
@@ -79,7 +91,7 @@ const uploaderKey = (uid: string | null | undefined, name: string) => {
 export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) {
   const now = new Date().toISOString();
   const stats = {
-    streamsCreated: 0, streamsUpdated: 0, streamsProtected: 0,
+    streamsCreated: 0, streamsUpdated: 0, streamsProtected: 0, streamsAutoPublished: 0,
     videosInserted: 0, videosUpdated: 0, videosSkippedBlocked: 0,
     clipsInserted: 0, clipsMerged: 0, clipsSkippedBlocked: 0, clipsCapped: 0, clipsSkippedInvalid: 0,
   };
@@ -100,6 +112,7 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
     let isProtected = false;
     let streamMutated = false;
     if (!existing) {
+      if (s.promoteDraftOnly) continue;
       const inserted = await db.insert(streams).values({
         id: streamId, externalLiveId: s.externalLiveId, streamDate: s.streamDate, startTime, durationSec,
         title: s.title, status: "draft", quickTagsJson: JSON.stringify(s.quickTags),
@@ -114,10 +127,11 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
     }
     if (existing) {
       streamId = existing.id;
-      if (existing.status !== "draft") {
+      const mutable = existing.status === "draft" || (existing.status === "published" && existing.autoPublished === 1);
+      if (!mutable) {
         isProtected = true;
         stats.streamsProtected++;
-      } else {
+      } else if (!s.promoteDraftOnly) {
         const next = {
           title: s.title, streamDate: s.streamDate, startTime: startTime ?? existing.startTime,
           durationSec: durationSec ?? existing.durationSec,
@@ -126,14 +140,17 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
         };
         if (Object.entries(next).some(([key, value]) => existing[key as keyof typeof next] !== value)) {
           const updated = await db.update(streams).set({ ...next, updatedAt: now })
-            .where(and(eq(streams.id, existing.id), eq(streams.status, "draft"))).returning({ id: streams.id });
+            .where(and(
+              eq(streams.id, existing.id),
+              or(eq(streams.status, "draft"), and(eq(streams.status, "published"), eq(streams.autoPublished, 1))),
+            )).returning({ id: streams.id });
           if (updated.length) { stats.streamsUpdated++; streamMutated = true; }
           else { isProtected = true; stats.streamsProtected++; }
         }
       }
     }
     streamIdByExternalLiveId.set(s.externalLiveId, streamId);
-    if (!isProtected) {
+    if (!isProtected && !s.promoteDraftOnly) {
       const links = await db.select().from(streamWorks).where(eq(streamWorks.streamId, streamId));
       const existingLinksByWorkId = new Map(links.map(link => [link.workId, link]));
       for (const link of s.works) {
@@ -148,16 +165,16 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
         const rows = await db.all<{ stream_id: string; episode_end: number | null }>(sql`
           INSERT INTO stream_works (stream_id, work_id, episode_end, progress_note, sort_order, created_at, updated_at)
           SELECT ${streamId}, w.id, CASE WHEN w.category = 'game' THEN NULL ELSE ${link.episodeEnd ?? null} END, ${progressNote}, ${sortOrder}, ${now}, ${now}
-          FROM works w WHERE w.id = ${work.id} AND EXISTS (SELECT 1 FROM streams WHERE id = ${streamId} AND status = 'draft')
+          FROM works w WHERE w.id = ${work.id} AND EXISTS (SELECT 1 FROM streams WHERE id = ${streamId} AND (status = 'draft' OR (status = 'published' AND auto_published = 1)))
           ON CONFLICT(stream_id, work_id) DO UPDATE SET
             episode_end = excluded.episode_end, progress_note = excluded.progress_note,
             sort_order = excluded.sort_order, updated_at = excluded.updated_at
-          WHERE EXISTS (SELECT 1 FROM streams WHERE id = stream_works.stream_id AND status = 'draft')
+          WHERE EXISTS (SELECT 1 FROM streams WHERE id = stream_works.stream_id AND (status = 'draft' OR (status = 'published' AND auto_published = 1)))
           RETURNING stream_id, episode_end
         `);
         if (!rows.length) {
-          const [cur] = await db.select({ status: streams.status }).from(streams).where(eq(streams.id, streamId));
-          if (cur && cur.status !== "draft") { isProtected = true; stats.streamsProtected++; break; }
+          const [cur] = await db.select({ status: streams.status, autoPublished: streams.autoPublished }).from(streams).where(eq(streams.id, streamId));
+          if (cur && cur.status !== "draft" && !(cur.status === "published" && cur.autoPublished === 1)) { isProtected = true; stats.streamsProtected++; break; }
           continue;
         }
         returnedEpisode = rows[0].episode_end;
@@ -168,7 +185,7 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
           const updated = await db.update(works).set({ currentEpisode: returnedEpisode, updatedAt: now })
             .where(and(eq(works.id, work.id), ne(works.category, "game"),
               or(isNull(works.currentEpisode), lt(works.currentEpisode, returnedEpisode)),
-              sql`exists (select 1 from streams where id = ${streamId} and status = 'draft')`))
+              sql`exists (select 1 from streams where id = ${streamId} and (status = 'draft' or (status = 'published' and auto_published = 1)))`))
             .returning({ id: works.id });
           if (updated.length) work.currentEpisode = returnedEpisode;
         }
@@ -264,7 +281,7 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
         if (!isProtected && Object.keys(patch).length) {
           const updated = await db.update(streamVideos).set({ ...patch, updatedAt: now }).where(and(
             eq(streamVideos.id, previous.id), eq(streamVideos.workAnchorsJson, previous.workAnchorsJson),
-            sql`exists (select 1 from streams where id = ${streamId} and status = 'draft')`,
+            sql`exists (select 1 from streams where id = ${streamId} and (status = 'draft' or (status = 'published' and auto_published = 1)))`,
           )).returning({ id: streamVideos.id });
           if (updated.length) { Object.assign(previous, patch); changed = true; }
           else protectedPath = true;
@@ -300,6 +317,31 @@ export async function applyIngestSync(db: DbClient, payload: IngestSyncPayload) 
       }
     }
     if (streamMutated && !isProtected) await rebuildStreamSearchText(db, streamId);
+    if (!isProtected && s.autoPublish) {
+      const activeVideoCount = [...existingVideosByBvid.values()].filter(v => v.availability === "active").length;
+      if (activeVideoCount > 0) {
+        const promoted = await db.update(streams)
+          .set({ status: "published", autoPublished: 1, updatedAt: now })
+          .where(and(eq(streams.id, streamId), eq(streams.status, "draft")))
+          .returning({ id: streams.id, title: streams.title, streamDate: streams.streamDate });
+        if (promoted.length) {
+          stats.streamsAutoPublished++;
+          recordAdminAudit(db, {
+            actor: SYSTEM_AUTO_PUBLISH_ACTOR,
+            action: "stream.auto_publish",
+            targetType: "stream",
+            targetId: streamId,
+            targetLabel: promoted[0].title.trim() || promoted[0].streamDate || streamId,
+            detail: {
+              externalLiveId: s.externalLiveId,
+              streamDate: s.streamDate,
+              activeVideoCount,
+              ...(s.autoPublishMeta ?? {}),
+            },
+          });
+        }
+      }
+    }
   }
 
   const allStreams = await db.select({ id: streams.id, externalLiveId: streams.externalLiveId }).from(streams);

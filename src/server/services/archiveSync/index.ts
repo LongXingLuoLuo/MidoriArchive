@@ -39,11 +39,14 @@ export {
 } from "./matcher";
 export {
   ArchiveSyncScheduler,
+  evaluateAutoPublishEligibility,
   runArchiveSyncOnce,
   type ArchiveSyncDependencies,
   type ArchiveSyncRunOptions,
   type ArchiveSyncRunReport,
   type ArchiveSyncRuntimeStatus,
+  type AutoPublishEligibilityInput,
+  type AutoPublishEligibilityResult,
   type AvailabilityCheckSummary,
 } from "./runner";
 export { countValidTimestamps, extractChapterNotesCandidate } from "./timeline";

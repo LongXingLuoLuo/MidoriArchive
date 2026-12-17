@@ -7,7 +7,7 @@ export interface ParsedStreamAiDraft { summary: string | null; autoCreatedWorkId
 export interface ParsedIngestLlmUsage { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null; calls: number | null; costUsd: number | null; model: string | null }
 export interface ParsedUnmatchedArchive { bvid: string; title: string | null; uploaderName: string | null; uploaderUid: string | null; pubDate: string | null; reason: string | null; candidateLiveIds: string[]; candidateStreamIds: string[] }
 export interface ParsedIngestServerStats {
-  streamsCreated?: number; streamsUpdated?: number; streamsProtected?: number; videosInserted?: number; videosUpdated?: number;
+  streamsCreated?: number; streamsUpdated?: number; streamsProtected?: number; streamsAutoPublished?: number; videosInserted?: number; videosUpdated?: number;
   videosSkippedBlocked?: number; clipsInserted?: number; clipsMerged?: number; clipsSkippedBlocked?: number; clipsCapped?: number;
   clipsSkippedInvalid?: number; updatedCount?: number; activeCount?: number; brokenCount?: number; videoUpdated?: number; clipUpdated?: number;
 }
@@ -64,7 +64,7 @@ export function parseIngestJobSummary(rawJson: string | null | undefined): Parse
   }
   const stats = object(raw?.serverStats);
   const serverStats: ParsedIngestServerStats = {};
-  const keys: (keyof ParsedIngestServerStats)[] = ["streamsCreated", "streamsUpdated", "streamsProtected", "videosInserted", "videosUpdated", "videosSkippedBlocked", "clipsInserted", "clipsMerged", "clipsSkippedBlocked", "clipsCapped", "clipsSkippedInvalid", "updatedCount", "activeCount", "brokenCount", "videoUpdated", "clipUpdated"];
+  const keys: (keyof ParsedIngestServerStats)[] = ["streamsCreated", "streamsUpdated", "streamsProtected", "streamsAutoPublished", "videosInserted", "videosUpdated", "videosSkippedBlocked", "clipsInserted", "clipsMerged", "clipsSkippedBlocked", "clipsCapped", "clipsSkippedInvalid", "updatedCount", "activeCount", "brokenCount", "videoUpdated", "clipUpdated"];
   for (const key of keys) {
     const alias = key === "updatedCount" ? "totalUpdates" : key === "videoUpdated" ? "updatedVideos" : key === "clipUpdated" ? "updatedClips" : key;
     const value = number(stats?.[key] ?? raw?.[key] ?? raw?.[alias]);

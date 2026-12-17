@@ -85,6 +85,7 @@ interface AuditActionMeta {
 }
 
 const EXTRA_KNOWN_ACTIONS: readonly AuditActionMeta[] = [
+  { action: "stream.auto_publish", label: "自动发布场次", targetType: "stream", variant: "accent" },
   { action: "stream.video_order", label: "调整录播排序", targetType: "stream", variant: "default" },
   { action: "video.batch_incomplete", label: "批量标记录播", targetType: "video", variant: "warn" },
   { action: "settings.prune", label: "清理图片缓存", targetType: "settings", variant: "warn" },
@@ -118,6 +119,7 @@ const AUTH_MODE_TEXT: Record<AdminAuthMode, string> = {
   "one-time-code": "一次性码",
   "emergency-password": "应急口令",
   "dev-bypass": "开发模式",
+  system: "系统自动",
 };
 
 function resolveActorDisplay(
@@ -127,6 +129,16 @@ function resolveActorDisplay(
   badge: { label: string; variant: BadgeVariant } | null;
   summaryTitle: string;
 } {
+  if (log.actorAuthMode === "system") {
+    const systemName = log.actorName.trim() || "系统自动";
+    return {
+      name: systemName,
+      badge: { label: "系统", variant: "accent" },
+      summaryTitle:
+        systemName === "系统自动" ? "系统自动" : `${systemName}（系统自动）`,
+    };
+  }
+
   const rawName = log.actorName.trim() || "未知操作人";
   const cleanedName =
     log.actorAuthMode === "emergency-password"

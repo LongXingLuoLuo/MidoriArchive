@@ -1,10 +1,18 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { ArrowUp, Check, ChevronLeft, ChevronRight, Share2 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/web/components/ui";
 import { cn } from "@/web/lib/utils";
 
 /** 检测用户是否开启系统级“减弱动态效果” */
@@ -254,11 +262,42 @@ export interface RecapSectionAnchor {
 
 export interface RecapSectionNavProps {
   sections: readonly RecapSectionAnchor[];
+  year?: number;
+  availableYears?: number[];
+  switching?: boolean;
+  onSelectYear?: (year: number) => void;
+  onOpenShare?: () => void;
 }
 
-/** 桌面端右侧浮动章节快跳导航（自动追踪当前视口所在章节） */
-export function RecapSectionNav({ sections }: RecapSectionNavProps) {
+/** 桌面端右侧浮动章节快跳导航（顶部集成单行年份步进下拉 + 自动追踪当前视口所在章节） */
+export function RecapSectionNav({
+  sections,
+  year,
+  availableYears,
+  switching = false,
+  onSelectYear,
+  onOpenShare,
+}: RecapSectionNavProps) {
   const [activeId, setActiveId] = useState<string>(sections[0]?.id ?? "");
+
+  const yearOptionsDesc = useMemo(() => {
+    if (year === undefined) return [];
+    const merged = new Set<number>(availableYears ?? []);
+    merged.add(year);
+    return Array.from(merged).sort((a, b) => b - a);
+  }, [availableYears, year]);
+
+  const { prevYear, nextYear } = useMemo(() => {
+    if (year === undefined || yearOptionsDesc.length <= 1) {
+      return { prevYear: null, nextYear: null };
+    }
+    const asc = [...yearOptionsDesc].sort((a, b) => a - b);
+    const idx = asc.indexOf(year);
+    return {
+      prevYear: idx > 0 ? asc[idx - 1]! : null,
+      nextYear: idx >= 0 && idx < asc.length - 1 ? asc[idx + 1]! : null,
+    };
+  }, [yearOptionsDesc, year]);
 
   useEffect(() => {
     if (sections.length === 0 || typeof IntersectionObserver === "undefined") {
@@ -294,13 +333,112 @@ export function RecapSectionNav({ sections }: RecapSectionNavProps) {
     setActiveId(id);
   };
 
-  if (sections.length === 0) return null;
+  const showYearControl =
+    year !== undefined && Boolean(onSelectYear) && yearOptionsDesc.length > 0;
+
+  if (!showYearControl && sections.length === 0 && !onOpenShare) return null;
 
   return (
     <nav
-      aria-label="年度报告章节导航"
-      className="hidden xl:flex fixed right-5 top-1/2 -translate-y-1/2 z-30 flex-col gap-1 recap-glass-bar rounded-card p-1.5 shadow-card"
+      aria-label="年度报告导航"
+      className="hidden min-[1360px]:flex fixed right-5 top-1/2 -translate-y-1/2 z-30 flex-col gap-1 recap-glass-bar rounded-card p-1.5 shadow-card"
     >
+      {showYearControl && year !== undefined && onSelectYear && (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-0.5",
+            sections.length > 0 && "pb-1.5 mb-0.5 border-b border-line",
+          )}
+        >
+          <button
+            type="button"
+            disabled={prevYear === null || switching}
+            onClick={() => prevYear !== null && onSelectYear(prevYear)}
+            aria-label={
+              prevYear !== null ? `切换到 ${prevYear} 年` : "没有更早的年份"
+            }
+            className={cn(
+              "inline-flex size-6 items-center justify-center rounded-control text-ink-secondary transition-colors duration-150",
+              "hover:bg-surface-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "disabled:opacity-30 disabled:pointer-events-none cursor-pointer",
+            )}
+          >
+            <ChevronLeft className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+          </button>
+
+          {yearOptionsDesc.length > 1 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={switching}
+                  aria-label={`当前 ${year} 年，点击选择其他年份`}
+                  className={cn(
+                    "inline-flex h-6 min-w-[3.25rem] items-center justify-center rounded-control px-1.5",
+                    "font-mono text-xs font-semibold tabular-nums text-ink transition-colors duration-150",
+                    "hover:bg-surface-muted/70 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "data-[state=open]:bg-accent-soft data-[state=open]:text-accent-soft-text cursor-pointer",
+                  )}
+                >
+                  {year}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="left"
+                align="start"
+                sideOffset={10}
+                className="min-w-[6.75rem]"
+              >
+                {yearOptionsDesc.map((y) => {
+                  const active = y === year;
+                  return (
+                    <DropdownMenuItem
+                      key={y}
+                      onSelect={() => {
+                        if (!active) onSelectYear(y);
+                      }}
+                      className={cn(
+                        "justify-between font-mono text-xs tabular-nums",
+                        active && "bg-accent-soft/70 text-accent-soft-text font-medium",
+                      )}
+                    >
+                      <span>{y} 年</span>
+                      {active && (
+                        <Check
+                          className="size-3.5 text-accent"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <span className="inline-flex h-6 min-w-[3.25rem] items-center justify-center px-1.5 font-mono text-xs font-semibold tabular-nums text-ink">
+              {year}
+            </span>
+          )}
+
+          <button
+            type="button"
+            disabled={nextYear === null || switching}
+            onClick={() => nextYear !== null && onSelectYear(nextYear)}
+            aria-label={
+              nextYear !== null ? `切换到 ${nextYear} 年` : "没有更新的年份"
+            }
+            className={cn(
+              "inline-flex size-6 items-center justify-center rounded-control text-ink-secondary transition-colors duration-150",
+              "hover:bg-surface-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "disabled:opacity-30 disabled:pointer-events-none cursor-pointer",
+            )}
+          >
+            <ChevronRight className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {sections.map((section) => {
         const isActive = activeId === section.id;
         return (
@@ -310,6 +448,7 @@ export function RecapSectionNav({ sections }: RecapSectionNavProps) {
             onClick={() => scrollTo(section.id)}
             className={cn(
               "group flex items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs transition-colors duration-150 cursor-pointer",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               isActive
                 ? "bg-accent-soft text-accent-soft-text font-medium"
                 : "text-ink-muted hover:text-ink hover:bg-surface-muted/60",
@@ -327,6 +466,53 @@ export function RecapSectionNav({ sections }: RecapSectionNavProps) {
           </button>
         );
       })}
+
+      <div
+        className={cn(
+          "flex flex-col gap-0.5",
+          (showYearControl || sections.length > 0) &&
+            "pt-1.5 mt-0.5 border-t border-line",
+        )}
+      >
+        {onOpenShare && (
+          <button
+            type="button"
+            disabled={switching}
+            onClick={onOpenShare}
+            aria-label="分享年度报告"
+            className={cn(
+              "flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs transition-colors duration-150 cursor-pointer",
+              "text-ink-secondary hover:text-accent hover:bg-accent-soft/60",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "disabled:opacity-40 disabled:pointer-events-none",
+            )}
+          >
+            <Share2
+              className="size-3.5 shrink-0"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <span className="whitespace-nowrap">分享</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="回到顶部"
+          className={cn(
+            "flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs transition-colors duration-150 cursor-pointer",
+            "text-ink-muted hover:text-ink hover:bg-surface-muted/60",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          )}
+        >
+          <ArrowUp
+            className="size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="whitespace-nowrap">回到顶部</span>
+        </button>
+      </div>
     </nav>
   );
 }

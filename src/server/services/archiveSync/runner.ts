@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gte } from "drizzle-orm";
 import { CLIPS_ENABLED } from "../../../shared/features";
+import { parseStreamAiDraft } from "../../../shared/ingest";
 import type { IngestJobStatus } from "../../../shared/types";
 import type { DbClient } from "../../db";
 import { clips, liveSessions } from "../../db/schema";
@@ -74,6 +75,49 @@ export interface ArchiveSyncRuntimeStatus {
 }
 
 const normalizeResolveTitle = (raw: string) => raw.normalize("NFKC").trim();
+
+export interface AutoPublishEligibilityInput {
+  config: Pick<ArchiveSyncConfig, "autoPublishEnabled" | "autoPublishDelayHours" | "autoPublishAllowNewWorks">;
+  dryRun?: boolean;
+  totalVideoCount: number;
+  sessionEndMs: number;
+  nowMs: number;
+  llmConfigured: boolean;
+  hasAnalysis: boolean;
+  unresolvedNewWorksCount: number;
+  autoCreatedWorkIdsCount: number;
+}
+
+export interface AutoPublishEligibilityResult {
+  eligible: boolean;
+  reason?: string;
+}
+
+export function evaluateAutoPublishEligibility(input: AutoPublishEligibilityInput): AutoPublishEligibilityResult {
+  if (!input.config.autoPublishEnabled) {
+    return { eligible: false, reason: "disabled" };
+  }
+  if (input.dryRun) {
+    return { eligible: false, reason: "dry_run" };
+  }
+  if (input.totalVideoCount <= 0) {
+    return { eligible: false, reason: "no_videos" };
+  }
+  const delayMs = input.config.autoPublishDelayHours * 3_600_000;
+  if (input.nowMs - input.sessionEndMs < delayMs) {
+    return { eligible: false, reason: "cooldown_not_elapsed" };
+  }
+  if (input.llmConfigured && !input.hasAnalysis) {
+    return { eligible: false, reason: "llm_analysis_missing" };
+  }
+  if (input.unresolvedNewWorksCount > 0) {
+    return { eligible: false, reason: "unresolved_new_works" };
+  }
+  if (!input.config.autoPublishAllowNewWorks && input.autoCreatedWorkIdsCount > 0) {
+    return { eligible: false, reason: "new_works_not_allowed" };
+  }
+  return { eligible: true };
+}
 
 async function runAvailabilityViaGateway(
   db: DbClient,
@@ -224,14 +268,16 @@ export async function runArchiveSyncOnce(
     const sessions = selectEligibleSessions(rawSessions, { nowMs, liveSettleDelayMs: config.liveSettleDelayMs });
     const existingByLive = new Map(context.recentStreams.map(s => [s.externalLiveId, s]));
     const workMap = new Map(context.works.map(w => [w.id, w]));
-    const publishedBvids = new Set(context.recentStreams.filter(s => s.status === "published").flatMap(s => s.videoBvids));
+    const lockedPublishedBvids = new Set(
+      context.recentStreams.filter(s => s.status === "published" && !s.autoPublished).flatMap(s => s.videoBvids),
+    );
 
     const discoveryCache = createDiscoveryGatewayCache();
     const discovery = await discoverArchiveCandidates(gateway, context, {
       nowMs,
       lookbackDays,
       hasValidCookie: gatewayStatus.cookieState === "valid",
-      skipDetailBvids: publishedBvids,
+      skipDetailBvids: lockedPublishedBvids,
       cache: discoveryCache,
     });
     report.warnings.push(...discovery.warnings);
@@ -253,10 +299,47 @@ export async function runArchiveSyncOnce(
       const existing = existingByLive.get(session.liveId);
       const matched = grouped.get(session.liveId) ?? [];
       if (session.startMs < lookbackStartMs && matched.length === 0) continue;
+      const durationSec = session.durationSec ?? Math.round(((session.stopMs ?? session.startMs) - session.startMs) / 1000);
+      const sessionEndMs = session.stopMs ?? (session.startMs + durationSec * 1000);
       const newVideos = matched.filter(v => !existing?.videoBvids.includes(v.archive.detail.bvid));
-      const isPublished = existing?.status === "published";
-      if (existing && (isPublished ? !newVideos.length : existing.hasAiDraft && !newVideos.length)) continue;
-      const videos = isPublished ? newVideos : matched;
+      const isLockedPublished = existing?.status === "published" && !existing.autoPublished;
+      const isAutoPublished = existing?.status === "published" && existing.autoPublished;
+      if (existing && !newVideos.length) {
+        if (isLockedPublished || isAutoPublished) continue;
+        if (existing.hasAiDraft) {
+          if (config.autoPublishEnabled && !dryRun) {
+            const parsedDraft = parseStreamAiDraft(existing.aiDraftJson);
+            const eligibility = evaluateAutoPublishEligibility({
+              config,
+              dryRun,
+              totalVideoCount: existing.activeVideoCount,
+              sessionEndMs,
+              nowMs,
+              llmConfigured: llm.isConfigured(),
+              hasAnalysis: parsedDraft !== null,
+              unresolvedNewWorksCount: parsedDraft?.unresolvedNewWorks.length ?? 0,
+              autoCreatedWorkIdsCount: parsedDraft?.autoCreatedWorkIds.length ?? 0,
+            });
+            if (eligibility.eligible) {
+              report.streamsPrepared.push({
+                externalLiveId: session.liveId,
+                streamDate: session.streamDate,
+                startTime: session.startTime,
+                durationSec,
+                title: session.title,
+                quickTags: [],
+                works: [],
+                videos: [],
+                autoPublish: true,
+                promoteDraftOnly: true,
+                autoPublishMeta: { delayHours: config.autoPublishDelayHours },
+              });
+            }
+          }
+          continue;
+        }
+      }
+      const videos = isLockedPublished ? newVideos : matched;
       let analysis: StreamAnalysisResult | undefined;
       if (canLlm()) {
         try {
@@ -265,7 +348,7 @@ export async function runArchiveSyncOnce(
               externalLiveId: session.liveId,
               streamDate: session.streamDate,
               startTime: session.startTime,
-              durationSec: session.durationSec ?? Math.round(((session.stopMs ?? session.startMs) - session.startMs) / 1000),
+              durationSec,
               title: session.title,
               titleHistory: parseTitleHistory(session.titleHistoryJson),
             },
@@ -278,7 +361,7 @@ export async function runArchiveSyncOnce(
             })),
             works: context.works,
             quickTagVocab: context.settings.streamQuickTags,
-            ...(isPublished ? { publishedAnchorsOnly: { existingWorkIds: existing.workIds } } : {}),
+            ...(isLockedPublished ? { publishedAnchorsOnly: { existingWorkIds: existing.workIds } } : {}),
           });
         } catch (e) {
           llmError(e);
@@ -289,7 +372,7 @@ export async function runArchiveSyncOnce(
       const created: string[] = [];
       const unresolved: unknown[] = [];
       const remap = new Map<string, string>();
-      if (!isPublished && analysis) {
+      if (!isLockedPublished && analysis) {
         for (const w of analysis.matchedWorks) {
           if (workMap.has(w.workId) && !works.some(x => x.workId === w.workId)) {
             works.push({
@@ -333,19 +416,35 @@ export async function runArchiveSyncOnce(
         }
       }
 
+      const totalVideoCount = (existing?.activeVideoCount ?? 0) + newVideos.length;
+      const shouldAutoPublish =
+        !isLockedPublished &&
+        existing?.status !== "published" &&
+        evaluateAutoPublishEligibility({
+          config,
+          dryRun,
+          totalVideoCount,
+          sessionEndMs,
+          nowMs,
+          llmConfigured: llm.isConfigured(),
+          hasAnalysis: Boolean(analysis),
+          unresolvedNewWorksCount: unresolved.length,
+          autoCreatedWorkIdsCount: created.length,
+        }).eligible;
+
       report.streamsPrepared.push({
         externalLiveId: session.liveId,
         streamDate: session.streamDate,
         startTime: session.startTime,
-        durationSec: session.durationSec ?? Math.round(((session.stopMs ?? session.startMs) - session.startMs) / 1000),
+        durationSec,
         title: session.title,
-        quickTags: isPublished ? [] : (analysis?.quickTags ?? []),
+        quickTags: isLockedPublished ? [] : (analysis?.quickTags ?? []),
         works,
         videos: videos.map(({ archive: a, partIndex, partLabel }) => {
           const anchors: IngestSyncStreamInput["videos"][number]["workAnchors"] = {};
           for (const [id, anchor] of Object.entries(analysis?.videoAnchors[a.detail.bvid] ?? {})) {
             const mapped = remap.get(id) ?? id;
-            if (isPublished ? existing.workIds.includes(mapped) : works.some(w => w.workId === mapped)) {
+            if (isLockedPublished ? existing.workIds.includes(mapped) : works.some(w => w.workId === mapped)) {
               anchors[mapped] = anchor;
             }
           }
@@ -362,7 +461,8 @@ export async function runArchiveSyncOnce(
             chapterNotes: a.chapterNotes,
           };
         }),
-        ...(!isPublished && analysis ? { aiDraft: { summary: analysis.summary, autoCreatedWorkIds: created, unresolvedNewWorks: unresolved } } : {}),
+        ...(!isLockedPublished && analysis ? { aiDraft: { summary: analysis.summary, autoCreatedWorkIds: created, unresolvedNewWorks: unresolved } } : {}),
+        ...(shouldAutoPublish ? { autoPublish: true, autoPublishMeta: { delayHours: config.autoPublishDelayHours } } : {}),
       });
     }
 
@@ -375,7 +475,7 @@ export async function runArchiveSyncOnce(
         skipDetailBvids: new Set([
           ...[...grouped.values()].flatMap(matches => matches.map(({ archive }) => archive.detail.bvid)),
           ...(context.existingVideoBvids ?? []),
-          ...publishedBvids,
+          ...lockedPublishedBvids,
         ]),
         cache: discoveryCache,
       });

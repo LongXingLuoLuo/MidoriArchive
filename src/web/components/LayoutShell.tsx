@@ -104,6 +104,7 @@ const ADMIN_AUTH_MODE_LABEL: Record<AdminAuthMode, string> = {
   "one-time-code": "一次性登录码",
   "emergency-password": "应急口令登录",
   "dev-bypass": "本地开发免登",
+  system: "系统自动",
 };
 
 function ThemeIcon({

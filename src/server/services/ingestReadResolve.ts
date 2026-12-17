@@ -52,7 +52,7 @@ export async function getIngestContext(db: DbClient, options: { recentDays: numb
     .orderBy(desc(streams.streamDate), desc(streams.startTime));
   const links = await db.select({ streamId: streamWorks.streamId, workId: streamWorks.workId }).from(streamWorks)
     .innerJoin(streams, eq(streamWorks.streamId, streams.id)).where(recentCondition).orderBy(asc(streamWorks.sortOrder), asc(streamWorks.createdAt));
-  const videos = await db.select({ streamId: streamVideos.streamId, bvid: streamVideos.bvid }).from(streamVideos)
+  const videos = await db.select({ streamId: streamVideos.streamId, bvid: streamVideos.bvid, availability: streamVideos.availability }).from(streamVideos)
     .innerJoin(streams, eq(streamVideos.streamId, streams.id)).where(recentCondition);
   const workIdsByStream = new Map<string, string[]>();
   for (const link of links) {
@@ -61,16 +61,24 @@ export async function getIngestContext(db: DbClient, options: { recentDays: numb
     workIdsByStream.set(link.streamId, ids);
   }
   const videoBvidsByStream = new Map<string, string[]>();
+  const activeVideoCountByStream = new Map<string, number>();
   for (const video of videos) {
     const bvids = videoBvidsByStream.get(video.streamId) ?? [];
     bvids.push(video.bvid);
     videoBvidsByStream.set(video.streamId, bvids);
+    if (video.availability === "active") {
+      activeVideoCountByStream.set(video.streamId, (activeVideoCountByStream.get(video.streamId) ?? 0) + 1);
+    }
   }
   const recentStreams = recent.map(row => ({
     id: row.id, externalLiveId: row.externalLiveId!, streamDate: row.streamDate, startTime: row.startTime ?? "00:00",
     durationSec: row.durationSec ?? 0, title: row.title, status: row.status as "draft" | "published",
-    hasAiDraft: hasValidAiDraft(row.aiDraftJson), workIds: workIdsByStream.get(row.id) ?? [],
+    autoPublished: Boolean(row.autoPublished),
+    hasAiDraft: hasValidAiDraft(row.aiDraftJson),
+    aiDraftJson: row.aiDraftJson,
+    workIds: workIdsByStream.get(row.id) ?? [],
     videoBvids: videoBvidsByStream.get(row.id) ?? [],
+    activeVideoCount: activeVideoCountByStream.get(row.id) ?? 0,
   }));
   const clipRows = await db.select().from(clips);
   const existingVideos = await db.selectDistinct({ bvid: streamVideos.bvid }).from(streamVideos);

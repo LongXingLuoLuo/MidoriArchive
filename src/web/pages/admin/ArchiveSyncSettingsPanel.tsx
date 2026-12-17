@@ -45,6 +45,9 @@ import { extractErrorMessage, formatBeijingDateTime, isAbortError } from "@/web/
 interface FormState {
   enabled: boolean;
   disableClips: boolean;
+  autoPublishEnabled: boolean;
+  autoPublishDelayHours: string;
+  autoPublishAllowNewWorks: boolean;
   intervalMinutes: string;
   archiveLookbackDays: string;
   clipLookbackDays: string;
@@ -66,6 +69,9 @@ function toFormState(s: ArchiveSyncSettingsDto): FormState {
   return {
     enabled: s.enabled,
     disableClips: s.disableClips,
+    autoPublishEnabled: s.autoPublishEnabled,
+    autoPublishDelayHours: String(s.autoPublishDelayHours),
+    autoPublishAllowNewWorks: s.autoPublishAllowNewWorks,
     intervalMinutes: String(Math.round(s.intervalMs / 60_000)),
     archiveLookbackDays: String(s.archiveLookbackDays),
     clipLookbackDays: String(s.clipLookbackDays),
@@ -170,6 +176,7 @@ export function ArchiveSyncSettingsPanel() {
     const clipLookbackDays = Number(form.clipLookbackDays);
     const liveSettleMinutes = Number(form.liveSettleMinutes);
     const availabilityBatchSize = Number(form.availabilityBatchSize);
+    const autoPublishDelayHours = Number(form.autoPublishDelayHours);
     const llmTimeoutSec = Number(form.llmTimeoutSec);
     const llmMaxTokensPerRun = Number(form.llmMaxTokensPerRun);
     const llmInputPricePer1M = Number(form.llmInputPricePer1M);
@@ -195,6 +202,15 @@ export function ArchiveSyncSettingsPanel() {
       toast.error("存量巡检批次须在 1 至 200 之间");
       return;
     }
+    if (
+      !form.autoPublishDelayHours.trim() ||
+      !Number.isInteger(autoPublishDelayHours) ||
+      autoPublishDelayHours < 0 ||
+      autoPublishDelayHours > 72
+    ) {
+      toast.error("下播冷却等待须为 0 至 72 之间的整数（小时）");
+      return;
+    }
     if (!Number.isFinite(llmTimeoutSec) || llmTimeoutSec < 5 || llmTimeoutSec > 180) {
       toast.error("LLM 超时须在 5 至 180 秒之间");
       return;
@@ -212,6 +228,9 @@ export function ArchiveSyncSettingsPanel() {
     try {
       const res = await saveArchiveSyncSettings({
         enabled: form.enabled,
+        autoPublishEnabled: form.autoPublishEnabled,
+        autoPublishDelayHours,
+        autoPublishAllowNewWorks: form.autoPublishAllowNewWorks,
         intervalMs: Math.round(intervalMinutes) * 60_000,
         archiveLookbackDays: Math.round(archiveLookbackDays),
         ...(CLIPS_ENABLED ? {
@@ -422,6 +441,62 @@ export function ArchiveSyncSettingsPanel() {
               <span className="text-ink-secondary">存活巡检批次</span>
               <Input type="number" min={1} max={200} value={form.availabilityBatchSize} onChange={e => setForm(prev => prev ? { ...prev, availabilityBatchSize: e.target.value } : prev)} />
             </label>
+          </div>
+        </div>
+
+        {/* 1.5 条件自动发布 */}
+        <div className="space-y-3 border-t border-line pt-4">
+          <h3 className="text-xs font-semibold text-ink">条件自动发布</h3>
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface-muted/40 p-3">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-ink">允许满足条件时自动发布场次</div>
+              <p className="text-xs leading-relaxed text-ink-secondary">
+                前置门禁：至少 1 条有效录播、无未决新作品、解析无报错。自动发布场次在人工编辑前仍可被后续同步补全，人工编辑或修改状态后立即锁定。
+              </p>
+            </div>
+            <Switch
+              checked={form.autoPublishEnabled}
+              onCheckedChange={checked => setForm(prev => (prev ? { ...prev, autoPublishEnabled: checked } : prev))}
+            />
+          </div>
+
+          <div
+            className={cn(
+              "grid gap-3 md:grid-cols-2 transition-opacity duration-150",
+              !form.autoPublishEnabled && "opacity-60",
+            )}
+          >
+            <label className="space-y-1 text-xs rounded-lg border border-line bg-surface-muted/25 p-3">
+              <span className="block font-medium text-ink">下播冷却等待（小时）</span>
+              <Input
+                type="number"
+                min={0}
+                max={72}
+                step={1}
+                disabled={!form.autoPublishEnabled}
+                value={form.autoPublishDelayHours}
+                onChange={e => setForm(prev => (prev ? { ...prev, autoPublishDelayHours: e.target.value } : prev))}
+              />
+              <span className="block text-ink-secondary leading-relaxed">
+                范围 0–72，默认 6 小时，为录播投稿与课代表目录留出到位窗口。
+              </span>
+            </label>
+
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface-muted/25 p-3">
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-ink">允许包含自动新建作品的场次自动发布</div>
+                <p className="text-xs leading-relaxed text-ink-secondary">
+                  默认关闭；关闭时遇到自动新建作品的场次仍留在草稿箱等待人工核对元数据。
+                </p>
+              </div>
+              <Switch
+                disabled={!form.autoPublishEnabled}
+                checked={form.autoPublishAllowNewWorks}
+                onCheckedChange={checked =>
+                  setForm(prev => (prev ? { ...prev, autoPublishAllowNewWorks: checked } : prev))
+                }
+              />
+            </div>
           </div>
         </div>
 

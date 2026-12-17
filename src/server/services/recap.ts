@@ -1,12 +1,15 @@
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, count, eq, exists, gte, inArray, like, lt, min, ne, notExists, or } from "drizzle-orm";
 import type {
-  PublicRecapResponse, RecapContentMixItem, RecapEntryConfig, RecapMonthlySegment,
-  RecapOverview, RecapRecordItem, RecapScheduleStats, RecapStreamRef, RecapWorkItem, WorkCategory, WorkStatus,
+  PublicRecapResponse, RecapContentMixItem, RecapDailyActivityItem, RecapEntryConfig, RecapFeaturedTagLegendItem, RecapMonthlySegment, RecapMonthlyWorkEntry,
+  RecapClockRecord, RecapOverview, RecapRecordItem, RecapRecordsConfig, RecapShortestRestRecord, RecapStreamRef,
+  RecapWorkItem, WorkCategory, WorkStatus,
 } from "../../shared/types";
 import type { DbClient } from "../db";
-import { streams, streamWorks, works } from "../db/schema";
+import { blocklist, clips, streams, streamWorks, trackedUps, works } from "../db/schema";
+import { getRecapRecordsConfigResponse, getSiteProfileConfig } from "./systemSettings";
 
 const DAY = 86400;
+const EXCLUDED_DAILY_TAGS = new Set(["一起看"]);
 const shanghaiDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -38,7 +41,13 @@ export function listRecapYears(db: DbClient): number[] {
 
 type Stream = typeof streams.$inferSelect;
 type Interval = { start: number; end: number; stream: RecapStreamRef };
-type MonthWork = { durationSec: number; streams: Set<string> };
+type Session = {
+  sessionStartSec: number;
+  sessionEndSec: number;
+  firstStream: RecapStreamRef;
+  lastStream: RecapStreamRef;
+};
+type MonthWork = { durationSec: number; streams: Set<string>; weight: number };
 
 function yearStart(year: number) {
   return String(year).padStart(4, "0") + "-01-01";
@@ -79,16 +88,68 @@ function longest(rows: Stream[]) {
   return winner ? streamRef(winner) : null;
 }
 
-function timeRecords(rows: Stream[], firstDay: number, nextYear: number) {
+function streamIntervals(rows: Stream[]): Interval[] {
   // Stored dates and clocks are Shanghai local time. Treat them as wall-clock seconds.
-  const intervals: Interval[] = rows.flatMap(row => {
+  return rows.flatMap(row => {
     const time = startSecond(row.startTime);
     const start = dateSecond(row.streamDate) + (time ?? 0);
     return time !== null && Number.isFinite(start) && (row.durationSec ?? 0) > 0
       ? [{ start, end: start + row.durationSec!, stream: streamRef(row) }]
       : [];
   });
+}
 
+function sessionRecords(rows: Stream[], { dayCutoffHour, mergeGapMin }: RecapRecordsConfig) {
+  const cutoffSec = dayCutoffHour * 3600;
+  const mergeGapSec = mergeGapMin * 60;
+  const sessions: Session[] = [];
+  for (const { start, end, stream } of streamIntervals(rows).sort((a, b) => a.start - b.start)) {
+    const previous = sessions.at(-1);
+    if (!previous || start - previous.sessionEndSec > mergeGapSec) {
+      sessions.push({ sessionStartSec: start, sessionEndSec: end, firstStream: stream, lastStream: stream });
+    } else if (end > previous.sessionEndSec) {
+      previous.sessionEndSec = end;
+      previous.lastStream = stream;
+    }
+  }
+
+  let latestEnd: RecapClockRecord | null = null;
+  let latestStart: RecapClockRecord | null = null;
+  let shortestRest: RecapShortestRestRecord | null = null;
+  let previous: Session | undefined;
+  for (const session of sessions) {
+    const { sessionStartSec, sessionEndSec, firstStream, lastStream } = session;
+    const startDay0 = Math.floor(sessionStartSec / DAY) * DAY;
+    const startClockSec = sessionStartSec - startDay0;
+    const logicalDay0 = startClockSec < cutoffSec ? startDay0 - DAY : startDay0;
+    const effectiveEndSec = sessionEndSec - logicalDay0;
+    const effectiveStartSec = sessionStartSec - logicalDay0;
+    if (!latestEnd || effectiveEndSec > latestEnd.effectiveSec) {
+      latestEnd = {
+        clock: clockLabel(sessionEndSec), effectiveSec: effectiveEndSec, isNextDay: effectiveEndSec >= DAY, stream: lastStream,
+      };
+    }
+    if (!latestStart || effectiveStartSec > latestStart.effectiveSec) {
+      latestStart = {
+        clock: clockLabel(sessionStartSec), effectiveSec: effectiveStartSec, isNextDay: effectiveStartSec >= DAY, stream: firstStream,
+      };
+    }
+    if (previous) {
+      const gapSec = sessionStartSec - previous.sessionEndSec;
+      if (!shortestRest || gapSec < shortestRest.gapSec) {
+        shortestRest = {
+          gapSec, previousEndClock: clockLabel(previous.sessionEndSec), nextStartClock: clockLabel(sessionStartSec),
+          previousStream: previous.lastStream, nextStream: firstStream,
+        };
+      }
+    }
+    previous = session;
+  }
+  return { latestEnd, latestStart, shortestRest };
+}
+
+function timeRecords(rows: Stream[], firstDay: number, nextYear: number) {
+  const intervals = streamIntervals(rows);
   const dailyStarts = Array.from({ length: (nextYear - firstDay) / DAY }, (_, i) => firstDay + i * DAY);
   // The opening date owns the window. Include the year's first and last possible starts.
   const slidingStarts = new Set([firstDay, nextYear - 1]);
@@ -155,49 +216,31 @@ function streak(dates: string[]): RecapOverview["records"]["longestStreak"] {
   return best;
 }
 
-function schedule(rows: Stream[]): RecapScheduleStats {
-  const byHour = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
-  const byWeekday = [..."一二三四五六日"].map((day, index) => ({
-    weekday: index + 1, label: "周" + day, count: 0, totalDurationSec: 0,
-  }));
-  let latestEndStream: RecapScheduleStats["latestEndStream"] = null;
-  let latestEnd = -1;
-  for (const row of rows) {
-    const weekday = (new Date(dateSecond(row.streamDate) * 1000).getUTCDay() + 6) % 7;
-    if (byWeekday[weekday]) {
-      byWeekday[weekday].count++;
-      byWeekday[weekday].totalDurationSec += row.durationSec ?? 0;
-    }
-    const time = startSecond(row.startTime);
-    if (time === null) continue;
-    byHour[Math.floor(time / 3600)].count++;
-    if (row.durationSec === null || time + row.durationSec <= latestEnd) continue;
-    latestEnd = time + row.durationSec;
-    const days = Math.floor(latestEnd / DAY);
-    const prefix = days === 0 ? "" : days === 1 ? "次日 " : "+" + days + " 天 ";
-    latestEndStream = { ...streamRef(row), endTimeLabel: prefix + clockLabel(latestEnd % DAY) };
-  }
-  const hour = byHour.reduce((best, item) => item.count > best.count ? item : best);
-  const day = byWeekday.reduce((best, item) => item.count > best.count ? item : best);
-  return { byHour, byWeekday, peakHour: hour.count ? hour.hour : null, peakWeekday: day.count ? day.weekday : null, latestEndStream };
-}
-
 const other = {
   workId: "__other__", title: "其他作品与日常", slug: null, category: null,
   coverUrl: null, posterUrl: null, colorSlot: -1,
 };
 
-function content(rows: Stream[], linked: Map<string, Array<typeof works.$inferSelect>>, totalDurationSec: number) {
+function content(
+  rows: Stream[],
+  linked: Map<string, Array<typeof works.$inferSelect>>,
+  year: number,
+  firstDates: Map<string, string | null>,
+  clipCounts: Map<string | null, number>,
+) {
   const months = Array.from({ length: 12 }, () => ({
     rows: [] as Stream[], works: new Map<string, MonthWork>(), tags: new Map<string, number>(), duration: 0,
+    dailyTags: new Map<string, MonthWork>(),
   }));
   const workStats = new Map<string, RecapWorkItem>();
+  const dailyTagStats = new Map<string, Omit<RecapFeaturedTagLegendItem, "colorSlot">>();
   const mix = new Map<string, RecapContentMixItem>();
 
-  function countMix(kind: RecapContentMixItem["kind"], value: string, label: string) {
+  function countMix(kind: RecapContentMixItem["kind"], value: string, label: string, monthIndex: number) {
     const key = kind + ":" + value;
-    const item = mix.get(key) ?? { key, kind, label, streamCount: 0, sharePct: 0 };
+    const item = mix.get(key) ?? { key, kind, label, streamCount: 0, sharePct: 0, monthlyCounts: Array<number>(12).fill(0) };
     item.streamCount++;
+    if (monthIndex >= 0 && monthIndex < 12) item.monthlyCounts![monthIndex]++;
     mix.set(key, item);
   }
 
@@ -207,79 +250,176 @@ function content(rows: Stream[], linked: Map<string, Array<typeof works.$inferSe
     const related = linked.get(row.id) ?? [];
     const duration = row.durationSec ?? 0;
     const share = duration / (related.length || 1);
+    const weight = 1 / (related.length || 1);
     month.rows.push(row);
     month.duration += duration;
     for (const category of new Set(related.map(work => work.category as WorkCategory))) {
-      countMix("category", category, categoryLabels[category] ?? category);
+      countMix("category", category, categoryLabels[category] ?? category, monthIndex);
     }
-    for (const tag of tags(row.quickTagsJson)) {
-      countMix("tag", tag, tag);
+    const quickTags = tags(row.quickTagsJson);
+    for (const tag of quickTags) {
+      countMix("tag", tag, tag, monthIndex);
       month.tags.set(tag, (month.tags.get(tag) ?? 0) + 1);
     }
 
+    if (!related.length) {
+      const dailyTags = quickTags.filter(tag => !EXCLUDED_DAILY_TAGS.has(tag));
+      if (dailyTags.length) {
+        const tagShare = duration / dailyTags.length;
+        for (const label of dailyTags) {
+          const tagId = "tag:" + label;
+          const item = dailyTagStats.get(tagId) ?? { tagId, label, streamCount: 0, estimatedDurationSec: 0 };
+          item.streamCount++;
+          item.estimatedDurationSec += tagShare;
+          dailyTagStats.set(tagId, item);
+          const part = month.dailyTags.get(tagId) ?? { durationSec: 0, streams: new Set<string>(), weight: 0 };
+          part.durationSec += tagShare;
+          part.weight += 1 / dailyTags.length;
+          part.streams.add(row.id);
+          month.dailyTags.set(tagId, part);
+        }
+        continue;
+      }
+    }
+
     for (const id of related.length ? related.map(work => work.id) : [other.workId]) {
-      const part = month.works.get(id) ?? { durationSec: 0, streams: new Set<string>() };
+      const part = month.works.get(id) ?? { durationSec: 0, streams: new Set<string>(), weight: 0 };
       part.durationSec += share;
+      part.weight += weight;
       part.streams.add(row.id);
       month.works.set(id, part);
     }
     for (const work of related) {
       const { id, slug, title, category, status, coverUrl, posterUrl, currentEpisode, totalEpisodes, progressSummary } = work;
-      const item = workStats.get(id) ?? {
+      const allTimeFirstStreamDate = firstDates.get(id) ?? null;
+      const item: RecapWorkItem = workStats.get(id) ?? {
         id, slug, title, category: category as WorkCategory, status: status as WorkStatus,
         coverUrl, posterUrl, currentEpisode: currentEpisode ?? 0, totalEpisodes, progressSummary,
         streamCount: 0, estimatedDurationSec: 0, monthlyCounts: Array<number>(12).fill(0), colorSlot: null,
+        yearSharePct: 0, monthlyDurationSec: Array<number>(12).fill(0),
+        firstStreamDate: row.streamDate, lastStreamDate: null, allTimeFirstStreamDate,
+        isNewInYear: allTimeFirstStreamDate?.startsWith(`${year}-`) ?? false,
+        clipCount: clipCounts.get(id) ?? 0, streams: [],
       };
       item.streamCount++;
       item.estimatedDurationSec += share;
       item.monthlyCounts[monthIndex]++;
+      item.monthlyDurationSec[monthIndex] += share;
+      item.lastStreamDate = row.streamDate;
+      // Rows are already ordered by date, start time, and ID. The link primary key is (streamId, workId).
+      item.streams.push(streamRef(row));
       workStats.set(id, item);
     }
   }
 
   const items = [...workStats.values()];
+  for (const item of items) {
+    item.yearSharePct = pct(item.streamCount, rows.length);
+    item.monthlyDurationSec = item.monthlyDurationSec.map(Math.round);
+  }
   const featuredWorksLegend = [...items].sort((a, b) =>
-    b.estimatedDurationSec - a.estimatedDurationSec || a.id.localeCompare(b.id),
-  ).slice(0, 8).map((item, colorSlot) => {
+    b.streamCount - a.streamCount ||
+    b.estimatedDurationSec - a.estimatedDurationSec ||
+    a.id.localeCompare(b.id),
+  ).slice(0, 10).map((item, colorSlot) => {
     item.colorSlot = colorSlot;
     const { id, slug, title, category, coverUrl, streamCount, estimatedDurationSec } = item;
     return { workId: id, slug, title, category, coverUrl, colorSlot, streamCount, estimatedDurationSec };
   });
 
+  const featuredTagsLegend = [...dailyTagStats.values()].sort((a, b) =>
+    b.streamCount - a.streamCount ||
+    b.estimatedDurationSec - a.estimatedDurationSec ||
+    a.label.localeCompare(b.label),
+  ).slice(0, 4).map((item, colorSlot) => ({ ...item, colorSlot }));
+  const featuredTags = new Map(featuredTagsLegend.map(item => [item.tagId, item]));
+
   const monthly = months.map((month, index) => {
-    const segments: RecapMonthlySegment[] = [];
-    const remainder: MonthWork = { durationSec: 0, streams: new Set() };
-    const shares = (durationSec: number, streamCount: number) => ({
-      durationSec, streamCount, yearSharePct: pct(durationSec, totalDurationSec), monthSharePct: pct(durationSec, month.duration),
+    const candidates: { segment: RecapMonthlySegment; part: MonthWork }[] = [];
+    const remainder: MonthWork = { durationSec: 0, streams: new Set(), weight: 0 };
+    const shares = (durationSec: number, streamCount: number, weight: number) => ({
+      durationSec, streamCount, yearSharePct: pct(weight, rows.length), monthSharePct: pct(weight, month.rows.length),
     });
-    const ranked = [...month.works].sort(([a, left], [b, right]) =>
-      right.durationSec - left.durationSec || a.localeCompare(b));
-    for (const [id, part] of ranked) {
+    function addToRemainder(part: MonthWork) {
+      remainder.durationSec += part.durationSec;
+      remainder.weight += part.weight;
+      for (const stream of part.streams) remainder.streams.add(stream);
+    }
+    for (const [id, part] of month.works) {
       const item = workStats.get(id);
-      if (item && item.colorSlot !== null && segments.length < 5) {
+      if (item && item.colorSlot !== null) {
         const { slug, title, category, coverUrl, posterUrl, colorSlot } = item;
-        segments.push({ workId: id, slug, title, category, coverUrl, posterUrl, colorSlot,
-          ...shares(part.durationSec, part.streams.size) });
+        candidates.push({ part, segment: {
+          kind: "work", workId: id, slug, title, category, coverUrl, posterUrl, colorSlot,
+          ...shares(part.durationSec, part.streams.size, part.weight),
+        } });
       } else {
-        remainder.durationSec += part.durationSec;
-        for (const stream of part.streams) remainder.streams.add(stream);
+        addToRemainder(part);
       }
     }
-    if (remainder.streams.size) segments.unshift({ ...other, ...shares(remainder.durationSec, remainder.streams.size) });
+    for (const [tagId, part] of month.dailyTags) {
+      const item = featuredTags.get(tagId);
+      if (item) {
+        candidates.push({ part, segment: {
+          kind: "tag", workId: tagId, slug: null, title: item.label, category: null,
+          coverUrl: null, posterUrl: null, colorSlot: item.colorSlot,
+          ...shares(part.durationSec, part.streams.size, part.weight),
+        } });
+      } else {
+        addToRemainder(part);
+      }
+    }
+    candidates.sort(({ segment: a, part: left }, { segment: b, part: right }) =>
+      right.weight - left.weight || b.streamCount - a.streamCount || b.durationSec - a.durationSec ||
+      (a.kind === b.kind ? a.workId.localeCompare(b.workId) : a.kind === "work" ? -1 : 1));
+    const selected = candidates.slice(0, 6);
+    for (const { part } of candidates.slice(6)) addToRemainder(part);
+    if (remainder.streams.size) {
+      selected.unshift({ part: remainder, segment: {
+        ...other, kind: "other", ...shares(remainder.durationSec, remainder.streams.size, remainder.weight),
+      } });
+    }
+    // Equal splits can leave a floating-point residue after grouping and summing.
+    const last = selected.at(-1);
+    if (last) {
+      const subtotal = selected.slice(0, -1).reduce((total, { part }) => total + part.weight, 0);
+      if (subtotal + last.part.weight !== month.rows.length) {
+        const { segment } = last;
+        Object.assign(segment, shares(segment.durationSec, segment.streamCount, month.rows.length - subtotal));
+      }
+    }
+    const segments = selected.map(({ segment }) => segment);
     const topTags = [...month.tags].sort(([a, left], [b, right]) => right - left || a.localeCompare(b))
       .slice(0, 3).map(([tag]) => tag);
+    const monthlyWorks: RecapMonthlyWorkEntry[] = [];
+    for (const [workId, part] of month.works) {
+      const item = workStats.get(workId);
+      if (!item) continue;
+      const { slug, title, category, coverUrl, posterUrl, colorSlot, isNewInYear, firstStreamDate } = item;
+      monthlyWorks.push({
+        workId, slug, title, category, coverUrl, posterUrl, colorSlot, isNewInYear,
+        durationSec: part.durationSec, streamCount: part.streams.size,
+        monthSharePct: pct(part.weight, month.rows.length),
+        isFirstMonthInYear: Number(firstStreamDate?.slice(5, 7)) === index + 1,
+      });
+    }
+    monthlyWorks.sort((a, b) =>
+      b.streamCount - a.streamCount ||
+      month.works.get(b.workId)!.weight - month.works.get(a.workId)!.weight ||
+      b.durationSec - a.durationSec || a.title.localeCompare(b.title));
     return {
       month: index + 1, streamCount: month.rows.length, totalDurationSec: month.duration,
-      yearSharePct: pct(month.duration, totalDurationSec), segments, topTags, highlightStream: longest(month.rows),
+      yearSharePct: pct(month.rows.length, rows.length), segments, works: monthlyWorks, topTags, highlightStream: longest(month.rows),
     };
   });
 
-  items.sort((a, b) => b.streamCount - a.streamCount || b.estimatedDurationSec - a.estimatedDurationSec || a.id.localeCompare(b.id));
+  items.sort((a, b) => b.estimatedDurationSec - a.estimatedDurationSec || b.streamCount - a.streamCount || a.id.localeCompare(b.id));
   const contentMix = [...mix.values()].map(item => ({ ...item, sharePct: pct(item.streamCount, rows.length) }))
     .sort((a, b) => b.streamCount - a.streamCount || a.key.localeCompare(b.key));
   return {
-    contentMix, featuredWorksLegend, monthly,
-    topGames: items.filter(item => item.category === "game"),
+    contentMix, featuredWorksLegend, featuredTagsLegend, monthly,
+    topGames: items.filter(item => item.category === "game")
+      .sort((a, b) => b.streamCount - a.streamCount || b.estimatedDurationSec - a.estimatedDurationSec || a.id.localeCompare(b.id)),
     watchWorks: items.filter(item => item.category !== "game"),
   };
 }
@@ -296,7 +436,21 @@ export function getPublicRecap(db: DbClient, year: number, availableYears: numbe
   const rows = extended.filter(row => row.streamDate >= start && row.streamDate < end);
   const previous = db.select({ durationSec: streams.durationSec }).from(streams)
     .where(and(publicStatus, gte(streams.streamDate, yearStart(year - 1)), lt(streams.streamDate, start))).all();
-  const totalDurationSec = rows.reduce((total, row) => total + (row.durationSec ?? 0), 0);
+  const activityByDate = new Map<string, RecapDailyActivityItem>();
+  let totalDurationSec = 0;
+  // Rows are already ordered by opening date, so the map preserves ascending dates.
+  for (const row of rows) {
+    const date = row.streamDate;
+    const durationSec = row.durationSec ?? 0;
+    let day = activityByDate.get(date);
+    if (!day) {
+      day = { date, streamCount: 0, durationSec: 0 };
+      activityByDate.set(date, day);
+    }
+    day.streamCount++;
+    day.durationSec += durationSec;
+    totalDurationSec += durationSec;
+  }
   const previousDuration = previous.reduce((total, row) => total + (row.durationSec ?? 0), 0);
   const linked = new Map<string, Array<typeof works.$inferSelect>>();
   for (const { streamId, work } of db.select({ streamId: streamWorks.streamId, work: works }).from(streamWorks)
@@ -306,11 +460,35 @@ export function getPublicRecap(db: DbClient, year: number, availableYears: numbe
     list.push(work);
     linked.set(streamId, list);
   }
-  const dates = [...new Set(rows.map(row => row.streamDate))];
+  const dates = [...activityByDate.keys()];
   const longestStream = longest(rows);
-  const breakdown = content(rows, linked, totalDurationSec);
+  const yearWorkIds = db.select({ workId: streamWorks.workId }).from(streamWorks)
+    .innerJoin(streams, eq(streamWorks.streamId, streams.id)).where(inYear);
+  const firstDates = new Map(db.select({ workId: streamWorks.workId, date: min(streams.streamDate) })
+    .from(streamWorks).innerJoin(streams, eq(streamWorks.streamId, streams.id))
+    .where(and(publicStatus, inArray(streamWorks.workId, yearWorkIds)))
+    .groupBy(streamWorks.workId).all().map(({ workId, date }) => [workId, date]));
+  const linkedClipStream = db.select({ id: streams.id }).from(streamWorks)
+    .innerJoin(streams, eq(streamWorks.streamId, streams.id))
+    .where(and(inYear, eq(streamWorks.workId, clips.workId), eq(streamWorks.streamId, clips.streamId)));
+  const blockedClip = db.select({ targetValue: blocklist.targetValue }).from(blocklist).where(or(
+    and(eq(blocklist.targetType, "bvid"), eq(blocklist.targetValue, clips.bvid)),
+    and(eq(blocklist.targetType, "uid"), ne(clips.uploaderUid, ""), eq(blocklist.targetValue, clips.uploaderUid)),
+  ));
+  const clipCounts = new Map(db.select({ workId: clips.workId, total: count() }).from(clips).where(and(
+    inArray(clips.workId, yearWorkIds),
+    eq(clips.availability, "active"),
+    or(exists(linkedClipStream), like(clips.pubDate, `${year}-%`)),
+    notExists(blockedClip),
+  )).groupBy(clips.workId).all().map(({ workId, total }) => [workId, total]));
+  const breakdown = content(rows, linked, year, firstDates, clipCounts);
+  const { streamerUid } = getSiteProfileConfig(db).config;
+  const streamer = db.select({ avatarUrl: trackedUps.avatarUrl }).from(trackedUps)
+    .where(eq(trackedUps.uid, streamerUid)).get();
   return {
     year, availableYears, generatedAt: now.toISOString(),
+    streamerAvatarUrl: streamer?.avatarUrl?.trim() || null,
+    dailyActivity: [...activityByDate.values()],
     overview: {
       totalStreams: rows.length, totalDurationSec, avgDurationSec: rows.length ? Math.round(totalDurationSec / rows.length) : 0,
       activeDays: dates.length, uniqueGamesCount: breakdown.topGames.length, uniqueWatchCount: breakdown.watchWorks.length,
@@ -323,9 +501,9 @@ export function getPublicRecap(db: DbClient, year: number, availableYears: numbe
         longestStream: longestStream ? { durationSec: longestStream.durationSec, label: longestStream.title, streams: [longestStream] } : null,
         ...timeRecords(extended, firstDay, nextYear),
         longestStreak: streak(dates),
+        ...sessionRecords(rows, getRecapRecordsConfigResponse(db).config),
       },
     },
     ...breakdown,
-    schedule: schedule(rows),
   };
 }

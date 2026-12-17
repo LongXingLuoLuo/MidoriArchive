@@ -19,7 +19,7 @@ export const works = sqliteTable("works", {
 }, t => [index("idx_works_category_status").on(t.category, t.status)]);
 export const streams = sqliteTable("streams", {
   id: text("id").primaryKey(), streamDate: text("stream_date").notNull(), startTime: text("start_time"), durationSec: integer("duration_sec"), title: text("title").notNull(),
-  quickTagsJson: text("quick_tags_json").notNull().default("[]"), externalLiveId: text("external_live_id").unique(), status: text("status").notNull().default("draft"), aiDraftJson: text("ai_draft_json"),
+  quickTagsJson: text("quick_tags_json").notNull().default("[]"), externalLiveId: text("external_live_id").unique(), status: text("status").notNull().default("draft"), autoPublished: integer("auto_published").notNull().default(0), aiDraftJson: text("ai_draft_json"),
   searchText: text("search_text").notNull().default(""), createdAt: text("created_at").notNull(), updatedAt: text("updated_at").notNull(),
 }, t => [index("idx_streams_status_date_time").on(t.status, t.streamDate, t.startTime)]);
 export const streamWorks = sqliteTable("stream_works", {

@@ -22,6 +22,7 @@ import {
 } from "@/shared/videoSources";
 import { CoverMedia } from "@/web/components/CoverMedia";
 import {
+  Badge,
   Button,
   Checkbox,
   DropdownMenu,
@@ -266,7 +267,7 @@ export function InboxStreamRow({
 
           {/* 中间主信息流 */}
           <div className="min-w-0 flex-1 space-y-1.5">
-            {/* 第 1 行：场次标题 + 快捷标签胶囊 */}
+            {/* 第 1 行：场次标题 + 自动发布徽章 + 快捷标签胶囊 */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
               <h3
                 title={stream.title}
@@ -274,6 +275,16 @@ export function InboxStreamRow({
               >
                 {stream.title}
               </h3>
+
+              {stream.status === "published" && stream.autoPublished ? (
+                <Badge
+                  variant="accent"
+                  title="由系统按条件自动发布，可抽检核对；人工编辑或修改状态后将锁定"
+                  className="shrink-0"
+                >
+                  自动发布
+                </Badge>
+              ) : null}
 
               {stream.quickTags.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1 shrink-0">

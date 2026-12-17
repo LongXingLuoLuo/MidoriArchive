@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { siteConfig } from "../../config/site.config";
 import type {
-  RecapEntryConfig, RecapEntryConfigResponse, RuntimeOpsConfigView, SiteProfileConfig, SiteProfileResponse, WorkLookupSecretsView,
+  RecapEntryConfig, RecapEntryConfigResponse, RecapRecordsConfig, RecapRecordsConfigResponse,
+  RuntimeOpsConfigView, SiteProfileConfig, SiteProfileResponse, WorkLookupSecretsView,
 } from "../../shared/types";
 import type { DbClient, DbTransaction } from "../db";
 import { siteSettings } from "../db/schema";
@@ -13,6 +14,12 @@ const WORK_LOOKUP_KEY = "work_lookup_secrets";
 const RUNTIME_OPS_KEY = "runtime_ops_config";
 const SITE_PROFILE_KEY = "site_profile_config";
 const RECAP_ENTRY_KEY = "recap_entry_config";
+const RECAP_RECORDS_KEY = "recap_records_config";
+const recapRecordsDefaults: RecapRecordsConfig = { dayCutoffHour: 8, mergeGapMin: 60 };
+export const recapRecordsConfigSchema = z.object({
+  dayCutoffHour: z.number().int().min(0).max(12),
+  mergeGapMin: z.number().int().min(0).max(360),
+}).strict();
 const recapEntryDefaults: RecapEntryConfig = { visibilityMode: "window", windowStart: "12-15", windowEnd: "01-15" };
 const monthDay = z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine(value => {
   const [month, day] = value.split("-").map(Number);
@@ -272,4 +279,21 @@ export function saveRecapEntryConfig(db: SettingsDb, raw: unknown): RecapEntryCo
 export function resetRecapEntryConfig(db: SettingsDb): RecapEntryConfigResponse {
   db.delete(siteSettings).where(eq(siteSettings.key, RECAP_ENTRY_KEY)).run();
   return getRecapEntryConfigResponse();
+}
+
+export function getRecapRecordsConfigResponse(db?: SettingsDb): RecapRecordsConfigResponse {
+  const { stored, updatedAt } = db ? readSetting(db, RECAP_RECORDS_KEY) : { stored: {}, updatedAt: null };
+  const parsed = recapRecordsConfigSchema.safeParse(stored);
+  return { config: parsed.success ? parsed.data : { ...recapRecordsDefaults }, customized: updatedAt !== null, updatedAt };
+}
+
+export function saveRecapRecordsConfig(db: SettingsDb, raw: unknown): RecapRecordsConfigResponse {
+  const config = recapRecordsConfigSchema.parse(raw);
+  const updatedAt = writeSetting(db, RECAP_RECORDS_KEY, config);
+  return { config, customized: true, updatedAt };
+}
+
+export function resetRecapRecordsConfig(db: SettingsDb): RecapRecordsConfigResponse {
+  db.delete(siteSettings).where(eq(siteSettings.key, RECAP_RECORDS_KEY)).run();
+  return getRecapRecordsConfigResponse();
 }

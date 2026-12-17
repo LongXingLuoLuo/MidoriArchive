@@ -2,6 +2,8 @@ import type {
   PublicRecapResponse,
   RecapEntryConfig,
   RecapEntryConfigResponse,
+  RecapRecordsConfig,
+  RecapRecordsConfigResponse,
 } from "@/shared/types";
 import { AdminApiError } from "@/web/api/admin";
 import { PublicApiError } from "@/web/api/public";
@@ -95,13 +97,23 @@ export async function fetchPublicRecap(
       ? payload.availableYears
       : [],
     generatedAt: payload.generatedAt,
+    streamerAvatarUrl:
+      typeof payload.streamerAvatarUrl === "string" &&
+      payload.streamerAvatarUrl.trim()
+        ? payload.streamerAvatarUrl.trim()
+        : null,
     overview: payload.overview,
+    dailyActivity: Array.isArray(payload.dailyActivity)
+      ? payload.dailyActivity
+      : [],
     contentMix: Array.isArray(payload.contentMix) ? payload.contentMix : [],
     featuredWorksLegend: Array.isArray(payload.featuredWorksLegend)
       ? payload.featuredWorksLegend
       : [],
+    featuredTagsLegend: Array.isArray(payload.featuredTagsLegend)
+      ? payload.featuredTagsLegend
+      : [],
     monthly: Array.isArray(payload.monthly) ? payload.monthly : [],
-    schedule: payload.schedule,
     topGames: Array.isArray(payload.topGames) ? payload.topGames : [],
     watchWorks: Array.isArray(payload.watchWorks) ? payload.watchWorks : [],
   };
@@ -135,5 +147,33 @@ export async function resetRecapEntryConfig(): Promise<RecapEntryConfigResponse>
   const { ok: _ok, ...data } = await requestAdminRecapJson<
     { ok: true } & RecapEntryConfigResponse
   >("/api/admin/settings/recap-entry", { method: "DELETE" });
+  return data;
+}
+
+export async function fetchRecapRecordsConfig(
+  signal?: AbortSignal,
+): Promise<RecapRecordsConfigResponse> {
+  const { ok: _ok, ...data } = await requestAdminRecapJson<
+    { ok: true } & RecapRecordsConfigResponse
+  >("/api/admin/settings/recap-records", { method: "GET", signal });
+  return data;
+}
+
+export async function updateRecapRecordsConfig(
+  config: RecapRecordsConfig,
+): Promise<RecapRecordsConfigResponse> {
+  const { ok: _ok, ...data } = await requestAdminRecapJson<
+    { ok: true } & RecapRecordsConfigResponse
+  >("/api/admin/settings/recap-records", {
+    method: "PUT",
+    body: JSON.stringify(config),
+  });
+  return data;
+}
+
+export async function resetRecapRecordsConfig(): Promise<RecapRecordsConfigResponse> {
+  const { ok: _ok, ...data } = await requestAdminRecapJson<
+    { ok: true } & RecapRecordsConfigResponse
+  >("/api/admin/settings/recap-records", { method: "DELETE" });
   return data;
 }

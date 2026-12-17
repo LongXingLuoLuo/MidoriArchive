@@ -35,6 +35,7 @@ import { clearImageCache, getImageCacheStats } from "../services/mediaProxy";
 import {
   getEffectiveImageCacheMaxBytes, getSiteProfileConfig, invalidateImageCacheLimit, resetSiteProfileConfig,
   getRecapEntryConfigResponse, recapEntryConfigSchema, resetRecapEntryConfig, saveRecapEntryConfig,
+  getRecapRecordsConfigResponse, recapRecordsConfigSchema, resetRecapRecordsConfig, saveRecapRecordsConfig,
   resolveEffectiveRuntimeOpsConfig, resolveEffectiveWorkLookupSecrets, runtimeOpsConfigPatchSchema,
   saveRuntimeOpsConfig, saveSiteProfileConfig, saveWorkLookupSecrets, siteProfileConfigSchema, workLookupSecretsPatchSchema,
 } from "../services/systemSettings";
@@ -567,6 +568,25 @@ adminRoutes.delete("/settings/recap-entry", c => {
   return c.json({ ok: true, ...result });
 });
 
+adminRoutes.get("/settings/recap-records", c => c.json({ ok: true, ...getRecapRecordsConfigResponse(db(c)) }));
+adminRoutes.put("/settings/recap-records", async c => {
+  const config = await body(c, recapRecordsConfigSchema);
+  const result = db(c).transaction(tx => {
+    const saved = saveRecapRecordsConfig(tx, config);
+    audit(c, "settings.update", "settings", "recap-records", "年度回顾统计口径设置", undefined, tx);
+    return saved;
+  });
+  return c.json({ ok: true, ...result });
+});
+adminRoutes.delete("/settings/recap-records", c => {
+  const result = db(c).transaction(tx => {
+    const reset = resetRecapRecordsConfig(tx);
+    audit(c, "settings.reset", "settings", "recap-records", "年度回顾统计口径设置", undefined, tx);
+    return reset;
+  });
+  return c.json({ ok: true, ...result });
+});
+
 adminRoutes.get("/settings/about-page", async c => c.json({ ok: true, ...await getAboutPageConfig(db(c)) }));
 adminRoutes.put("/settings/about-page", async c => {
   const result = await saveAboutPageConfig(db(c), await body(c, aboutPageConfigSchema));
@@ -810,7 +830,7 @@ adminRoutes.post("/live-sessions/import", async c => {
   const result = await upsertLiveSessions(db(c), items); audit(c, "stream.import", "stream", null, `导入直播台账（共 ${items.length} 条）`, { count: items.length }); return c.json({ ok: true, ...result });
 });
 adminRoutes.get("/streams", async c => {
-  const database = db(c); const { status, q, quickTag, includeDetail, dateFrom, dateTo, page, pageSize } = c.req.query();
+  const database = db(c); const { status, q, quickTag, includeDetail, dateFrom, dateTo, page, pageSize, autoPublished } = c.req.query();
   if ((dateFrom !== undefined && !z.iso.date().safeParse(dateFrom).success) ||
       (dateTo !== undefined && !z.iso.date().safeParse(dateTo).success) ||
       (dateFrom !== undefined && dateTo !== undefined && dateFrom > dateTo)) invalid("Invalid date range");
@@ -826,7 +846,7 @@ adminRoutes.get("/streams", async c => {
   const availableYears = [...years].sort((a, b) => a - b);
   const statusCounts = { draft: 0, published: 0, archived: 0 };
   for (const row of allRows) if (row.status === "draft" || row.status === "published" || row.status === "archived") statusCounts[row.status]++;
-  const rows = allRows.filter(row => (!status || row.status === status) && (!q || row.searchText.includes(normalizeSearchText([q]))) && (!quickTag || toStreamSummaryDto(row).quickTags.includes(quickTag)) && (!dateFrom || row.streamDate >= dateFrom) && (!dateTo || row.streamDate <= dateTo));
+  const rows = allRows.filter(row => (!status || row.status === status) && (autoPublished !== "1" || row.autoPublished === 1) && (!q || row.searchText.includes(normalizeSearchText([q]))) && (!quickTag || toStreamSummaryDto(row).quickTags.includes(quickTag)) && (!dateFrom || row.streamDate >= dateFrom) && (!dateTo || row.streamDate <= dateTo));
   const total = rows.length;
   const paginated = page !== undefined || pageSize !== undefined;
   const resolvedPageSize = pageSize === undefined ? 25 : Number(pageSize);
@@ -838,7 +858,7 @@ adminRoutes.post("/streams/batch-status", async c => {
   const data = await body(c, z.object({ ids: z.array(nonempty).min(1), status: streamStatus }).strict()); const database = db(c);
   const targets: Array<typeof streams.$inferSelect> = [];
   for (const id of new Set(data.ids)) { const [row] = await database.select().from(streams).where(eq(streams.id, id)); if (!row) missing(); targets.push(row); }
-  for (const row of targets) { await database.update(streams).set({ status: data.status, updatedAt: now() }).where(eq(streams.id, row.id)); audit(c, statusAction(data.status), "stream", row.id, row.title || row.streamDate, { status: data.status }); }
+  for (const row of targets) { await database.update(streams).set({ status: data.status, autoPublished: 0, updatedAt: now() }).where(eq(streams.id, row.id)); audit(c, statusAction(data.status), "stream", row.id, row.title || row.streamDate, { status: data.status }); }
   return c.json({ ok: true, ids: data.ids });
 });
 adminRoutes.post("/streams/batch-danmakus", async c => {
@@ -895,14 +915,14 @@ adminRoutes.get("/streams/:id", async c => { const item = await getStreamDetail(
 adminRoutes.patch("/streams/:id", async c => {
   const data = await body(c, streamSchema.omit({ works: true, bvid: true }).partial()); const database = db(c), id = c.req.param("id");
   const old = await getStreamDetail(database, id); if (!old) missing(); const { quickTags, ...rest } = data;
-  await database.update(streams).set({ ...rest, ...(quickTags ? { quickTagsJson: JSON.stringify(quickTags) } : {}), updatedAt: now() }).where(eq(streams.id, id));
+  await database.update(streams).set({ ...rest, ...(quickTags ? { quickTagsJson: JSON.stringify(quickTags) } : {}), autoPublished: 0, updatedAt: now() }).where(eq(streams.id, id));
   await rebuildStreamSearchText(database, id);
   const updated = (await getStreamDetail(database, id))!;
   audit(c, statusAction(data.status), "stream", id, updated.title || old.title || updated.streamDate, { status: data.status }); return c.json({ ok: true, item: updated });
 });
 adminRoutes.patch("/streams/:id/status", async c => {
   const data = await body(c, z.object({ status: streamStatus }).strict()); const database = db(c), id = c.req.param("id"); const old = await getStreamDetail(database, id); if (!old) missing();
-  await database.update(streams).set({ ...data, updatedAt: now() }).where(eq(streams.id, id));
+  await database.update(streams).set({ ...data, autoPublished: 0, updatedAt: now() }).where(eq(streams.id, id));
   const updated = (await getStreamDetail(database, id))!;
   audit(c, statusAction(data.status), "stream", id, updated.title || old.title || updated.streamDate, { status: data.status }); return c.json({ ok: true, item: updated });
 });
@@ -913,6 +933,9 @@ adminRoutes.delete("/streams/:id", async c => {
 adminRoutes.put("/streams/:streamId/works/:workId", async c => {
   const data = await body(c, linkSchema); const database = db(c), streamId = c.req.param("streamId"), workId = c.req.param("workId");
   const stream = await getStreamDetail(database, streamId); if (!stream) missing(); await linkWork(database, streamId, workId, data);
+  if (stream.autoPublished) {
+    await database.update(streams).set({ autoPublished: 0, updatedAt: now() }).where(and(eq(streams.id, streamId), eq(streams.autoPublished, 1)));
+  }
   const updated = (await getStreamDetail(database, streamId))!;
   const linkedWork = updated.works.find(x => x.workId === workId);
   const label = [stream.title || stream.streamDate, linkedWork?.work.title].filter(Boolean).join(" · ") || streamId;
@@ -922,9 +945,13 @@ adminRoutes.delete("/streams/:streamId/works/:workId", async c => {
   const database = db(c), streamId = c.req.param("streamId"), workId = c.req.param("workId");
   const condition = and(eq(streamWorks.streamId, streamId), eq(streamWorks.workId, workId));
   const [row] = await database.select().from(streamWorks).where(condition); if (!row) missing();
-  const [stream] = await database.select({ title: streams.title, streamDate: streams.streamDate }).from(streams).where(eq(streams.id, streamId));
+  const [stream] = await database.select({ title: streams.title, streamDate: streams.streamDate, autoPublished: streams.autoPublished }).from(streams).where(eq(streams.id, streamId));
   const [work] = await database.select({ title: works.title }).from(works).where(eq(works.id, workId));
-  await database.delete(streamWorks).where(condition); await rebuildStreamSearchText(database, streamId);
+  await database.delete(streamWorks).where(condition);
+  if (stream?.autoPublished === 1) {
+    await database.update(streams).set({ autoPublished: 0, updatedAt: now() }).where(and(eq(streams.id, streamId), eq(streams.autoPublished, 1)));
+  }
+  await rebuildStreamSearchText(database, streamId);
   const label = [stream?.title || stream?.streamDate, work?.title].filter(Boolean).join(" · ") || streamId;
   audit(c, "stream.work_delete", "stream", streamId, label, { workId }); return c.json({ ok: true, workId });
 });

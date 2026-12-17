@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { app } from "../src/server/index";
+import { parseIngestJobSummary } from "../src/shared/ingest";
 import { createDiscoveryGatewayCache, discoverArchiveCandidates, discoverClipCandidates } from "../src/server/services/archiveSync/discovery";
 import { getIngestContext } from "../src/server/services/ingestReadResolve";
 import {
@@ -7,6 +8,7 @@ import {
   BiliGatewayClient,
   BiliGatewayRiskControlError,
   OpenAiLlmClient,
+  evaluateAutoPublishEligibility,
   extractArchiveClues,
   hardFilterClip,
   loadArchiveSyncConfig,
@@ -534,5 +536,384 @@ describe("admin archive-sync routes", () => {
       globalThis.fetch = originalFetch;
       test.close();
     }
+  });
+});
+
+describe("conditional auto-publish (Plan A)", () => {
+  const baseConfig = {
+    autoPublishEnabled: true,
+    autoPublishDelayHours: 6,
+    autoPublishAllowNewWorks: false,
+  };
+
+  function seedArchiverAndWork() {
+    test.sqlite
+      .prepare("INSERT INTO tracked_ups (uid, name, roles_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .run("901", "录播君", JSON.stringify(["archiver"]), NOW_ISO, NOW_ISO);
+    test.sqlite
+      .prepare("INSERT INTO works (id, slug, category, title, status, search_text, created_at, updated_at) VALUES (?, ?, 'anime', ?, 'in_progress', ?, ?, ?)")
+      .run("w1", "test-anime", "测试动画", "测试动画", NOW_ISO, NOW_ISO);
+    test.sqlite
+      .prepare("INSERT INTO works (id, slug, category, title, status, search_text, created_at, updated_at) VALUES (?, ?, 'game', ?, 'in_progress', ?, ?, ?)")
+      .run("w2", "test-game", "测试游戏", "测试游戏", NOW_ISO, NOW_ISO);
+  }
+
+  function createArchiveGateway(videos: Array<{ bvid: string; title: string; uploaderUid?: string; uploaderName?: string; pubdate?: number }>) {
+    return new BiliGatewayClient({
+      baseUrl: "https://gateway.example.com",
+      token: "gw-token",
+      fetchImpl: (async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/bili/status") {
+          return Response.json({ ok: true, cookieState: "valid", globalCircuitOpen: false, replyCircuitOpen: false, cooldownRemainingSec: 0 });
+        }
+        if (url.pathname === "/api/bili/up/901/videos") {
+          return Response.json({
+            ok: true,
+            items: videos.map(v => ({
+              bvid: v.bvid,
+              title: v.title,
+              desc: "",
+              durationSec: 7000,
+              pubdate: v.pubdate ?? Math.floor(Date.parse("2026-04-15T06:30:00.000Z") / 1000),
+              uploaderUid: v.uploaderUid ?? "901",
+              uploaderName: v.uploaderName ?? "录播君",
+            })),
+          });
+        }
+        for (const v of videos) {
+          if (url.pathname === `/api/bili/video/${v.bvid}`) {
+            return Response.json({
+              ok: true,
+              status: "ok",
+              detail: {
+                bvid: v.bvid,
+                aid: 1001,
+                title: v.title,
+                desc: "测试简介",
+                coverUrl: "https://i0.hdslb.com/bfs/archive/a.jpg",
+                pubdate: v.pubdate ?? Math.floor(Date.parse("2026-04-15T06:30:00.000Z") / 1000),
+                durationSec: 7000,
+                uploaderUid: v.uploaderUid ?? "901",
+                uploaderName: v.uploaderName ?? "录播君",
+                views: 1000,
+                like: 50,
+                coin: 10,
+                favorite: 10,
+                pages: [{ page: 1, title: "P1", durationSec: 7000 }],
+                tags: ["录播"],
+              },
+              replies: { topReplies: [], hotReplies: [] },
+            });
+          }
+        }
+        return Response.json({ ok: true, items: [] });
+      }) as typeof fetch,
+    });
+  }
+
+  function createLlmStub(options: {
+    matchedWorks?: Array<{ workId: string; episodeEnd?: number | null; progressNote?: string | null; confidence: number }>;
+    newWorks?: Array<{ candidateTitle: string; category: string; seasonHint?: string | null; episodeEnd?: number | null; progressNote?: string | null; isCommentary?: boolean; evidence?: string }>;
+    quickTags?: string[];
+    summary?: string;
+    onCall?: () => void;
+    shouldFail?: boolean;
+  } = {}) {
+    return new OpenAiLlmClient({
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "sk-test",
+      model: "deepseek-chat",
+      fetchImpl: (async () => {
+        options.onCall?.();
+        if (options.shouldFail) {
+          return Response.json({ error: { message: "upstream 500" } }, { status: 500 });
+        }
+        return Response.json({
+          usage: { prompt_tokens: 80, completion_tokens: 40 },
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                quickTags: options.quickTags ?? ["一起看"],
+                matchedWorks: options.matchedWorks ?? [{ workId: "w1", episodeEnd: 3, progressNote: "看到第3集", confidence: 0.95 }],
+                newWorks: (options.newWorks ?? []).map(w => ({
+                  candidateTitle: w.candidateTitle,
+                  category: w.category,
+                  isCommentary: w.isCommentary ?? false,
+                  seasonHint: w.seasonHint ?? null,
+                  episodeEnd: w.episodeEnd ?? null,
+                  progressNote: w.progressNote ?? null,
+                  evidence: w.evidence ?? "测试证据",
+                })),
+                videoAnchors: {},
+                summary: options.summary ?? "午间一起看测试动画",
+              }),
+            },
+          }],
+        });
+      }) as typeof fetch,
+    });
+  }
+
+  it("evaluates all auto-publish eligibility gates accurately", () => {
+    const sessionEndMs = NOW_MS - 6 * 3_600_000;
+    const okInput = {
+      config: baseConfig,
+      dryRun: false,
+      totalVideoCount: 1,
+      sessionEndMs,
+      nowMs: NOW_MS,
+      llmConfigured: true,
+      hasAnalysis: true,
+      unresolvedNewWorksCount: 0,
+      autoCreatedWorkIdsCount: 0,
+    };
+
+    expect(evaluateAutoPublishEligibility(okInput)).toEqual({ eligible: true });
+    expect(evaluateAutoPublishEligibility({ ...okInput, config: { ...baseConfig, autoPublishEnabled: false } })).toEqual({ eligible: false, reason: "disabled" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, dryRun: true })).toEqual({ eligible: false, reason: "dry_run" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, totalVideoCount: 0 })).toEqual({ eligible: false, reason: "no_videos" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, sessionEndMs: NOW_MS - 6 * 3_600_000 + 1 })).toEqual({ eligible: false, reason: "cooldown_not_elapsed" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, hasAnalysis: false })).toEqual({ eligible: false, reason: "llm_analysis_missing" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, llmConfigured: false, hasAnalysis: false })).toEqual({ eligible: true });
+    expect(evaluateAutoPublishEligibility({ ...okInput, unresolvedNewWorksCount: 1 })).toEqual({ eligible: false, reason: "unresolved_new_works" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, autoCreatedWorkIdsCount: 1 })).toEqual({ eligible: false, reason: "new_works_not_allowed" });
+    expect(evaluateAutoPublishEligibility({ ...okInput, config: { ...baseConfig, autoPublishAllowNewWorks: true }, autoCreatedWorkIdsCount: 1 })).toEqual({ eligible: true });
+  });
+
+  it("keeps draft when switch disabled, cooldown not elapsed, videos blocked, or unresolved/new works present; auto-publishes when all gates pass", async () => {
+    seedArchiverAndWork();
+    // Session ended 6 hours ago (2026-04-15T06:00:00Z, NOW_ISO is 2026-04-15T12:00:00Z)
+    seedLiveSession({ liveId: "live-ok", stopMs: Date.parse("2026-04-15T06:00:00.000Z") });
+    const gateway = createArchiveGateway([{ bvid: "BV1auto00001", title: "【明前奶绿】2026.04.15 午场 录播" }]);
+    const llmClient = createLlmStub();
+
+    // 1) Switch disabled -> stays draft
+    const disabledCfg = loadArchiveSyncConfig({
+      BILI_GATEWAY_URL: "https://gateway.example.com",
+      BILI_GATEWAY_TOKEN: "gw-token",
+    });
+    await runArchiveSyncOnce({ db: test.db, config: disabledCfg, gateway, llmClient, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+    expect(test.sqlite.prepare("SELECT status, auto_published FROM streams WHERE external_live_id = 'live-ok'").get()).toEqual({ status: "draft", auto_published: 0 });
+
+    // Clean up stream for next scenario
+    test.sqlite.exec("DELETE FROM streams; DELETE FROM ingest_jobs; DELETE FROM admin_audit_logs;");
+
+    // 2) Cooldown not elapsed (only 5h since stopMs, delay is 6h) -> stays draft
+    const enabledCfg = { ...disabledCfg, autoPublishEnabled: true, autoPublishDelayHours: 6, autoPublishAllowNewWorks: false };
+    const earlyNowMs = Date.parse("2026-04-15T11:00:00.000Z");
+    await runArchiveSyncOnce({ db: test.db, config: enabledCfg, gateway, llmClient, nowImpl: () => earlyNowMs }, { skipClips: true, skipAvailability: true });
+    expect(test.sqlite.prepare("SELECT status, auto_published FROM streams WHERE external_live_id = 'live-ok'").get()).toEqual({ status: "draft", auto_published: 0 });
+
+    // 3) Blocked recording -> no active video -> stays draft
+    test.sqlite.exec("DELETE FROM streams; DELETE FROM ingest_jobs;");
+    test.sqlite.prepare("INSERT INTO blocklist (target_type, target_value, reason, created_at) VALUES ('bvid', ?, 'test', ?)").run("BV1auto00001", NOW_ISO);
+    await runArchiveSyncOnce({ db: test.db, config: enabledCfg, gateway, llmClient, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+    expect(test.sqlite.prepare("SELECT status, auto_published FROM streams WHERE external_live_id = 'live-ok'").get()).toEqual({ status: "draft", auto_published: 0 });
+    test.sqlite.exec("DELETE FROM blocklist; DELETE FROM streams; DELETE FROM ingest_jobs;");
+
+    // 3b) LLM failure when LLM is configured -> stays draft
+    const failingLlm = createLlmStub({ shouldFail: true });
+    await runArchiveSyncOnce({ db: test.db, config: enabledCfg, gateway, llmClient: failingLlm, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+    expect(test.sqlite.prepare("SELECT status, auto_published FROM streams WHERE external_live_id = 'live-ok'").get()).toEqual({ status: "draft", auto_published: 0 });
+    test.sqlite.exec("DELETE FROM streams; DELETE FROM ingest_jobs;");
+
+    // 4) Unresolved new works -> stays draft
+    const unresolvedLlm = createLlmStub({
+      newWorks: [{ candidateTitle: "完全不存在的作品XYZ", category: "anime" }],
+    });
+    await runArchiveSyncOnce({ db: test.db, config: enabledCfg, gateway, llmClient: unresolvedLlm, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+    const rowUnresolved = test.sqlite.prepare("SELECT status, auto_published, ai_draft_json FROM streams WHERE external_live_id = 'live-ok'").get() as { status: string; auto_published: number; ai_draft_json: string };
+    expect(rowUnresolved.status).toBe("draft");
+    expect(rowUnresolved.auto_published).toBe(0);
+    expect(JSON.parse(rowUnresolved.ai_draft_json).unresolvedNewWorks).toHaveLength(1);
+    test.sqlite.exec("DELETE FROM streams; DELETE FROM ingest_jobs;");
+
+    // 5) Auto-created new work with autoPublishAllowNewWorks=false -> stays draft
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      Response.json({
+        results: [{
+          id: 999001,
+          name: "全新自动建档番剧",
+          original_name: "New Auto Anime",
+          overview: "",
+          poster_path: "/p.jpg",
+          backdrop_path: "/b.jpg",
+          first_air_date: "2026-01-01",
+          genre_ids: [16],
+        }],
+      })) as unknown as typeof fetch;
+    try {
+      const newWorkLlm = createLlmStub({
+        newWorks: [{ candidateTitle: "全新自动建档番剧", category: "anime", episodeEnd: 1 }],
+      });
+      const cfgWithTmdb = { ...enabledCfg, tmdbToken: "tmdb-test-token", autoPublishAllowNewWorks: false };
+      await runArchiveSyncOnce({ db: test.db, config: cfgWithTmdb, gateway, llmClient: newWorkLlm, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+      const rowNewWork = test.sqlite.prepare("SELECT status, auto_published, ai_draft_json FROM streams WHERE external_live_id = 'live-ok'").get() as { status: string; auto_published: number; ai_draft_json: string };
+      expect(rowNewWork.status).toBe("draft");
+      expect(rowNewWork.auto_published).toBe(0);
+      expect(JSON.parse(rowNewWork.ai_draft_json).autoCreatedWorkIds).toHaveLength(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    // 6) All gates pass -> auto-published + audit log + serverStats.streamsAutoPublished === 1
+    test.sqlite.exec("DELETE FROM streams; DELETE FROM ingest_jobs; DELETE FROM admin_audit_logs;");
+    const report = await runArchiveSyncOnce({ db: test.db, config: enabledCfg, gateway, llmClient, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+    expect(report.status).toBe("succeeded");
+    expect(report.streamsPrepared[0]?.autoPublish).toBe(true);
+
+    const streamRow = test.sqlite.prepare("SELECT id, status, auto_published FROM streams WHERE external_live_id = 'live-ok'").get() as { id: string; status: string; auto_published: number };
+    expect(streamRow).toMatchObject({ status: "published", auto_published: 1 });
+
+    const auditRow = test.sqlite.prepare("SELECT actor_uid, actor_auth_mode, action, target_type, target_id, detail_json FROM admin_audit_logs WHERE action = 'stream.auto_publish'").get() as Record<string, unknown>;
+    expect(auditRow).toMatchObject({
+      actor_uid: "system:archive-sync",
+      actor_auth_mode: "system",
+      action: "stream.auto_publish",
+      target_type: "stream",
+      target_id: streamRow.id,
+    });
+    expect(JSON.parse(String(auditRow.detail_json))).toMatchObject({ externalLiveId: "live-ok", activeVideoCount: 1, delayHours: 6 });
+
+    const jobRow = test.sqlite.prepare("SELECT summary_json FROM ingest_jobs ORDER BY created_at DESC LIMIT 1").get() as { summary_json: string };
+    expect(parseIngestJobSummary(jobRow.summary_json).serverStats?.streamsAutoPublished).toBe(1);
+  });
+
+  it("promotes an eligible existing draft after cooldown without re-running LLM", async () => {
+    seedArchiverAndWork();
+    seedLiveSession({ liveId: "live-promote", stopMs: Date.parse("2026-04-15T06:00:00.000Z") });
+    const gateway = createArchiveGateway([{ bvid: "BV1prom00001", title: "【明前奶绿】2026.04.15 午场 录播" }]);
+    let llmCalls = 0;
+    const llmClient = createLlmStub({ onCall: () => { llmCalls++; } });
+    const cfg = {
+      ...loadArchiveSyncConfig({ BILI_GATEWAY_URL: "https://gateway.example.com", BILI_GATEWAY_TOKEN: "gw-token" }),
+      autoPublishEnabled: true,
+      autoPublishDelayHours: 6,
+      autoPublishAllowNewWorks: false,
+    };
+
+    // First run at 11:00Z (only 5h after stopMs) -> creates draft with aiDraftJson
+    await runArchiveSyncOnce({ db: test.db, config: cfg, gateway, llmClient, nowImpl: () => Date.parse("2026-04-15T11:00:00.000Z") }, { skipClips: true, skipAvailability: true });
+    expect(llmCalls).toBe(1);
+    expect(test.sqlite.prepare("SELECT status, auto_published FROM streams WHERE external_live_id = 'live-promote'").get()).toEqual({ status: "draft", auto_published: 0 });
+
+    // Second run at 12:05Z (cooldown elapsed, no new videos) -> promotes directly without calling LLM
+    const report2 = await runArchiveSyncOnce({ db: test.db, config: cfg, gateway, llmClient, nowImpl: () => Date.parse("2026-04-15T12:05:00.000Z") }, { skipClips: true, skipAvailability: true });
+    expect(llmCalls).toBe(1);
+    expect(report2.streamsPrepared).toHaveLength(1);
+    expect(report2.streamsPrepared[0]).toMatchObject({ externalLiveId: "live-promote", autoPublish: true, promoteDraftOnly: true });
+    expect(test.sqlite.prepare("SELECT status, auto_published FROM streams WHERE external_live_id = 'live-promote'").get()).toEqual({ status: "published", auto_published: 1 });
+    const auditCount = test.sqlite.prepare("SELECT COUNT(*) as c FROM admin_audit_logs WHERE action = 'stream.auto_publish'").get() as { c: number };
+    expect(auditCount.c).toBe(1);
+  });
+
+  it("allows subsequent sync updates while auto-published, and locks stream after manual admin edits", async () => {
+    seedArchiverAndWork();
+    seedLiveSession({ liveId: "live-lock", title: "初始直播标题", stopMs: Date.parse("2026-04-15T06:00:00.000Z") });
+    const cfg = {
+      ...loadArchiveSyncConfig({ BILI_GATEWAY_URL: "https://gateway.example.com", BILI_GATEWAY_TOKEN: "gw-token" }),
+      autoPublishEnabled: true,
+      autoPublishDelayHours: 6,
+      autoPublishAllowNewWorks: false,
+    };
+
+    // 1) Initial sync auto-publishes stream with BV1lock00001 and w1
+    const gw1 = createArchiveGateway([{ bvid: "BV1lock00001", title: "【明前奶绿】2026.04.15 午场 录播 (上)" }]);
+    const llm1 = createLlmStub({ matchedWorks: [{ workId: "w1", episodeEnd: 3, progressNote: null, confidence: 0.95 }] });
+    await runArchiveSyncOnce({ db: test.db, config: cfg, gateway: gw1, llmClient: llm1, nowImpl: () => NOW_MS }, { skipClips: true, skipAvailability: true });
+
+    const streamRow1 = test.sqlite.prepare("SELECT id, title, status, auto_published FROM streams WHERE external_live_id = 'live-lock'").get() as { id: string; title: string; status: string; auto_published: number };
+    expect(streamRow1).toMatchObject({ title: "初始直播标题", status: "published", auto_published: 1 });
+
+    // Check GET /api/admin/streams?autoPublished=1 filter
+    const adminEnv = { db: test.db, sqlite: test.sqlite, DEV_BYPASS_ACCESS: "true" };
+    const listAutoRes = await app.request("/api/admin/streams?autoPublished=1", { method: "GET" }, adminEnv);
+    expect(listAutoRes.status).toBe(200);
+    const listAutoJson = (await listAutoRes.json()) as { items: Array<{ id: string; autoPublished?: boolean }> };
+    expect(listAutoJson.items.map(s => s.id)).toEqual([streamRow1.id]);
+    expect(listAutoJson.items[0]?.autoPublished).toBe(true);
+
+    // 2) Before manual intervention, a new video arrives and live_sessions title updates -> sync updates title & adds w2
+    test.sqlite.prepare("UPDATE live_sessions SET title = '更新后的标题' WHERE live_id = 'live-lock'").run();
+    const gw2 = createArchiveGateway([
+      { bvid: "BV1lock00001", title: "【明前奶绿】2026.04.15 午场 录播 (上)" },
+      { bvid: "BV1lock00002", title: "【明前奶绿】2026.04.15 午场 录播 (下)" },
+    ]);
+    const llm2 = createLlmStub({
+      matchedWorks: [
+        { workId: "w1", episodeEnd: 4, progressNote: null, confidence: 0.95 },
+        { workId: "w2", episodeEnd: null, progressNote: null, confidence: 0.92 },
+      ],
+    });
+    await runArchiveSyncOnce({ db: test.db, config: cfg, gateway: gw2, llmClient: llm2, nowImpl: () => NOW_MS + 60_000 }, { skipClips: true, skipAvailability: true });
+    const streamRow2 = test.sqlite.prepare("SELECT title, status, auto_published FROM streams WHERE id = ?").get(streamRow1.id) as { title: string; status: string; auto_published: number };
+    expect(streamRow2).toEqual({ title: "更新后的标题", status: "published", auto_published: 1 });
+    const linkedWorks2 = (test.sqlite.prepare("SELECT work_id FROM stream_works WHERE stream_id = ? ORDER BY work_id").all(streamRow1.id) as Array<{ work_id: string }>).map(r => r.work_id);
+    expect(linkedWorks2).toEqual(["w1", "w2"]);
+
+    // 3) Admin manually edits title via PATCH /api/admin/streams/:id -> autoPublished resets to 0 and locks stream
+    const patchRes = await app.request(
+      `/api/admin/streams/${streamRow1.id}`,
+      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "人工精修标题" }) },
+      adminEnv,
+    );
+    expect(patchRes.status).toBe(200);
+    const patchJson = (await patchRes.json()) as { item: { title: string; autoPublished?: boolean } };
+    expect(patchJson.item).toMatchObject({ title: "人工精修标题", autoPublished: false });
+    expect(test.sqlite.prepare("SELECT auto_published FROM streams WHERE id = ?").get(streamRow1.id)).toEqual({ auto_published: 0 });
+
+    // GET /api/admin/streams?autoPublished=1 should now return empty
+    const listAutoAfter = (await (await app.request("/api/admin/streams?autoPublished=1", { method: "GET" }, adminEnv)).json()) as { items: unknown[] };
+    expect(listAutoAfter.items).toHaveLength(0);
+
+    // 4) After lock, even if a 3rd video arrives, sync must NOT overwrite title
+    test.sqlite.prepare("UPDATE live_sessions SET title = '试图覆盖人工标题' WHERE live_id = 'live-lock'").run();
+    const gw3 = createArchiveGateway([
+      { bvid: "BV1lock00001", title: "【明前奶绿】2026.04.15 午场 录播 (上)" },
+      { bvid: "BV1lock00002", title: "【明前奶绿】2026.04.15 午场 录播 (下)" },
+      { bvid: "BV1lock00003", title: "【明前奶绿】2026.04.15 午场 录播 (终)" },
+    ]);
+    await runArchiveSyncOnce({ db: test.db, config: cfg, gateway: gw3, llmClient: llm2, nowImpl: () => NOW_MS + 120_000 }, { skipClips: true, skipAvailability: true });
+    expect(test.sqlite.prepare("SELECT title, status, auto_published FROM streams WHERE id = ?").get(streamRow1.id))
+      .toEqual({ title: "人工精修标题", status: "published", auto_published: 0 });
+
+    // 5) Verify status endpoints and work-link endpoints also clear auto_published = 0
+    test.sqlite.prepare("UPDATE streams SET auto_published = 1 WHERE id = ?").run(streamRow1.id);
+    const statusRes = await app.request(
+      `/api/admin/streams/${streamRow1.id}/status`,
+      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "published" }) },
+      adminEnv,
+    );
+    expect(statusRes.status).toBe(200);
+    expect(test.sqlite.prepare("SELECT auto_published FROM streams WHERE id = ?").get(streamRow1.id)).toEqual({ auto_published: 0 });
+
+    test.sqlite.prepare("UPDATE streams SET auto_published = 1 WHERE id = ?").run(streamRow1.id);
+    const batchRes = await app.request(
+      "/api/admin/streams/batch-status",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [streamRow1.id], status: "published" }) },
+      adminEnv,
+    );
+    expect(batchRes.status).toBe(200);
+    expect(test.sqlite.prepare("SELECT auto_published FROM streams WHERE id = ?").get(streamRow1.id)).toEqual({ auto_published: 0 });
+
+    test.sqlite.prepare("UPDATE streams SET auto_published = 1 WHERE id = ?").run(streamRow1.id);
+    const putWorkRes = await app.request(
+      `/api/admin/streams/${streamRow1.id}/works/w1`,
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ episodeEnd: 5 }) },
+      adminEnv,
+    );
+    expect(putWorkRes.status).toBe(200);
+    expect(test.sqlite.prepare("SELECT auto_published FROM streams WHERE id = ?").get(streamRow1.id)).toEqual({ auto_published: 0 });
+
+    test.sqlite.prepare("UPDATE streams SET auto_published = 1 WHERE id = ?").run(streamRow1.id);
+    const delWorkRes = await app.request(
+      `/api/admin/streams/${streamRow1.id}/works/w2`,
+      { method: "DELETE" },
+      adminEnv,
+    );
+    expect(delWorkRes.status).toBe(200);
+    expect(test.sqlite.prepare("SELECT auto_published FROM streams WHERE id = ?").get(streamRow1.id)).toEqual({ auto_published: 0 });
   });
 });

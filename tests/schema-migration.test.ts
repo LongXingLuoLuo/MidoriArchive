@@ -31,7 +31,7 @@ it("migrates both legacy tracked UP roles without changing other fields and runs
     runMigrations(db, directory);
     expect(select.all()).toEqual(expected);
     const history = sqlite.query("SELECT * FROM __drizzle_migrations ORDER BY id").all();
-    expect(history).toHaveLength(entries.length + 2);
+    expect(history).toHaveLength(journal.entries.length);
     runMigrations(db, directory);
     expect(select.all()).toEqual(expected);
     expect(sqlite.query("SELECT * FROM __drizzle_migrations ORDER BY id").all()).toEqual(history);
